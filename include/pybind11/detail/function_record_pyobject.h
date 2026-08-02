@@ -9,7 +9,9 @@
 #include <pybind11/attr.h>
 #include <pybind11/pytypes.h>
 
+#include "../cast.h"
 #include "common.h"
+#include "internals.h"
 
 #include <cassert>
 

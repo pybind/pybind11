@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <string>
+#include <type_traits>
 
 #if defined(PYBIND11_HAS_FILESYSTEM)
 #    include <filesystem>

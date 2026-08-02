@@ -11,6 +11,10 @@
 #pragma once
 
 #include "pybind11.h"
+#include "detail/common.h"
+#include "detail/descr.h"
+#include "cast.h"
+#include "pytypes.h"
 
 #include <chrono>
 #include <cmath>
@@ -20,6 +24,7 @@
 #if !defined(Py_LIMITED_API)
 #    include <datetime.h>
 #endif
+#include <ratio>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)
