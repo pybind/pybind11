@@ -456,23 +456,51 @@ struct array_caster {
     static constexpr bool refers_to_caster = cast_refers_to_caster<Value>::value;
 
 private:
+    // On the heap because `ArrayType` is not necessarily default constructible.
     std::unique_ptr<ArrayType> value;
     element_casters<Value> value_casters;
+
+    // What `cast_op<Value &&>` yields, e.g. `Value &` for types registered with `py::class_`.
+    using value_cast_op_type = typename value_conv::template cast_op_type<Value &&>;
+
+    // A `std::array` can only be populated in one of two ways:
+    // * Default-construct it, then assign the elements. This is the general path, which
+    //   `std::valarray` shares.
+    // * Aggregate-initialize it from `Size` initializers. This is the fallback for `Value`
+    //   types that rule out the general path. It needs a temporary `std::vector` and an
+    //   `index_sequence` of `Size` elements, which is very slow to compile for large `Size`
+    //   (#5765).
+    using assign_elements
+        = bool_constant<Resizable
+                        || (std::is_default_constructible<ArrayType>::value
+                            && std::is_assignable<Value &, value_cast_op_type>::value)>;
+
+    // Returns a default-constructed array for `size` elements, or `nullptr` if `size` is not
+    // acceptable. `ArrayType()` rather than `ArrayType{}`: the latter is ill-formed for `Value`
+    // types with an explicit default constructor.
+    static std::unique_ptr<ArrayType> make_array(size_t size, std::true_type /*Resizable*/) {
+        std::unique_ptr<ArrayType> array(new ArrayType());
+        // For the `resize` to work, `Value` must be default constructible.
+        // For `std::valarray`, this is a requirement:
+        // https://en.cppreference.com/w/cpp/named_req/NumericType
+        array->resize(size);
+        return array;
+    }
+    static std::unique_ptr<ArrayType> make_array(size_t size, std::false_type /*Resizable*/) {
+        return std::unique_ptr<ArrayType>(size == Size ? new ArrayType() : nullptr);
+    }
 
     // Both `convert_elements` overloads index `l` up to a size that is determined only once,
     // rather than iterating over `l`: the accesses stay in bounds even if the length of `l`
     // changes underneath (e.g. if another thread resizes a list in a free-threaded build).
 
-    template <bool R = Resizable, enable_if_t<R, int> = 0>
-    bool convert_elements(handle seq, bool convert) {
+    bool convert_elements(handle seq, bool convert, std::true_type /*assign_elements*/) {
         auto l = reinterpret_borrow<sequence>(seq);
         const size_t size = l.size();
-        value.reset(new ArrayType{});
-        // Using `resize` to preserve the behavior exactly as it was before PR #5305
-        // For the `resize` to work, `Value` must be default constructible.
-        // For `std::valarray`, this is a requirement:
-        // https://en.cppreference.com/w/cpp/named_req/NumericType
-        value->resize(size);
+        auto result = make_array(size, bool_constant<Resizable>{});
+        if (!result) {
+            return false;
+        }
         value_casters.clear();
         for (size_t i = 0; i < size; i++) {
             // Constructed before the item is fetched.
@@ -482,23 +510,18 @@ private:
             if (!conv.load(item, convert)) {
                 return false;
             }
-            (*value)[i] = cast_op<Value &&>(std::move(conv));
+            (*result)[i] = cast_op<Value &&>(std::move(conv));
         }
+        value = std::move(result);
         return true;
     }
 
-    template <bool R = Resizable, enable_if_t<!R, int> = 0>
-    bool convert_elements(handle seq, bool convert) {
+    bool convert_elements(handle seq, bool convert, std::false_type /*assign_elements*/) {
         auto l = reinterpret_borrow<sequence>(seq);
         const size_t size = l.size();
         if (size != Size) {
             return false;
         }
-        // The `temp` storage is needed to support `Value` types that are not
-        // default-constructible.
-        // Deliberate choice: no template specializations, for simplicity, and
-        // because the compile time overhead for the specializations is deemed
-        // more significant than the runtime overhead for the `temp` storage.
         std::vector<Value> temp;
         temp.reserve(size);
         value_casters.clear();
@@ -522,7 +545,7 @@ public:
             return false;
         }
         if (isinstance<sequence>(src)) {
-            return convert_elements(src, convert);
+            return convert_elements(src, convert, assign_elements{});
         }
         if (!convert) {
             return false;
@@ -532,7 +555,8 @@ public:
         // the generator is not left in an unpredictable (to the caller) partially-consumed
         // state.
         assert(isinstance<iterable>(src));
-        return convert_elements(tuple(reinterpret_borrow<iterable>(src)), convert);
+        return convert_elements(
+            tuple(reinterpret_borrow<iterable>(src)), convert, assign_elements{});
     }
 
     template <typename T>
