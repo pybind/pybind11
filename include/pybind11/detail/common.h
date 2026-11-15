@@ -1380,8 +1380,6 @@ PYBIND11_NAMESPACE_BEGIN(detail)
 // complex float,double,long double.  The indices for double and long double are distinct
 // even when the two types have the same size (as on MSVC).
 // NB: not only the string below but also complex.h and numpy.h rely on this order.
-// `array_caster` in stl.h relies on `value`: it assumes that a numeric type is a plain value, for
-// which default-constructing, copying and assigning have no observable effect beyond the value.
 template <typename T, typename SFINAE = void>
 struct is_fmt_numeric {
     static constexpr bool value = false;
