@@ -85,3 +85,4 @@ function(pybind11_add_fuzzer target corpus_dir)
 endfunction()
 
 pybind11_add_fuzzer(pybind_fuzzer corpus)
+pybind11_add_fuzzer(interp_gil_fuzzer corpus_interp_gil_fuzzer)
