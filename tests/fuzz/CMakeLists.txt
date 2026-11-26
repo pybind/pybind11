@@ -85,3 +85,8 @@ function(pybind11_add_fuzzer target corpus_dir)
 endfunction()
 
 pybind11_add_fuzzer(pybind_fuzzer corpus)
+pybind11_add_fuzzer(cast_fuzzer corpus_cast_fuzzer)
+
+# cast_fuzzer uses std::optional/std::variant/std::string_view: declare its
+# C++17 requirement explicitly.
+target_compile_features(cast_fuzzer PRIVATE cxx_std_17)
