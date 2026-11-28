@@ -567,3 +567,14 @@ static_assert(std::is_copy_assignable<RecursiveMap>::value,
 //               "!pybind11::detail::is_move_assignable<RecursiveMap>::value");
 static_assert(pybind11::detail::is_copy_assignable<RecursiveMap>::value,
               "pybind11::detail::is_copy_assignable<RecursiveMap>::value");
+
+// #5983: a `void` value_type does not make the type a container.
+struct VoidValueType {
+    using value_type = void;
+};
+static_assert(pybind11::detail::is_move_constructible<VoidValueType>::value,
+              "pybind11::detail::is_move_constructible<VoidValueType>::value");
+static_assert(pybind11::detail::is_copy_constructible<VoidValueType>::value,
+              "pybind11::detail::is_copy_constructible<VoidValueType>::value");
+static_assert(pybind11::detail::is_copy_assignable<VoidValueType>::value,
+              "pybind11::detail::is_copy_assignable<VoidValueType>::value");
