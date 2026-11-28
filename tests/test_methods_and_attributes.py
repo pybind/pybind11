@@ -386,6 +386,31 @@ def test_no_mixed_overloads():
         )
     )
 
+    with pytest.raises(RuntimeError) as excinfo:
+        m.ExampleMandA.add_mixed_overloads3()
+    assert (
+        str(excinfo.value)
+        == "overloading a method with both class and instance methods is not supported; "
+        + (
+            "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more details"
+            if not detailed_error_messages_enabled
+            else "error while attempting to bind class method ExampleMandA.overload_mixed3"
+        )
+    )
+    # The instance method is still usable.
+    assert m.ExampleMandA().overload_mixed3(1, 2) == "(int, int)"
+
+    for add in (
+        m.ExampleMandA.add_mixed_overloads4,
+        m.ExampleMandA.add_mixed_overloads5,
+    ):
+        with pytest.raises(
+            RuntimeError, match="Cannot overload existing non-function object"
+        ):
+            add()
+    assert m.ExampleMandA.overload_mixed4() == "cls"
+    assert m.ExampleMandA.overload_mixed5() == "cls"
+
 
 @pytest.mark.parametrize("access", ["ro", "rw", "static_ro", "static_rw"])
 def test_property_return_value_policies(access):
