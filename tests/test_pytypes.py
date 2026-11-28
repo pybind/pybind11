@@ -1522,3 +1522,17 @@ def test_arg_return_type_hints(doc, backport_typehints):
 def test_const_kwargs_ref_to_str():
     assert m.const_kwargs_ref_to_str() == "{}"
     assert m.const_kwargs_ref_to_str(a=1) == "{'a': 1}"
+
+
+@pytest.mark.skipif("env.PYPY or env.GRAALPY", reason="Needs CPython refcounts")
+def test_typing_wrapper_load_does_not_leak_type():
+    # Heap type: static types are immortal on 3.12+
+    class Cls:
+        pass
+
+    obj = Cls()
+    for func in (m.identity_union, m.identity_optional):
+        before = sys.getrefcount(Cls)
+        for _ in range(10):
+            func(obj)
+        assert sys.getrefcount(Cls) == before
