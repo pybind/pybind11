@@ -267,6 +267,32 @@ PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_
     }
 }
 
+PYBIND11_INLINE object classmethod_sibling(handle cls, const char *name_) {
+    object existing = getattr(cls, name_, none());
+    // getattr binds an existing classmethod; the overload chain needs the function.
+    handle func = get_function(existing);
+    const bool is_bound = !func.is(existing) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr());
+    if (!is_bound && PyCFunction_Check(func.ptr())) {
+        // function_record::is_method is also set for classmethods, so initialize_generic
+        // cannot detect an instance method in the overload chain.
+        auto *self = PYBIND11_PYCFUNCTION_GET_SELF(func.ptr());
+        auto *rec = self != nullptr ? function_record_ptr_from_PyObject(self) : nullptr;
+        if (rec != nullptr && rec->is_method && rec->scope.is(cls)) {
+            pybind11_fail(
+                "overloading a method with both class and instance methods is not supported; "
+#if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)
+                "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more "
+                "details"
+#else
+                "error while attempting to bind class method "
+                + std::string(pybind11::str(cls.attr("__name__"))) + "." + std::string(name_)
+#endif
+            );
+        }
+    }
+    return reinterpret_borrow<object>(func);
+}
+
 PYBIND11_INLINE str enum_name(handle arg) {
     dict entries = type::handle_of(arg).attr("__entries");
     for (auto kv : entries) {

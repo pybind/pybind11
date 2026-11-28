@@ -961,6 +961,7 @@ inline void call_operator_delete(void *p, size_t s, size_t a) {
 }
 
 void add_class_method(object &cls, const char *name_, const cpp_function &cf);
+object classmethod_sibling(handle cls, const char *name_);
 
 /// Type trait to rebind a member function pointer's class to `Derived`, preserving all
 /// cv/ref/noexcept qualifiers. The primary template has no `type` member, providing SFINAE
@@ -1441,11 +1442,10 @@ public:
 
     template <typename Func, typename... Extra>
     class_ &def_classmethod(const char *name_, Func &&f, const Extra &...extra) {
-        // getattr binds an existing classmethod; the overload chain needs the function.
         cpp_function cf(std::forward<Func>(f),
                         name(name_),
                         is_classmethod(*this),
-                        sibling(detail::get_function(getattr(*this, name_, none()))),
+                        sibling(detail::classmethod_sibling(*this, name_)),
                         extra...);
         auto cf_name = cf.name();
         attr(std::move(cf_name)) = classmethod(std::move(cf));
