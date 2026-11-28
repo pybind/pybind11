@@ -50,6 +50,8 @@ intersphinx_mapping = {
 
 # sphinx-llm relays the markdown builder's warnings for nodes it can't render.
 llms_txt_suppress_unknown_node_warnings = True
+# Both builders run doxygen into the same XML directory.
+llms_txt_build_parallel = False
 
 breathe_projects = {"pybind11": ".build/doxygenxml/"}
 breathe_default_project = "pybind11"
