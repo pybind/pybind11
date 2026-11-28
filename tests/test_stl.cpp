@@ -39,6 +39,32 @@ struct type_caster<boost::none_t> : void_caster<boost::none_t> {};
 #if defined(PYBIND11_HAS_VARIANT)
 using std::variant;
 #    define PYBIND11_TEST_VARIANT 1
+
+namespace assign_only {
+// Variant-like type that accepts an alternative by assignment only (no converting constructor).
+template <typename... Ts>
+struct variant {
+    variant() = default;
+    template <typename T, std::enable_if_t<(std::is_same_v<std::decay_t<T>, Ts> || ...), int> = 0>
+    variant &operator=(T &&v) {
+        impl = std::forward<T>(v);
+        return *this;
+    }
+    std::variant<Ts...> impl;
+};
+
+template <typename Visitor, typename... Ts>
+decltype(auto) visit(Visitor &&vis, const variant<Ts...> &v) {
+    return std::visit(std::forward<Visitor>(vis), v.impl);
+}
+} // namespace assign_only
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <typename... Ts>
+struct type_caster<assign_only::variant<Ts...>> : variant_caster<assign_only::variant<Ts...>> {};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
 #elif defined(PYBIND11_TEST_BOOST)
 #    include <boost/variant.hpp>
 #    define PYBIND11_TEST_VARIANT 1
@@ -611,6 +637,13 @@ TEST_SUBMODULE(stl, m) {
     m.def("cast_monostate_variant", []() {
         using V = variant<std::monostate, int, std::string>;
         return py::make_tuple(V{}, V(5), V("Hello"));
+    });
+    m.def("load_assign_only_variant",
+          [](const assign_only::variant<int, double> &v) { return visit(visitor(), v); });
+    m.def("cast_assign_only_variant", []() {
+        assign_only::variant<int, double> v;
+        v = 2.5;
+        return v;
     });
 #    endif
 #    if defined(PYBIND11_HAS_OPTIONAL)

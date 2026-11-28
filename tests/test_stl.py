@@ -537,6 +537,14 @@ def test_variant_monostate(doc):
     )
 
 
+@pytest.mark.skipif(not hasattr(m, "load_assign_only_variant"), reason="no <variant>")
+def test_variant_assign_only():
+    """Custom variants can accept an alternative by assignment only"""
+    assert m.load_assign_only_variant(1) == "int"
+    assert m.load_assign_only_variant(1.5) == "double"
+    assert m.cast_assign_only_variant() == 2.5
+
+
 @pytest.mark.skipif(not hasattr(m, "load_no_default_variant"), reason="no <optional>")
 def test_variant_no_default_ctor():
     obj = m.make_no_default_variant(7)

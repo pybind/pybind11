@@ -709,7 +709,13 @@ struct variant_caster<V<Ts...>> {
             make_caster<U> &caster = slot.caster;
             if (caster.load(src, convert)) {
 #if defined(PYBIND11_HAS_OPTIONAL)
-                value.emplace(cast_op<U>(std::move(caster)));
+                // Custom variants may accept an alternative by assignment only.
+                if constexpr (std::is_default_constructible<Type>::value) {
+                    value.emplace();
+                    *value = cast_op<U>(std::move(caster));
+                } else {
+                    value.emplace(cast_op<U>(std::move(caster)));
+                }
 #else
                 value = cast_op<U>(std::move(caster));
 #endif
