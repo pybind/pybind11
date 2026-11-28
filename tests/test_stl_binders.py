@@ -294,6 +294,36 @@ def test_map_view_set_operations():
     assert "UnorderedMapStringDouble" in str(um)
 
 
+def test_map_items_view_unhashable_values():
+    # Like dict views, membership-based operations must not hash the items
+    mm = m.MapIntObject()
+    mm[1] = []
+    items = mm.items()
+    same = {1: []}.items()
+
+    assert items == same
+    assert same == items
+    assert items == mm.items()
+    assert (items != same) is False
+    assert items != {1: [0]}.items()
+    assert items <= same
+    assert items < {1: [], 2: 3}.items()
+    assert not items < same
+    assert items >= same
+    assert items > {}.items()
+    assert not items > same
+    assert items.isdisjoint([(2, [])])
+    assert not items.isdisjoint([(1, [])])
+    assert items & [(2, [])] == set()
+    assert [(2, [])] & items == set()
+    with pytest.raises(TypeError):
+        _ = items & [(1, [])]
+    with pytest.raises(TypeError):
+        _ = items | [(2, 3)]
+    with pytest.raises(TypeError):
+        _ = items < [(1, [])]
+
+
 def test_map_string_double_const():
     mc = m.MapStringDoubleConst()
     mc["a"] = 10

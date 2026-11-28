@@ -708,14 +708,71 @@ inline set view_set_method(const object &lhs, const char *method, const object &
     return reinterpret_steal<set>(set(lhs).attr(method)(rhs).release());
 }
 
+inline bool view_contains(handle container, handle item) {
+    int result = PySequence_Contains(container.ptr(), item.ptr());
+    if (result < 0) {
+        throw error_already_set();
+    }
+    return result == 1;
+}
+
+inline bool view_is_subset(handle subset, handle superset) {
+    for (handle item : subset) {
+        if (!view_contains(superset, item)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Like collections.abc.Set: uses only len() and membership tests, so items are not hashed.
+inline object view_compare(handle view, handle other, int op) {
+    if (!isinstance<keys_view>(other) && !isinstance<items_view>(other)
+        && !isinstance(other, module_::import("collections.abc").attr("Set"))) {
+        return reinterpret_borrow<object>(Py_NotImplemented);
+    }
+    size_t a = len(view);
+    size_t b = len(other);
+    bool result = false;
+    switch (op) {
+        case Py_EQ:
+            result = a == b && view_is_subset(view, other);
+            break;
+        case Py_NE:
+            result = !(a == b && view_is_subset(view, other));
+            break;
+        case Py_LT:
+            result = a < b && view_is_subset(view, other);
+            break;
+        case Py_LE:
+            result = a <= b && view_is_subset(view, other);
+            break;
+        case Py_GT:
+            result = a > b && view_is_subset(other, view);
+            break;
+        default: // Py_GE
+            result = a >= b && view_is_subset(other, view);
+            break;
+    }
+    return bool_(result);
+}
+
+inline set view_intersection(handle view, handle other) {
+    set result;
+    for (handle item : other) {
+        if (view_contains(view, item)) {
+            result.add(item);
+        }
+    }
+    return result;
+}
+
 // Set operations for KeysView / ItemsView. Like dict views, the results are plain sets.
 template <typename View>
 void add_view_set_operations(class_<View> &cl) {
     using O = const object &;
-    cl.def("__and__",
-           [](O view, O other) { return view_set_method(view, "intersection", other); });
-    cl.def("__rand__",
-           [](O view, O other) { return view_set_method(view, "intersection", other); });
+    cl.def("__and__", [](O view, O other) { return view_intersection(view, other); });
+    cl.def("__rand__", [](O view, O other) { return view_intersection(view, other); });
     cl.def("__or__", [](O view, O other) { return view_set_method(view, "union", other); });
     cl.def("__ror__", [](O view, O other) { return view_set_method(view, "union", other); });
     cl.def("__sub__", [](O view, O other) { return view_set_method(view, "difference", other); });
@@ -724,14 +781,20 @@ void add_view_set_operations(class_<View> &cl) {
            [](O view, O other) { return view_set_method(view, "symmetric_difference", other); });
     cl.def("__rxor__",
            [](O view, O other) { return view_set_method(view, "symmetric_difference", other); });
-    cl.def("__eq__", [](O view, O other) { return set(view).equal(other); });
-    cl.def("__ne__", [](O view, O other) { return set(view).not_equal(other); });
-    cl.def("__lt__", [](O view, O other) { return set(view) < other; });
-    cl.def("__le__", [](O view, O other) { return set(view) <= other; });
-    cl.def("__gt__", [](O view, O other) { return set(view) > other; });
-    cl.def("__ge__", [](O view, O other) { return set(view) >= other; });
-    cl.def("isdisjoint",
-           [](O view, O other) { return set(view).attr("isdisjoint")(other).cast<bool>(); });
+    cl.def("__eq__", [](O view, O other) { return view_compare(view, other, Py_EQ); });
+    cl.def("__ne__", [](O view, O other) { return view_compare(view, other, Py_NE); });
+    cl.def("__lt__", [](O view, O other) { return view_compare(view, other, Py_LT); });
+    cl.def("__le__", [](O view, O other) { return view_compare(view, other, Py_LE); });
+    cl.def("__gt__", [](O view, O other) { return view_compare(view, other, Py_GT); });
+    cl.def("__ge__", [](O view, O other) { return view_compare(view, other, Py_GE); });
+    cl.def("isdisjoint", [](O view, O other) -> bool {
+        for (handle item : other) {
+            if (view_contains(view, item)) {
+                return false;
+            }
+        }
+        return true;
+    });
 }
 
 inline str format_message_key_error_key_object(handle py_key) {
