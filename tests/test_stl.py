@@ -545,7 +545,7 @@ def test_variant_assign_only():
     assert m.cast_assign_only_variant() == 2.5
 
 
-@pytest.mark.skipif(not hasattr(m, "load_no_default_variant"), reason="no <optional>")
+@pytest.mark.skipif(not hasattr(m, "load_no_default_variant"), reason="no <variant>")
 def test_variant_no_default_ctor():
     obj = m.make_no_default_variant(7)
     assert obj.val == 7

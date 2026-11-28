@@ -646,7 +646,7 @@ TEST_SUBMODULE(stl, m) {
         return v;
     });
 #    endif
-#    if defined(PYBIND11_HAS_OPTIONAL)
+#    if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
     // #4108: no alternative is default constructible.
     using no_default_variant = variant<NoDefaultCtor, std::string>;
     m.def("load_no_default_variant", [](no_default_variant v) {
