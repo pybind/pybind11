@@ -341,15 +341,17 @@ def test_shared_ptr_gc():
         assert i == v.value()
 
 
-def test_shared_from_this_custom_holder():
-    # Issue #3851: custom holder without element_type on an enable_shared_from_this type
-    assert m.SftCustomHolder() is not None
-    assert m.SftCustomHolder.existing_use_count() == 1
-    obj = m.SftCustomHolder.get_existing()
-    assert m.SftCustomHolder.existing_use_count() == 2
+# Issue #3851: custom holder without element_type on an enable_shared_from_this type,
+# and a custom holder with an element_type that is a non-polymorphic base
+@pytest.mark.parametrize("cls", [m.SftCustomHolder, m.SftElemDerived])
+def test_shared_from_this_custom_holder(cls):
+    assert cls() is not None
+    assert cls.existing_use_count() == 1
+    obj = cls.get_existing()
+    assert cls.existing_use_count() == 2
     del obj
     pytest.gc_collect()
-    assert m.SftCustomHolder.existing_use_count() == 1
+    assert cls.existing_use_count() == 1
 
 
 def test_private_esft_tolerance():
