@@ -1441,10 +1441,11 @@ public:
 
     template <typename Func, typename... Extra>
     class_ &def_classmethod(const char *name_, Func &&f, const Extra &...extra) {
+        // getattr binds an existing classmethod; the overload chain needs the function.
         cpp_function cf(std::forward<Func>(f),
                         name(name_),
                         is_classmethod(*this),
-                        sibling(getattr(*this, name_, none())),
+                        sibling(detail::get_function(getattr(*this, name_, none()))),
                         extra...);
         auto cf_name = cf.name();
         attr(std::move(cf_name)) = classmethod(std::move(cf));

@@ -321,11 +321,16 @@ TEST_SUBMODULE(class_, m) {
         }
     };
 
-    py::class_<MyBase>(m, "MyBase").def_static("make", &MyBase::make);
+    py::class_<MyBase>(m, "MyBase")
+        .def_static("make", &MyBase::make)
+        // test_classmethod_overload_and_override
+        .def_classmethod("describe", [](const py::type &) { return "base"; })
+        .def_classmethod("describe", [](const py::type &, int) { return "base int"; });
 
     py::class_<MyDerived, MyBase>(m, "MyDerived")
         .def_static("make", &MyDerived::make)
-        .def_static("make2", &MyDerived::make);
+        .def_static("make2", &MyDerived::make)
+        .def_classmethod("describe", [](const py::type &) { return "derived"; });
 
     // test_implicit_conversion_life_support
     struct ConvertibleFromUserType {
