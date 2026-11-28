@@ -451,9 +451,16 @@ def test_user_vector_like():
     assert len(vec) == 1
 
 
-def test_vector_non_bool_eq():
-    vec = m.VectorElementwiseEq()
-    vec.append(m.ElementwiseEq(1))
+@pytest.mark.parametrize(
+    ("vector", "element"),
+    [
+        (m.VectorElementwiseEq, m.ElementwiseEq),
+        (m.VectorElementwiseEqContainer, m.ElementwiseEqContainer),
+    ],
+)
+def test_vector_non_bool_eq(vector, element):
+    vec = vector()
+    vec.append(element(1))
     assert vec[0].value == 1
     assert not hasattr(vec, "count")
     assert not hasattr(vec, "remove")
