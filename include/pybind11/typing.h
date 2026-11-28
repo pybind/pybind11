@@ -24,6 +24,12 @@
 #endif
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+// Check function for typing wrappers that accept any object.
+inline int typing_any_check(PyObject *) { return 1; }
+PYBIND11_NAMESPACE_END(detail)
+
 PYBIND11_NAMESPACE_BEGIN(typing)
 
 /*
@@ -76,25 +82,25 @@ class Type : public type {
 
 template <typename... Types>
 class Union : public object {
-    PYBIND11_OBJECT_DEFAULT(Union, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Union, object, detail::typing_any_check)
     using object::object;
 };
 
 template <typename T>
 class Optional : public object {
-    PYBIND11_OBJECT_DEFAULT(Optional, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Optional, object, detail::typing_any_check)
     using object::object;
 };
 
 template <typename T>
 class Final : public object {
-    PYBIND11_OBJECT_DEFAULT(Final, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Final, object, detail::typing_any_check)
     using object::object;
 };
 
 template <typename T>
 class ClassVar : public object {
-    PYBIND11_OBJECT_DEFAULT(ClassVar, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(ClassVar, object, detail::typing_any_check)
     using object::object;
 };
 
@@ -125,14 +131,14 @@ struct StringLiteral {
 
 template <StringLiteral... StrLits>
 class Literal : public object {
-    PYBIND11_OBJECT_DEFAULT(Literal, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Literal, object, detail::typing_any_check)
 };
 
 // Example syntax for creating a TypeVar.
 // typedef typing::TypeVar<"T"> TypeVarT;
 template <StringLiteral>
 class TypeVar : public object {
-    PYBIND11_OBJECT_DEFAULT(TypeVar, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(TypeVar, object, detail::typing_any_check)
     using object::object;
 };
 #endif
