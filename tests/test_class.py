@@ -122,6 +122,17 @@ def test_classmethod():
     )
 
 
+def test_classmethod_overload_and_override():
+    assert m.MyBase.describe() == "base"
+    assert m.MyBase.describe(1) == "base int"
+    assert m.MyBase.make().describe(1) == "base int"
+    # An inherited classmethod starts a new overload chain.
+    assert m.MyDerived.describe() == "derived"
+    with pytest.raises(TypeError):
+        m.MyDerived.describe(1)
+    assert m.MyBase.describe() == "base"
+
+
 def test_type():
     assert m.check_type(1) == m.DerivedClass1
     with pytest.raises(RuntimeError) as execinfo:
