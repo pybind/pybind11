@@ -3,6 +3,10 @@ name: Upstream
 on:
   workflow_dispatch:
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "README.rst"
 
 permissions:
   contents: read
