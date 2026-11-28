@@ -34,7 +34,7 @@ public:
     explicit SlowInit(int) {}
 };
 
-// PyGILState_Check is not part of the stable ABI.
+// The stable ABI has no function to check for the GIL.
 #if defined(Py_LIMITED_API)
 constexpr bool can_check_gil = false;
 #else
@@ -44,8 +44,11 @@ constexpr bool can_check_gil = true;
 static bool gil_held() {
 #if defined(Py_LIMITED_API)
     return false;
-#else
+#elif defined(PYPY_VERSION) || defined(GRAALVM_PYTHON)
     return PyGILState_Check() != 0;
+#else
+    // CPython makes PyGILState_Check always return 1 after a subinterpreter was created.
+    return py::detail::get_thread_state_unchecked() != nullptr;
 #endif
 }
 
