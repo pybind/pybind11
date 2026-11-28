@@ -863,7 +863,7 @@ public:
         // Case 2: We have a derived class
         if (PyType_IsSubtype(srctype, typeinfo->type)) {
             const auto &bases = all_type_info(srctype);
-            bool no_cpp_mi = typeinfo->simple_type;
+            bool simple_target = typeinfo->simple_type;
 
             // Case 2a: the python type is a Python-inherited derived class that inherits from just
             // one simple (no MI) pybind11 class, or is an exact match, so the C++ instance is of
@@ -871,7 +871,9 @@ public:
             // (This is essentially the same as case 2b, but because not using multiple inheritance
             // is extremely common, we handle it specially to avoid the loop iterator and type
             // pointer lookup overhead)
-            if (bases.size() == 1 && (no_cpp_mi || bases.front()->type == typeinfo->type)) {
+            if (bases.size() == 1
+                && ((simple_target && bases.front()->simple_ancestors)
+                    || bases.front()->type == typeinfo->type)) {
                 this_.load_value(get_instance(src.ptr())->get_value_and_holder());
                 return true;
             }
@@ -880,17 +882,16 @@ public:
             // so, we can safely reinterpret_cast to the relevant pointer.
             if (bases.size() > 1) {
                 for (auto *base : bases) {
-                    if (no_cpp_mi ? PyType_IsSubtype(base->type, typeinfo->type)
-                                  : base->type == typeinfo->type) {
+                    if (base->type == typeinfo->type
+                        || (simple_target && base->simple_ancestors
+                            && PyType_IsSubtype(base->type, typeinfo->type))) {
                         this_.load_value(get_instance(src.ptr())->get_value_and_holder(base));
                         return true;
                     }
                 }
             }
 
-            // Case 2c: C++ multiple inheritance is involved and we couldn't find an exact type
-            // match in the registered bases, above, so try implicit casting (needed for proper C++
-            // casting when MI is involved).
+            // Case 2c: Use registered C++ casts when pointer adjustment may be needed.
             if (this_.try_implicit_casts(src, convert)) {
                 return true;
             }

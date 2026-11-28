@@ -1342,7 +1342,9 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
     tinfo->dealloc = rec.dealloc;
     tinfo->get_trampoline_self_life_support = rec.get_trampoline_self_life_support;
     tinfo->simple_type = true;
-    tinfo->simple_ancestors = true;
+    // Keep the pointer adjustment on the source side so casts from siblings
+    // registered with a Python base handle can still use the base's fast path.
+    tinfo->simple_ancestors = !rec.polymorphic_with_nonpolymorphic_base;
     tinfo->module_local = rec.module_local;
     tinfo->holder_enum_v = rec.holder_enum_v;
 
@@ -1361,7 +1363,7 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
         auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr()));
         assert(parent_tinfo != nullptr);
         bool parent_simple_ancestors = parent_tinfo->simple_ancestors;
-        tinfo->simple_ancestors = parent_simple_ancestors;
+        tinfo->simple_ancestors = tinfo->simple_ancestors && parent_simple_ancestors;
         // The parent can no longer be a simple type if it has MI and has a child
         parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
     }

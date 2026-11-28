@@ -1406,11 +1406,12 @@ public:
         // so the reinterpret_cast shortcut in load_impl Case 2a is invalid.
         // Force the MI path (implicit_casts) for correct pointer adjustment.
         // Detection: static_cast<Derived*>(Base*) is ill-formed for virtual bases.
-        // The vptr of a polymorphic class also offsets a non-polymorphic base.
-        if PYBIND11_MAYBE_CONSTEXPR (!detail::is_static_downcastable<Base, type>::value
-                                     || (std::is_polymorphic<type>::value
-                                         && !std::is_polymorphic<Base>::value)) {
+        if PYBIND11_MAYBE_CONSTEXPR (!detail::is_static_downcastable<Base, type>::value) {
             rec.multiple_inheritance = true;
+        }
+        if PYBIND11_MAYBE_CONSTEXPR (std::is_polymorphic<type>::value
+                                     && !std::is_polymorphic<Base>::value) {
+            rec.polymorphic_with_nonpolymorphic_base = true;
         }
     }
 

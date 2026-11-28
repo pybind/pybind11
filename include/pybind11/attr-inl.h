@@ -23,7 +23,8 @@ PYBIND11_NAMESPACE_BEGIN(detail)
 
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE type_record::type_record()
     : multiple_inheritance(false), dynamic_attr(false), buffer_protocol(false),
-      module_local(false), is_final(false), release_gil_before_calling_cpp_dtor(false) {}
+      module_local(false), is_final(false), release_gil_before_calling_cpp_dtor(false),
+      polymorphic_with_nonpolymorphic_base(false) {}
 
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void type_record::add_base(const std::type_info &base,
                                                                   void *(*caster)(void *) ) {

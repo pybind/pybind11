@@ -566,3 +566,19 @@ def test_polymorphic_derived_nonpolymorphic_base():
         o.d = 7
         assert m.i1080_get_d(o) == 7
         assert m.i1080_as_base(o).d == 7
+
+
+def test_handle_base_with_polymorphic_sibling():
+    o = m.I1080Plain()
+    assert o.d == 4
+    assert m.i1080_get_d(o) == 4
+
+
+@pytest.mark.parametrize("cpp_base", [m.I1080Plain, m.I1080Derived])
+def test_polymorphic_siblings_with_python_mi(cpp_base):
+    class PyMulti(m.I801B1, cpp_base):
+        def __init__(self):
+            m.I801B1.__init__(self)
+            cpp_base.__init__(self)
+
+    assert m.i1080_get_d(PyMulti()) == 4

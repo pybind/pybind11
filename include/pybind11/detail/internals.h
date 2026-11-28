@@ -558,7 +558,7 @@ struct type_info {
      * A type can be simple even if it has non-simple ancestors as long as it has no descendants.
      */
     bool simple_type : 1;
-    /* True if there is no multiple inheritance in this type's inheritance tree */
+    /* True when this type's ancestry needs no C++ base pointer adjustments. */
     bool simple_ancestors : 1;
     /* true if this is a type registered with py::module_local */
     bool module_local : 1;

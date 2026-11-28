@@ -116,6 +116,7 @@ struct I1080Base {
     unsigned int a = 1;
     unsigned int d = 4;
 };
+struct I1080Plain : I1080Base {};
 struct I1080Derived : I1080Base {
     I1080Derived() = default;
     I1080Derived(const I1080Derived &) = default;
@@ -413,10 +414,9 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def(py::init<>());
     bind_base_address_probe<2>(opt_in);
 
-    py::class_<I1080Base>(m, "I1080Base")
-        .def(py::init<>())
-        .def_readwrite("a", &I1080Base::a)
-        .def_readwrite("d", &I1080Base::d);
+    py::class_<I1080Base> base(m, "I1080Base");
+    base.def(py::init<>()).def_readwrite("a", &I1080Base::a).def_readwrite("d", &I1080Base::d);
+    py::class_<I1080Plain>(m, "I1080Plain", py::handle(base)).def(py::init<>());
     py::class_<I1080Derived, I1080Base>(m, "I1080Derived").def(py::init<>());
     m.def("i1080_get_d", [](const I1080Base &b) { return b.d; });
     m.def(
