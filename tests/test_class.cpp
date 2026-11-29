@@ -155,7 +155,8 @@ TEST_SUBMODULE(class_, m) {
         PyRefTracer_SetTracer(
             [](PyObject *op, PyRefTracerEvent event, void *data) -> int {
                 auto *c = static_cast<Counts *>(data);
-                if (Py_TYPE(op) == c->type) {
+                // op is null for PyRefTracer_TRACKER_REMOVED (3.15+)
+                if (op != nullptr && Py_TYPE(op) == c->type) {
                     if (event == PyRefTracer_CREATE) {
                         ++c->created;
                     } else if (event == PyRefTracer_DESTROY) {
