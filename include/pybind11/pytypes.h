@@ -84,12 +84,24 @@ struct is_pyobject<const PyObject> : std::false_type {};
 #endif
 
 // `cast` converts integers through long long or unsigned long long, so reject wider ones.
+template <typename U>
+struct is_wide_integer
+    : all_of<std::is_integral<U>, bool_constant<(sizeof(U) > sizeof(unsigned long long))>> {};
+#ifdef __SIZEOF_INT128__
+// In strict -std=c++NN mode, some standard libraries do not report __int128 as integral.
+__extension__ using int128_alias = __int128;
+__extension__ using uint128_alias = unsigned __int128;
+template <>
+struct is_wide_integer<int128_alias> : std::true_type {};
+template <>
+struct is_wide_integer<uint128_alias> : std::true_type {};
+#endif
+
 template <typename T, typename U = remove_cvref_t<T>>
-using is_cast_key = none_of<
-    is_pyobject<U>,
-    std::is_convertible<T, handle>,
-    std::is_convertible<T, const char *>,
-    all_of<std::is_integral<U>, bool_constant<(sizeof(U) > sizeof(unsigned long long))>>>;
+using is_cast_key = none_of<is_pyobject<U>,
+                            std::is_convertible<T, handle>,
+                            std::is_convertible<T, const char *>,
+                            is_wide_integer<U>>;
 
 /** \rst
     A mixin class which adds common functions to `handle`, `object` and various accessors.
