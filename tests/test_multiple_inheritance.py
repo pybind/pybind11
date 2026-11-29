@@ -574,6 +574,8 @@ def test_handle_base_with_polymorphic_sibling():
     assert m.i1080_get_d(o) == 4
 
 
+# PyPy: "instance layout conflicts" when a second base has a bound C++ parent
+@pytest.mark.xfail("env.PYPY", raises=TypeError)
 @pytest.mark.parametrize("cpp_base", [m.I1080Plain, m.I1080Derived])
 def test_polymorphic_siblings_with_python_mi(cpp_base):
     class PyMulti(m.I801B1, cpp_base):
