@@ -122,6 +122,8 @@ struct I1080Derived : I1080Base {
     I1080Derived(const I1080Derived &) = default;
     virtual ~I1080Derived() = default;
 };
+struct I1080Child : I1080Derived {};
+struct I1080HandleChild : I1080Derived {};
 
 } // namespace
 
@@ -414,11 +416,20 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def(py::init<>());
     bind_base_address_probe<2>(opt_in);
 
-    py::class_<I1080Base> base(m, "I1080Base");
+    py::class_<I1080Base, std::shared_ptr<I1080Base>> base(m, "I1080Base");
     base.def(py::init<>()).def_readwrite("a", &I1080Base::a).def_readwrite("d", &I1080Base::d);
-    py::class_<I1080Plain>(m, "I1080Plain", py::handle(base)).def(py::init<>());
-    py::class_<I1080Derived, I1080Base>(m, "I1080Derived").def(py::init<>());
+    py::class_<I1080Plain, std::shared_ptr<I1080Plain>>(m, "I1080Plain", py::handle(base))
+        .def(py::init<>());
+    py::class_<I1080Derived, I1080Base, std::shared_ptr<I1080Derived>> derived(m, "I1080Derived");
+    derived.def(py::init<>());
+    py::class_<I1080Child, I1080Derived, std::shared_ptr<I1080Child>>(m, "I1080Child")
+        .def(py::init<>());
+    py::class_<I1080HandleChild, std::shared_ptr<I1080HandleChild>>(
+        m, "I1080HandleChild", py::handle(derived))
+        .def(py::init<>());
     m.def("i1080_get_d", [](const I1080Base &b) { return b.d; });
+    m.def("i1080_get_d_shared", [](const std::shared_ptr<I1080Base> &b) { return b->d; });
+    m.def("i1080_derived_get_d", [](const I1080Derived &b) { return b.d; });
     m.def(
         "i1080_as_base",
         [](I1080Derived &d) -> I1080Base * { return &d; },

@@ -558,13 +558,15 @@ def test_polymorphic_derived_nonpolymorphic_base():
     class PyDerived(m.I1080Derived):
         pass
 
-    for cls in (m.I1080Derived, PyDerived):
+    for cls in (m.I1080Derived, PyDerived, m.I1080Child, m.I1080HandleChild):
         o = cls()
         assert o.a == 1
         assert o.d == 4
         assert m.i1080_get_d(o) == 4
         o.d = 7
         assert m.i1080_get_d(o) == 7
+        assert m.i1080_get_d_shared(o) == 7
+        assert m.i1080_derived_get_d(o) == 7
         assert m.i1080_as_base(o).d == 7
 
 
