@@ -1342,9 +1342,7 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
     tinfo->dealloc = rec.dealloc;
     tinfo->get_trampoline_self_life_support = rec.get_trampoline_self_life_support;
     tinfo->simple_type = true;
-    // Keep the pointer adjustment on the source side so casts from siblings
-    // registered with a Python base handle can still use the base's fast path.
-    tinfo->simple_ancestors = !rec.polymorphic_with_nonpolymorphic_base;
+    tinfo->simple_ancestors = true;
     tinfo->module_local = rec.module_local;
     tinfo->holder_enum_v = rec.holder_enum_v;
 
@@ -1363,20 +1361,18 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
         auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr()));
         assert(parent_tinfo != nullptr);
         bool parent_simple_ancestors = parent_tinfo->simple_ancestors;
-        tinfo->simple_ancestors = tinfo->simple_ancestors && parent_simple_ancestors;
+        tinfo->simple_ancestors = parent_simple_ancestors;
         // The parent can no longer be a simple type if it has MI and has a child
         parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
-        if (!parent_simple_ancestors) {
-            // A base given as a Python handle has no registered C++ cast, and the load
-            // of this type as a non-simple parent needs one. The handle form already
-            // requires the two pointers to be equal.
-            bool has_cast = false;
-            for (const auto &cast : parent_tinfo->implicit_casts) {
-                has_cast = has_cast || same_type(*cast.first, *rec.type);
-            }
-            if (!has_cast) {
-                parent_tinfo->implicit_casts.emplace_back(rec.type, [](void *src) { return src; });
-            }
+        // A base given as a Python handle has no registered C++ cast, and the load of
+        // this type as a non-simple parent needs one. The handle form already requires
+        // the two pointers to be equal.
+        bool has_cast = false;
+        for (const auto &cast : parent_tinfo->implicit_casts) {
+            has_cast = has_cast || same_type(*cast.first, *rec.type);
+        }
+        if (!has_cast) {
+            parent_tinfo->implicit_casts.emplace_back(rec.type, [](void *src) { return src; });
         }
     }
 

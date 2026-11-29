@@ -353,9 +353,6 @@ struct type_record {
     /// Solves pybind/pybind11#1446
     bool release_gil_before_calling_cpp_dtor : 1;
 
-    /// A polymorphic class may need an offset to reach a non-polymorphic base.
-    bool polymorphic_with_nonpolymorphic_base : 1;
-
     holder_enum_t holder_enum_v = holder_enum_t::undefined;
 
     void add_base(const std::type_info &base, void *(*caster)(void *) );
