@@ -292,7 +292,8 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
                 protocol = 2;
             }
             // `super()` keeps the descriptor binding (for example a classmethod).
-            handle super_type(reinterpret_cast<PyObject *>(&PySuper_Type));
+            // PyPy on Windows does not export `PySuper_Type`.
+            object super_type = module_::import("builtins").attr("super");
             return super_type(cl, self).attr("__reduce_ex__")(protocol);
         },
         name("__reduce_ex__"),
