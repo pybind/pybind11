@@ -118,10 +118,38 @@ def test_pickle_keeps_user_reduce_ex(cls_name, protocol):
     assert pickle.loads(pickle.dumps(p, protocol)).value == f"custom:{protocol}"
 
 
+class ReduceExClassMethodMixin:
+    @classmethod
+    def __reduce_ex__(cls, protocol):
+        return (cls, (f"classmethod:{protocol}",))
+
+
+class ReduceExStaticMethodMixin:
+    @staticmethod
+    def __reduce_ex__(protocol):
+        return (PyDerivedWithStaticMethod, (f"staticmethod:{protocol}",))
+
+
+class PyDerivedWithClassMethod(m.PickleableNew, ReduceExClassMethodMixin):
+    pass
+
+
+class PyDerivedWithStaticMethod(m.PickleableNew, ReduceExStaticMethodMixin):
+    pass
+
+
 @pytest.mark.parametrize("protocol", all_pickle_protocols())
-def test_pickle_keeps_mixin_reduce_ex(protocol):
-    p = PyDerivedWithMixin("x")
-    assert pickle.loads(pickle.dumps(p, protocol)).value() == f"mixin:{protocol}"
+@pytest.mark.parametrize(
+    ("cls", "kind"),
+    [
+        (PyDerivedWithMixin, "mixin"),
+        (PyDerivedWithClassMethod, "classmethod"),
+        (PyDerivedWithStaticMethod, "staticmethod"),
+    ],
+)
+def test_pickle_keeps_mixin_reduce_ex(cls, kind, protocol):
+    p = cls("x")
+    assert pickle.loads(pickle.dumps(p, protocol)).value() == f"{kind}:{protocol}"
 
 
 @pytest.mark.parametrize("protocol", all_pickle_protocols())

@@ -291,7 +291,9 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
             if (next.is(object_type) && protocol < 2) {
                 protocol = 2;
             }
-            return next.attr("__reduce_ex__")(self, protocol);
+            // `super()` keeps the descriptor binding (for example a classmethod).
+            handle super_type(reinterpret_cast<PyObject *>(&PySuper_Type));
+            return super_type(cl, self).attr("__reduce_ex__")(protocol);
         },
         name("__reduce_ex__"),
         arg("self"),
