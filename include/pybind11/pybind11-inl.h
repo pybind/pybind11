@@ -462,7 +462,7 @@ PYBIND11_INLINE function get_type_override(const void *this_ptr,
 #if !defined(Py_GIL_DISABLED)
     // Attribute lookup can execute Python code that drops the wrapper's last owner.
     // Defer this reference until after the cached no-override fast path.
-    object self_owner = reinterpret_borrow<object>(self);
+    auto self_owner = reinterpret_borrow<object>(self);
 #endif
     function override = getattr(self, name, function());
     if (override.is_cpp_function()) {
