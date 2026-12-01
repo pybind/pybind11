@@ -465,8 +465,9 @@ PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_in
                     auto *wrapper = instance_object(it->second);
                     // The owning lookup must acquire its reference before releasing the map
                     // lock, and must not revive a wrapper whose deallocation has started.
-                    if (!Own || try_incref(wrapper)) {
-                        return wrapper;
+                    auto *result = Own && !try_incref(wrapper) ? nullptr : wrapper;
+                    if (result != nullptr) {
+                        return result;
                     }
                 }
             }
