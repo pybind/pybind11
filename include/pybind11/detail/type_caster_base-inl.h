@@ -429,6 +429,8 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool isinstance_generic(handle obj,
     return isinstance(obj, type);
 }
 
+PYBIND11_WARNING_PUSH
+PYBIND11_WARNING_DISABLE_MSVC(4127) // The borrowed lookup makes the condition constant.
 template <bool Own>
 PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_info *type) {
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
@@ -465,9 +467,7 @@ PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_in
                     auto *wrapper = instance_object(it->second);
                     // The owning lookup must acquire its reference before releasing the map
                     // lock, and must not revive a wrapper whose deallocation has started.
-                    // Keep the condition in a variable to avoid MSVC warning C4127.
-                    bool can_return_wrapper = !Own || try_incref(wrapper);
-                    if (can_return_wrapper) {
+                    if (!Own || try_incref(wrapper)) {
                         return wrapper;
                     }
                 }
@@ -477,6 +477,7 @@ PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_in
     });
 #endif
 }
+PYBIND11_WARNING_POP
 
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle get_object_handle(const void *ptr,
                                                                 const detail::type_info *type) {
