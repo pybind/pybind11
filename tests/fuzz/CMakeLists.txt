@@ -41,33 +41,47 @@ endif()
 configure_file("${PYBIND11_FUZZER_INCLUDE_DIR}/fuzzer/FuzzedDataProvider.h"
                "${CMAKE_CURRENT_BINARY_DIR}/include/fuzzer/FuzzedDataProvider.h" COPYONLY)
 
-set(_pybind11_fuzz_sources pybind_fuzzer.cpp)
 # OSS-Fuzz exports LIB_FUZZING_ENGINE to the object that provides main().
 # Locally, link a small file-replay driver instead.
-if(DEFINED ENV{LIB_FUZZING_ENGINE} AND NOT "$ENV{LIB_FUZZING_ENGINE}" STREQUAL "")
-  set(_pybind11_fuzz_engine "$ENV{LIB_FUZZING_ENGINE}")
-else()
-  list(APPEND _pybind11_fuzz_sources fuzz_replay.cpp)
-  set(_pybind11_fuzz_engine "")
-endif()
+set(_pybind11_fuzz_engine "$ENV{LIB_FUZZING_ENGINE}")
 
-add_executable(pybind_fuzzer ${_pybind11_fuzz_sources})
 add_executable(test_fuzz_input test_fuzz_input.cpp)
-foreach(target pybind_fuzzer test_fuzz_input)
-  pybind11_enable_warnings(${target})
-  target_include_directories(${target} SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
-endforeach()
-target_link_libraries(pybind_fuzzer PRIVATE pybind11::embed)
-if(_pybind11_fuzz_engine)
-  target_link_libraries(pybind_fuzzer PRIVATE ${_pybind11_fuzz_engine})
-endif()
+pybind11_enable_warnings(test_fuzz_input)
+target_include_directories(test_fuzz_input SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
 
-file(GLOB _pybind11_fuzz_corpus CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/corpus/*")
 add_custom_target(
   fuzz_replay
   COMMAND "$<TARGET_FILE:test_fuzz_input>" "${CMAKE_CURRENT_SOURCE_DIR}/corpus/exec_success"
-  COMMAND "$<TARGET_FILE:pybind_fuzzer>" ${_pybind11_fuzz_corpus}
-  DEPENDS pybind_fuzzer test_fuzz_input
+  DEPENDS test_fuzz_input
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-  USES_TERMINAL
-  COMMENT "Replaying the checked-in fuzz corpus")
+  USES_TERMINAL VERBATIM)
+
+function(pybind11_add_fuzzer target corpus_dir)
+  add_executable(${target} ${target}.cpp)
+  pybind11_enable_warnings(${target})
+  target_include_directories(${target} SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
+  target_link_libraries(${target} PRIVATE pybind11::embed)
+  if(_pybind11_fuzz_engine)
+    target_link_libraries(${target} PRIVATE ${_pybind11_fuzz_engine})
+  else()
+    target_sources(${target} PRIVATE fuzz_replay.cpp)
+  endif()
+
+  file(
+    GLOB corpus
+    LIST_DIRECTORIES FALSE
+    CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${corpus_dir}/*")
+  if(NOT corpus)
+    message(FATAL_ERROR "No replay inputs found for ${target} in ${corpus_dir}")
+  endif()
+  add_dependencies(fuzz_replay ${target})
+  add_custom_command(
+    TARGET fuzz_replay
+    POST_BUILD
+    COMMAND "$<TARGET_FILE:${target}>" ${corpus}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    COMMENT "Replaying the checked-in corpus for ${target}"
+    VERBATIM)
+endfunction()
+
+pybind11_add_fuzzer(pybind_fuzzer corpus)
