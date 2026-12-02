@@ -83,6 +83,11 @@ public:
 };
 } // namespace pets
 
+// A non-polymorphic base shared across extensions by the handle-bound child and its sibling.
+struct LegacyHandleBase {
+    int value = 42;
+};
+
 struct MixGL {
     int i;
     explicit MixGL(int i) : i{i} {}
