@@ -83,20 +83,25 @@ template <>
 struct is_pyobject<const PyObject> : std::false_type {};
 #endif
 
-// py::int_ converts through long long or unsigned long long. Exclude wider integers
-// along with bool and character types that `cast` converts to Python strings.
-template <typename T>
-using is_integer_key = all_of<std::is_integral<T>,
-                              bool_constant<(sizeof(T) <= sizeof(unsigned long long))>,
-                              none_of<std::is_same<T, bool>, is_std_char_type<T>>>;
-
-#ifdef PYBIND11_HAS_STRING_VIEW
-template <typename T>
-using is_string_key = any_of<std::is_same<T, std::string>, std::is_same<T, std::string_view>>;
-#else
-template <typename T>
-using is_string_key = std::is_same<T, std::string>;
+// `cast` converts integers through long long or unsigned long long, so reject wider ones.
+template <typename U>
+struct is_wide_integer
+    : all_of<std::is_integral<U>, bool_constant<(sizeof(U) > sizeof(unsigned long long))>> {};
+#ifdef __SIZEOF_INT128__
+// In strict -std=c++NN mode, some standard libraries do not report __int128 as integral.
+__extension__ using int128_alias = __int128;
+__extension__ using uint128_alias = unsigned __int128;
+template <>
+struct is_wide_integer<int128_alias> : std::true_type {};
+template <>
+struct is_wide_integer<uint128_alias> : std::true_type {};
 #endif
+
+template <typename T, typename U = remove_cvref_t<T>>
+using is_cast_key = none_of<is_pyobject<U>,
+                            std::is_convertible<T, handle>,
+                            std::is_convertible<T, const char *>,
+                            is_wide_integer<U>>;
 
 /** \rst
     A mixin class which adds common functions to `handle`, `object` and various accessors.
@@ -128,14 +133,9 @@ public:
     item_accessor operator[](object &&key) const;
     /// See above (the only difference is that the key is provided as a string literal)
     item_accessor operator[](const char *key) const;
-    /// See above (the key is a C++ integer type no wider than unsigned long long).
-    /// Excludes bool and character types that cast to Python strings.
-    template <typename T, enable_if_t<is_integer_key<T>::value, int> = 0>
-    item_accessor operator[](T key) const;
-    /// See above (the key is a ``std::string`` or ``std::string_view``). A template, so that
-    /// types with an implicit conversion to these do not make the other overloads ambiguous.
-    template <typename T, enable_if_t<is_string_key<T>::value, int> = 0>
-    item_accessor operator[](const T &key) const;
+    /// See above (the key is any other C++ type; it is converted with `pybind11::cast`)
+    template <typename T, enable_if_t<is_cast_key<T>::value, int> = 0>
+    item_accessor operator[](T &&key) const;
 
     /** \rst
         Return an internal functor to access the object's attributes. Casting the
@@ -2620,14 +2620,9 @@ item_accessor object_api<D>::operator[](const char *key) const {
     return {derived(), pybind11::str(key)};
 }
 template <typename D>
-template <typename T, enable_if_t<is_integer_key<T>::value, int>>
-item_accessor object_api<D>::operator[](T key) const {
-    return {derived(), pybind11::int_(key)};
-}
-template <typename D>
-template <typename T, enable_if_t<is_string_key<T>::value, int>>
-item_accessor object_api<D>::operator[](const T &key) const {
-    return {derived(), pybind11::str(key)};
+template <typename T, enable_if_t<is_cast_key<T>::value, int>>
+item_accessor object_api<D>::operator[](T &&key) const {
+    return {derived(), object_or_cast(std::forward<T>(key))};
 }
 template <typename D>
 obj_attr_accessor object_api<D>::attr(handle key) const {
