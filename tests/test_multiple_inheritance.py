@@ -515,3 +515,38 @@ def test_python_inherit_from_mi():
     assert o.g == 7
 
     assert o.get_g_g() == 7
+
+
+@pytest.mark.parametrize(
+    "binding", [m.offset_typed, m.offset_handle], ids=["typed-base", "python-handle"]
+)
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="#1080: the automatic load can return the unadjusted derived pointer",
+)
+def test_offset_base_pointer_without_opt_in(binding):
+    # #1080 passed the base as a Python handle. The typed-base form can also
+    # return the complete-object address when the base subobject is offset.
+    obj = binding.Derived()
+    complete, expected = binding.native_addresses(obj)
+    if complete == expected:
+        pytest.skip("This C++ layout places the base at offset zero")
+
+    # Expect failure only for the known unadjusted address. A correct load
+    # gives an XPASS, while a rejection or a different wrong address is a
+    # separate failure. Never inspect a member through the suspect pointer.
+    actual = binding.loaded_base_address(obj)
+    if actual == complete:
+        pytest.fail("base load returned the complete-object address")
+    assert actual == expected
+
+
+def test_offset_base_pointer_with_explicit_opt_in():
+    # The typed-base workaround opts in to the path that applies the
+    # registered C++ cast. Its fixture uses a separate base so opting in
+    # cannot change the metadata of either automatic-load fixture.
+    binding = m.offset_opt_in
+    obj = binding.Derived()
+    _, expected = binding.native_addresses(obj)
+    assert binding.loaded_base_address(obj) == expected
