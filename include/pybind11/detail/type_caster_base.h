@@ -114,6 +114,18 @@ const std::vector<detail::type_info *> &all_type_info(PyTypeObject *type);
  */
 detail::type_info *get_type_info(PyTypeObject *type);
 
+inline auto get_implicit_base_cast(const type_info *derived, const type_info *base)
+    -> void *(*)(void *) {
+    for (const auto &cast : base->implicit_casts) {
+        if (same_type(*cast.first, *derived->cpptype)) {
+            return cast.second;
+        }
+    }
+    return nullptr;
+}
+
+bool is_zero_offset_base(const value_and_holder &source, const type_info *target);
+
 detail::type_info *get_local_type_info_lock_held(const std::type_info &tp);
 
 detail::type_info *get_local_type_info(const std::type_info &tp);
@@ -888,9 +900,20 @@ public:
                 }
             }
 
-            // Case 2c: C++ multiple inheritance is involved and we couldn't find an exact type
-            // match in the registered bases, above, so try implicit casting (needed for proper C++
-            // casting when MI is involved).
+            // Case 2c: A different subclass can mark the target nonsimple. A zero-offset
+            // chain can still use the existing value and holder.
+            if (!no_cpp_mi) {
+                auto *inst = get_instance(src.ptr());
+                for (auto *base : bases) {
+                    auto v_h = inst->get_value_and_holder(base);
+                    if (is_zero_offset_base(v_h, typeinfo)) {
+                        this_.load_value(std::move(v_h));
+                        return true;
+                    }
+                }
+            }
+
+            // Case 2d: Use the registered C++ casts when pointer adjustment is needed.
             if (this_.try_implicit_casts(src, convert)) {
                 return true;
             }

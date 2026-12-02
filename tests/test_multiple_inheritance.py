@@ -518,24 +518,26 @@ def test_python_inherit_from_mi():
 
 
 @pytest.mark.parametrize(
-    "binding", [m.offset_typed, m.offset_handle], ids=["typed-base", "python-handle"]
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="#1080: the automatic load can return the unadjusted derived pointer",
+    "binding",
+    [
+        pytest.param(m.offset_typed, id="typed-base"),
+        pytest.param(
+            m.offset_handle,
+            id="python-handle",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=pytest.fail.Exception,
+                reason="#1080: the Python handle supplies no C++ upcast",
+            ),
+        ),
+    ],
 )
 def test_offset_base_pointer_without_opt_in(binding):
-    # #1080 passed the base as a Python handle. The typed-base form can also
-    # return the complete-object address when the base subobject is offset.
     obj = binding.Derived()
     complete, expected = binding.native_addresses(obj)
     if complete == expected:
         pytest.skip("This C++ layout places the base at offset zero")
 
-    # Expect failure only for the known unadjusted address. A correct load
-    # gives an XPASS, while a rejection or a different wrong address is a
-    # separate failure. Never inspect a member through the suspect pointer.
     actual = binding.loaded_base_address(obj)
     if actual == complete:
         pytest.fail("base load returned the complete-object address")
@@ -568,6 +570,14 @@ def test_polymorphic_derived_nonpolymorphic_base():
         assert m.i1080_get_d_shared(o) == 7
         assert m.i1080_derived_get_d(o) == 7
         assert m.i1080_as_base(o).d == 7
+
+
+def test_legacy_handle_child_with_offset_ancestor():
+    child = m.I1080LegacyHandleChild()
+    assert m.i1080_legacy_base_registered(child, child)
+    assert m.i1080_as_base(child).d == 4
+    assert m.i1080_get_d(child) == 4
+    assert m.i1080_get_d_shared(child) == 4
 
 
 def test_handle_base_with_polymorphic_sibling():

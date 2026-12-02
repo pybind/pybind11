@@ -1364,16 +1364,6 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
         tinfo->simple_ancestors = parent_simple_ancestors;
         // The parent can no longer be a simple type if it has MI and has a child
         parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
-        // A base given as a Python handle has no registered C++ cast, and the load of
-        // this type as a non-simple parent needs one. The handle form already requires
-        // the two pointers to be equal.
-        bool has_cast = false;
-        for (const auto &cast : parent_tinfo->implicit_casts) {
-            has_cast = has_cast || same_type(*cast.first, *rec.type);
-        }
-        if (!has_cast) {
-            parent_tinfo->implicit_casts.emplace_back(rec.type, [](void *src) { return src; });
-        }
     }
 
     with_internals([&](internals &internals) {

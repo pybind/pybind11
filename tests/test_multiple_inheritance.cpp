@@ -124,6 +124,7 @@ struct I1080Derived : I1080Base {
 };
 struct I1080Child : I1080Derived {};
 struct I1080HandleChild : I1080Derived {};
+struct I1080LegacyHandleChild : I1080HandleChild {};
 
 } // namespace
 
@@ -424,9 +425,14 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     derived.def(py::init<>());
     py::class_<I1080Child, I1080Derived, std::shared_ptr<I1080Child>>(m, "I1080Child")
         .def(py::init<>());
-    py::class_<I1080HandleChild, std::shared_ptr<I1080HandleChild>>(
-        m, "I1080HandleChild", py::handle(derived))
+    py::class_<I1080HandleChild, std::shared_ptr<I1080HandleChild>> handle_child(
+        m, "I1080HandleChild", py::handle(derived));
+    handle_child.def(py::init<>());
+    py::class_<I1080LegacyHandleChild, std::shared_ptr<I1080LegacyHandleChild>>(
+        m, "I1080LegacyHandleChild", py::handle(handle_child))
         .def(py::init<>());
+    // Model a handle binding registered by older headers.
+    py::detail::get_type_info(typeid(I1080HandleChild))->implicit_casts.clear();
     m.def("i1080_get_d", [](const I1080Base &b) { return b.d; });
     m.def("i1080_get_d_shared", [](const std::shared_ptr<I1080Base> &b) { return b->d; });
     m.def("i1080_derived_get_d", [](const I1080Derived &b) { return b.d; });
@@ -434,4 +440,17 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         "i1080_as_base",
         [](I1080Derived &d) -> I1080Base * { return &d; },
         py::return_value_policy::reference);
+    m.def("i1080_legacy_base_registered", [](py::handle wrapper, I1080LegacyHandleChild &child) {
+        auto *instance = py::detail::get_instance(wrapper.ptr());
+        auto *base = static_cast<I1080Base *>(&child);
+        return py::detail::with_instance_map(base, [&](const py::detail::instance_map &map) {
+            auto range = map.equal_range(base);
+            for (auto it = range.first; it != range.second; ++it) {
+                if (it->second == instance) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    });
 }

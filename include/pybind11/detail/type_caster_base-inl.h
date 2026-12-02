@@ -157,6 +157,38 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE detail::type_info *get_type_info(PyTypeOb
     return bases.front();
 }
 
+PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool is_zero_offset_base(const value_and_holder &source,
+                                                                const type_info *target) {
+    auto *derived = source.type;
+    if (derived->holder_enum_v != target->holder_enum_v
+        || derived->holder_size_in_ptrs != target->holder_size_in_ptrs
+        || !PyType_IsSubtype(derived->type, target->type)) {
+        return false;
+    }
+    while (derived != target) {
+        auto bases = get_bases(derived->type);
+        if (bases.size() != 1) {
+            return false;
+        }
+        auto *base_type = reinterpret_cast<PyTypeObject *>(bases[0].ptr());
+        const auto &base_infos = all_type_info(base_type);
+        if (base_infos.size() != 1 || base_infos.front()->type != base_type) {
+            return false;
+        }
+        auto *base = base_infos.front();
+        // A base registered with a Python handle supplies no cast and requires offset zero.
+        if (auto cast = get_implicit_base_cast(derived, base)) {
+            // Virtual base casts require a live C++ object.
+            if (!source.instance_registered() || !source
+                || cast(source.value_ptr()) != source.value_ptr()) {
+                return false;
+            }
+        }
+        derived = base;
+    }
+    return true;
+}
+
 PYBIND11_INLINE detail::type_info *get_local_type_info_lock_held(const std::type_info &tp) {
     const auto &locals = get_local_internals().registered_types_cpp;
     auto it = locals.find(&tp);
