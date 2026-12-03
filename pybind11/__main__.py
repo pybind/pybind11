@@ -1,17 +1,26 @@
 # pylint: disable=missing-function-docstring
 from __future__ import annotations
 
+__lazy_modules__ = {
+    "argparse",
+    "functools",
+    "pathlib",
+    "pybind11._version",
+    "pybind11.commands",
+    "sysconfig",
+}
+
 import argparse
 import functools
 import sys
 import sysconfig
 from pathlib import Path
 
-from ._version import __version__
-from .commands import (
+from pybind11._version import __version__
+from pybind11.commands import (
     _quote as quote,
 )
-from .commands import (
+from pybind11.commands import (
     get_cflags,
     get_cmake_dir,
     get_include_dirs,

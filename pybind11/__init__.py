@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+__lazy_modules__ = {f"{__spec__.parent}._version", f"{__spec__.parent}.commands"}
+
 import sys
 
 if sys.version_info < (3, 9):  # noqa: UP036

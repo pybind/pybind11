@@ -154,6 +154,15 @@ repos:
   - id: pylint
     files: ^pybind11
 
+# Lazy imports (PEP 810 / flake8-lazy): defer module-level imports that are
+# only used inside functions.
+- repo: https://github.com/henryiii/flake8-lazy
+  rev: v1.0.0
+  hooks:
+  - id: flake8-lazy
+    args: [--apply=set]
+    files: ^pybind11/
+
 # Check schemas on some of our YAML files
 - repo: https://github.com/python-jsonschema/check-jsonschema
   rev: 0.39.0
