@@ -97,6 +97,8 @@ struct OffsetProbeHandleDerived : OffsetProbeBase<2> {
     virtual ~OffsetProbeHandleDerived() = default;
 };
 
+struct OffsetProbeErasedSibling : OffsetProbeBase<3> {};
+
 template <int Case>
 void bind_base_address_probe(py::module_ &fixture) {
     using Base = OffsetProbeBase<Case>;
@@ -415,6 +417,20 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     py::class_<OffsetProbeDerived<1>>(handle, "Derived", py::handle(handle_base))
         .def(py::init<>());
     bind_base_address_probe<1>(handle);
+
+    // The original #1080 example passes the statically typed class_ wrapper.
+    // Use a distinct type so it cannot affect the explicitly erased case.
+    auto wrapper = m.def_submodule("offset_class_wrapper");
+    py::class_<OffsetProbeBase<3>> wrapper_base(wrapper, "Base");
+    py::class_<OffsetProbeDerived<3>>(wrapper, "Derived", wrapper_base).def(py::init<>());
+    bind_base_address_probe<3>(wrapper);
+    py::class_<OffsetProbeErasedSibling>(wrapper, "ErasedSibling", py::handle(wrapper_base))
+        .def(py::init<>());
+    wrapper.def("sibling_addresses", [](const OffsetProbeErasedSibling *self) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(self),
+            reinterpret_cast<std::uintptr_t>(static_cast<const OffsetProbeBase<3> *>(self)));
+    });
 
     auto opt_in = m.def_submodule("offset_opt_in");
     py::class_<OffsetProbeBase<2>> opt_in_base(opt_in, "Base");
