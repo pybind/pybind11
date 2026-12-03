@@ -402,6 +402,23 @@ def test_custom_holder_with_handle_bound_sibling():
     assert m.handle_holder_base_value(m.HandleHolderSibling()) == 42
 
 
+def test_custom_holder_with_typed_zero_offset_sibling():
+    assert m.handle_holder_base_value(m.TypedHolderSibling()) == 42
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,
+    reason="A custom holder can load without the base pointer adjustment",
+)
+def test_custom_holder_rejects_nonzero_offset():
+    parent = m.HandleHolderPolymorphic()
+    if not m.handle_holder_base_requires_adjustment(parent):
+        pytest.skip("This C++ layout places the base at offset zero")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.handle_holder_load_base(parent)
+
+
 def test_custom_holder_with_handle_bound_child():
     # The child reaches its immediate parent at offset zero even though that
     # parent may need adjustment to reach the grandparent. Test both loads to
@@ -412,7 +429,7 @@ def test_custom_holder_with_handle_bound_child():
     assert m.handle_holder_parent_held_value(child) == 42
 
 
-def test_raw_base_load_with_differently_sized_holders():
+def test_raw_base_load_with_differently_sized_holders(request):
     fixture = m.sized_holder
     child = fixture.Child()
 
@@ -424,6 +441,15 @@ def test_raw_base_load_with_differently_sized_holders():
     # conversion path. The original zero-offset child must still load.
     fixture.register_polymorphic_sibling()
     assert fixture.loaded_base_matches(child, child)
+    request.node.add_marker(
+        pytest.mark.xfail(
+            strict=True,
+            raises=pytest.fail.Exception,
+            reason="A custom holder can load from a slot with a different holder size",
+        )
+    )
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        fixture.load_held_base(child)
 
 
 def test_holder_ctor_calls_python_override():

@@ -107,6 +107,7 @@ struct HandleHolderBase {
     int value = 42;
 };
 struct HandleHolderSibling : HandleHolderBase {};
+struct TypedHolderSibling : HandleHolderBase {};
 struct HandleHolderPolymorphic : HandleHolderBase {
     virtual ~HandleHolderPolymorphic() = default;
 };
@@ -737,17 +738,21 @@ TEST_SUBMODULE(smart_ptr, m) {
         m, "RetainNotifier")
         .def(py::init<>());
 
-    // Use the same copyable holder on all four types. Its lack of an aliasing
+    // Use the same copyable holder on these types. Its lack of an aliasing
     // constructor matters if an unadjusted load is routed through the cast list.
     py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>> holder_base(
         m, "HandleHolderBase");
     py::class_<HandleHolderSibling, const_only_shared_ptr<HandleHolderSibling>>(
         m, "HandleHolderSibling", py::handle(holder_base))
         .def(py::init<>());
+    py::class_<TypedHolderSibling, HandleHolderBase, const_only_shared_ptr<TypedHolderSibling>>(
+        m, "TypedHolderSibling")
+        .def(py::init<>());
     py::class_<HandleHolderPolymorphic,
                HandleHolderBase,
                const_only_shared_ptr<HandleHolderPolymorphic>>
         holder_parent(m, "HandleHolderPolymorphic");
+    holder_parent.def(py::init<>());
     py::class_<HandleHolderChild, const_only_shared_ptr<HandleHolderChild>>(
         m, "HandleHolderChild", py::handle(holder_parent))
         .def(py::init<>());
@@ -755,6 +760,14 @@ TEST_SUBMODULE(smart_ptr, m) {
         "handle_holder_base_value",
         [](const const_only_shared_ptr<HandleHolderBase> &held) { return held.get()->value; },
         py::arg("held").noconvert());
+    m.def(
+        "handle_holder_load_base",
+        [](const const_only_shared_ptr<HandleHolderBase> &) {},
+        py::arg("held").noconvert());
+    m.def("handle_holder_base_requires_adjustment", [](const HandleHolderPolymorphic &parent) {
+        return static_cast<const void *>(&parent)
+               != static_cast<const void *>(static_cast<const HandleHolderBase *>(&parent));
+    });
     m.def(
         "handle_holder_parent_value",
         [](const HandleHolderPolymorphic &parent) { return parent.value; },
@@ -779,6 +792,10 @@ TEST_SUBMODULE(smart_ptr, m) {
                    type_sized_holder<SizedHolderPolymorphicSibling>>(sized_holder,
                                                                      "PolymorphicSibling");
     });
+    sized_holder.def(
+        "load_held_base",
+        [](const type_sized_holder<SizedHolderBase> &) {},
+        py::arg("held").noconvert());
     sized_holder.def(
         "loaded_base_matches",
         [](const SizedHolderBase &loaded, const SizedHolderChild &child) {

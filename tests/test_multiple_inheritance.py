@@ -573,3 +573,74 @@ def test_offset_base_pointer_with_explicit_opt_in():
     obj = binding.Derived()
     _, expected = binding.native_addresses(obj)
     assert binding.loaded_base_address(obj) == expected
+
+
+def test_handle_offset_with_nonsimple_base():
+    binding = m.offset_opt_in
+    obj = binding.HandleDerived()
+    complete, expected = binding.handle_addresses(obj)
+    if complete == expected:
+        pytest.skip("This C++ layout places the base at offset zero")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        binding.loaded_base_address(obj)
+
+
+def check_i1080_base_address(obj, request):
+    complete, expected = m.i1080_native_addresses(obj)
+    if complete != expected:
+        request.node.add_marker(
+            pytest.mark.xfail(
+                strict=True,
+                raises=pytest.fail.Exception,
+                reason="#1080: the base load can return the complete-object address",
+            )
+        )
+    actual = m.i1080_loaded_base_address(obj)
+    # Check the address before a caller reads a member through it.
+    if actual == complete and expected != complete:
+        pytest.fail("base load returned the complete-object address")
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [m.I1080Derived, m.I1080Child, m.I1080HandleChild, m.I1080HandleGrandchild],
+)
+def test_polymorphic_derived_nonpolymorphic_base(cls, request):
+    class PyDerived(cls):
+        pass
+
+    for o in (cls(), PyDerived()):
+        check_i1080_base_address(o, request)
+        assert o.a == 1
+        assert o.d == 4
+        assert m.i1080_get_d(o) == 4
+        o.d = 7
+        assert m.i1080_get_d(o) == 7
+        assert m.i1080_get_d_shared(o) == 7
+        assert m.i1080_derived_get_d(o) == 7
+        assert m.i1080_as_base(o).d == 7
+
+
+@pytest.mark.parametrize(
+    "child", [m.I1080Plain, m.I1080MixedHolder, m.I1080PythonBridge]
+)
+def test_handle_base_with_polymorphic_sibling(child):
+    o = child()
+    assert o.d == 4
+    assert m.i1080_get_d(o) == 4
+
+
+# PyPy: "instance layout conflicts" when a second base has a bound C++ parent
+@pytest.mark.xfail("env.PYPY", raises=TypeError)
+@pytest.mark.parametrize("cpp_base", [m.I1080Plain, m.I1080Derived])
+def test_polymorphic_siblings_with_python_mi(cpp_base, request):
+    class PyMulti(m.I801B1, cpp_base):
+        def __init__(self):
+            m.I801B1.__init__(self)
+            cpp_base.__init__(self)
+
+    obj = PyMulti()
+    if cpp_base is m.I1080Derived:
+        check_i1080_base_address(obj, request)
+    assert m.i1080_get_d(obj) == 4
