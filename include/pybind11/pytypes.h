@@ -2103,7 +2103,7 @@ public:
     template <typename T = void>
     T *get_pointer() const {
         const auto *name = this->name();
-        T *result = static_cast<T *>(PyCapsule_GetPointer(m_ptr, name));
+        T *result = reinterpret_cast<T *>(PyCapsule_GetPointer(m_ptr, name));
         if (!result) {
             throw error_already_set();
         }
