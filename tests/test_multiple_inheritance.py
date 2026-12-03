@@ -554,6 +554,19 @@ def test_offset_base_pointer_with_explicit_opt_in():
     assert binding.loaded_base_address(obj) == expected
 
 
+def test_python_mi_uses_registered_cast_order():
+    binding = m.offset_branches
+
+    class Both(binding.Sibling, binding.Derived):
+        def __init__(self):
+            binding.Sibling.__init__(self)
+            binding.Derived.__init__(self)
+
+    obj = Both()
+    _, expected = binding.native_addresses(obj)
+    assert binding.loaded_base_address(obj) == expected
+
+
 def test_polymorphic_derived_nonpolymorphic_base():
     """Issue #1080: the base subobject is not at offset 0"""
 
@@ -570,11 +583,12 @@ def test_polymorphic_derived_nonpolymorphic_base():
         assert m.i1080_get_d_shared(o) == 7
         assert m.i1080_derived_get_d(o) == 7
         assert m.i1080_as_base(o).d == 7
+        assert m.i1080_base_registered(o, o)
 
 
 def test_legacy_handle_child_with_offset_ancestor():
     child = m.I1080LegacyHandleChild()
-    assert m.i1080_legacy_base_registered(child, child)
+    assert m.i1080_base_registered(child, child) == m.i1080_base_at_zero(child)
     assert m.i1080_as_base(child).d == 4
     assert m.i1080_get_d(child) == 4
     assert m.i1080_get_d_shared(child) == 4

@@ -1358,12 +1358,20 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
         mark_parents_nonsimple(tinfo->type);
         tinfo->simple_ancestors = false;
     } else if (rec.bases.size() == 1) {
-        auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr()));
+        auto *parent_type = reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr());
+        auto *parent_tinfo = get_type_info(parent_type);
         assert(parent_tinfo != nullptr);
         bool parent_simple_ancestors = parent_tinfo->simple_ancestors;
         tinfo->simple_ancestors = parent_simple_ancestors;
         // The parent can no longer be a simple type if it has MI and has a child
         parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
+        // Shared deallocators in older modules follow only registered casts.
+        if (!parent_simple_ancestors && parent_tinfo->type == parent_type
+            && parent_tinfo->holder_enum_v == tinfo->holder_enum_v
+            && parent_tinfo->holder_size_in_ptrs == tinfo->holder_size_in_ptrs
+            && get_implicit_base_cast(tinfo, parent_tinfo) == nullptr) {
+            parent_tinfo->implicit_casts.emplace_back(rec.type, [](void *ptr) { return ptr; });
+        }
     }
 
     with_internals([&](internals &internals) {

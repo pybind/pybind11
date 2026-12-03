@@ -107,6 +107,18 @@ struct HandleHolderBase {
     int value = 42;
 };
 struct HandleHolderSibling : HandleHolderBase {};
+struct LargeHandleHolderSibling : HandleHolderBase {};
+
+template <>
+class const_only_shared_ptr<LargeHandleHolderSibling> {
+    std::shared_ptr<const LargeHandleHolderSibling> ptr;
+    std::shared_ptr<const LargeHandleHolderSibling> extra;
+
+public:
+    explicit const_only_shared_ptr(const LargeHandleHolderSibling *p) : ptr(p) {}
+    const LargeHandleHolderSibling *get() const { return ptr.get(); }
+};
+
 struct TypedHolderSibling : HandleHolderBase {};
 struct HandleHolderPolymorphic : HandleHolderBase {
     virtual ~HandleHolderPolymorphic() = default;
@@ -722,6 +734,9 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<HandleHolderSibling, const_only_shared_ptr<HandleHolderSibling>>(
         m, "HandleHolderSibling", py::handle(holder_base))
         .def(py::init<>());
+    py::class_<LargeHandleHolderSibling, const_only_shared_ptr<LargeHandleHolderSibling>>(
+        m, "LargeHandleHolderSibling", py::handle(holder_base))
+        .def(py::init<>());
     py::class_<TypedHolderSibling, HandleHolderBase, const_only_shared_ptr<TypedHolderSibling>>(
         m, "TypedHolderSibling")
         .def(py::init<>());
@@ -737,6 +752,7 @@ TEST_SUBMODULE(smart_ptr, m) {
         "handle_holder_base_value",
         [](const const_only_shared_ptr<HandleHolderBase> &held) { return held.get()->value; },
         py::arg("held").noconvert());
+    m.def("handle_holder_base_ref_value", [](const HandleHolderBase &base) { return base.value; });
     m.def("handle_holder_base_requires_adjustment", [](const HandleHolderPolymorphic &parent) {
         return static_cast<const void *>(&parent)
                != static_cast<const void *>(static_cast<const HandleHolderBase *>(&parent));

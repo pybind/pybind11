@@ -382,22 +382,18 @@ PYBIND11_INLINE void traverse_offset_bases(void *valueptr,
                                            const detail::type_info *tinfo,
                                            instance *self,
                                            bool (*f)(void * /*parentptr*/, instance * /*self*/)) {
-    auto bases = get_bases(tinfo->type);
-    for (handle h : bases) {
-        auto *parent_type = reinterpret_cast<PyTypeObject *>(h.ptr());
-        auto *parent_tinfo = get_type_info(parent_type);
-        if (!parent_tinfo) {
-            continue;
-        }
-        if (auto cast = get_implicit_base_cast(tinfo, parent_tinfo)) {
-            auto *parentptr = cast(valueptr);
-            if (parentptr != valueptr) {
-                f(parentptr, self);
+    for (handle h : get_bases(tinfo->type)) {
+        if (auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(h.ptr()))) {
+            for (auto &c : parent_tinfo->implicit_casts) {
+                if (c.first == tinfo->cpptype) {
+                    auto *parentptr = c.second(valueptr);
+                    if (parentptr != valueptr) {
+                        f(parentptr, self);
+                    }
+                    traverse_offset_bases(parentptr, parent_tinfo, self, f);
+                    break;
+                }
             }
-            traverse_offset_bases(parentptr, parent_tinfo, self, f);
-        } else if (bases.size() == 1 && parent_tinfo->type == parent_type) {
-            // A handle base has the same address but can have offset ancestors.
-            traverse_offset_bases(valueptr, parent_tinfo, self, f);
         }
     }
 }

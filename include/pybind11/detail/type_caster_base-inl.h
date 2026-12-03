@@ -160,9 +160,7 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE detail::type_info *get_type_info(PyTypeOb
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool is_zero_offset_base(const value_and_holder &source,
                                                                 const type_info *target) {
     const auto *derived = source.type;
-    if (derived->holder_enum_v != target->holder_enum_v
-        || derived->holder_size_in_ptrs != target->holder_size_in_ptrs
-        || PyType_IsSubtype(derived->type, target->type) == 0) {
+    if (PyType_IsSubtype(derived->type, target->type) == 0) {
         return false;
     }
     while (derived != target) {

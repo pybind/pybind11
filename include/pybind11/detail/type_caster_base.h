@@ -117,7 +117,7 @@ detail::type_info *get_type_info(PyTypeObject *type);
 inline auto get_implicit_base_cast(const type_info *derived, const type_info *base)
     -> void *(*)(void *) {
     for (const auto &cast : base->implicit_casts) {
-        if (same_type(*cast.first, *derived->cpptype)) {
+        if (cast.first == derived->cpptype) {
             return cast.second;
         }
     }
@@ -852,9 +852,9 @@ public:
     // Implementation of `load`; this takes the type of `this` so that it can dispatch the relevant
     // bits of code between here and copyable_holder_caster where the two classes need different
     // logic (without having to resort to virtual inheritance).
-    template <typename ThisT>
+    template <typename Caster>
     PYBIND11_NOINLINE bool load_impl(handle src, bool convert) {
-        auto &this_ = static_cast<ThisT &>(*this);
+        auto &this_ = static_cast<Caster &>(*this);
         if (!src) {
             return false;
         }
@@ -900,22 +900,26 @@ public:
                 }
             }
 
-            // Case 2c: A different subclass can mark the target nonsimple. A zero-offset
-            // chain can still use the existing value and holder.
+            // Case 2c: Follow the registered cast order when several C++ branches match.
+            if (this_.try_implicit_casts(src, convert)) {
+                return true;
+            }
+
+            // Case 2d: A different subclass can mark the target nonsimple. A zero-offset
+            // chain can still use the slot if its holder is compatible with the caster.
             if (!no_cpp_mi) {
+                constexpr bool loads_holder = !std::is_same<Caster, type_caster_generic>::value;
                 auto *inst = get_instance(src.ptr());
                 for (auto *base : bases) {
                     auto v_h = inst->get_value_and_holder(base);
-                    if (is_zero_offset_base(v_h, typeinfo)) {
+                    if (base->holder_enum_v == typeinfo->holder_enum_v
+                        && (!loads_holder
+                            || base->holder_size_in_ptrs == typeinfo->holder_size_in_ptrs)
+                        && is_zero_offset_base(v_h, typeinfo)) {
                         this_.load_value(std::move(v_h));
                         return true;
                     }
                 }
-            }
-
-            // Case 2d: Use the registered C++ casts when pointer adjustment is needed.
-            if (this_.try_implicit_casts(src, convert)) {
-                return true;
             }
         }
 
@@ -923,7 +927,7 @@ public:
         if (convert) {
             for (const auto &converter : typeinfo->implicit_conversions) {
                 auto temp = reinterpret_steal<object>(converter(src.ptr(), typeinfo->type));
-                if (load_impl<ThisT>(temp, false)) {
+                if (load_impl<Caster>(temp, false)) {
                     loader_life_support::add_patient(temp);
                     return true;
                 }
@@ -937,7 +941,7 @@ public:
         if (typeinfo->module_local) {
             if (auto *gtype = get_global_type_info(*typeinfo->cpptype)) {
                 typeinfo = gtype;
-                return load_impl<ThisT>(src, false);
+                return load_impl<Caster>(src, false);
             }
         }
 

@@ -92,6 +92,8 @@ struct OffsetProbeDerived : OffsetProbeBase<Case> {
     virtual ~OffsetProbeDerived() = default;
 };
 
+struct OffsetProbeSibling : OffsetProbeBase<3> {};
+
 template <int Case>
 void bind_base_address_probe(py::module_ &fixture) {
     using Base = OffsetProbeBase<Case>;
@@ -417,6 +419,14 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def(py::init<>());
     bind_base_address_probe<2>(opt_in);
 
+    auto branches = m.def_submodule("offset_branches");
+    py::class_<OffsetProbeBase<3>>(branches, "Base");
+    py::class_<OffsetProbeDerived<3>, OffsetProbeBase<3>>(
+        branches, "Derived", py::multiple_inheritance())
+        .def(py::init<>());
+    py::class_<OffsetProbeSibling, OffsetProbeBase<3>>(branches, "Sibling").def(py::init<>());
+    bind_base_address_probe<3>(branches);
+
     py::class_<I1080Base, std::shared_ptr<I1080Base>> base(m, "I1080Base");
     base.def(py::init<>()).def_readwrite("a", &I1080Base::a).def_readwrite("d", &I1080Base::d);
     py::class_<I1080Plain, std::shared_ptr<I1080Plain>>(m, "I1080Plain", py::handle(base))
@@ -440,7 +450,10 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         "i1080_as_base",
         [](I1080Derived &d) -> I1080Base * { return &d; },
         py::return_value_policy::reference);
-    m.def("i1080_legacy_base_registered", [](py::handle wrapper, I1080LegacyHandleChild &child) {
+    m.def("i1080_base_at_zero", [](I1080Derived &d) {
+        return static_cast<void *>(&d) == static_cast<void *>(static_cast<I1080Base *>(&d));
+    });
+    m.def("i1080_base_registered", [](py::handle wrapper, I1080Derived &child) {
         auto *instance = py::detail::get_instance(wrapper.ptr());
         auto *base = static_cast<I1080Base *>(&child);
         return py::detail::with_instance_map(base, [&](const py::detail::instance_map &map) {
