@@ -41,9 +41,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <utility>
-
 #include <unistd.h>
+#include <utility>
 
 #include <fuzzer/FuzzedDataProvider.h>
 
@@ -137,10 +136,8 @@ struct FuzzEnv {
                 py::scoped_ostream_redirect redir(out, sys.attr("stdout"));
                 py::scoped_estream_redirect eredir(std::cout, sys.attr("stdout"));
                 std::cout << "warmup" << std::flush;
-                py::print("warmup",
-                          py::arg("sep") = " ",
-                          py::arg("end") = "",
-                          py::arg("flush") = true);
+                py::print(
+                    "warmup", py::arg("sep") = " ", py::arg("end") = "", py::arg("flush") = true);
             }
             if (out.str().find("warmup") == std::string::npos) {
                 // Broken redirect chain: fixture problem, not a fuzzing
@@ -188,9 +185,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         py::object lo = py::dict();
                         lo[py::str("fza")] = a;
                         lo[py::str("fzb")] = b;
-                        py::object r = py::eval<py::eval_expr>(py::str("fza + fzb"),
-                                                               glo,
-                                                               lo);
+                        py::object r = py::eval<py::eval_expr>(py::str("fza + fzb"), glo, lo);
                         if (r.cast<int>() != a + b) {
                             // Wrong sum for a fixed program: interpreter/eval
                             // fixture problem, not a fuzzing finding; surface
@@ -250,8 +245,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                             py::scoped_ostream_redirect redir(out, env.sys.attr("stdout"));
                             // C++ -> Python: std::cout writes land in
                             // sys.stdout, i.e. in `out` through the chain.
-                            py::scoped_estream_redirect eredir(std::cout,
-                                                               env.sys.attr("stdout"));
+                            py::scoped_estream_redirect eredir(std::cout, env.sys.attr("stdout"));
                             // Write through the redirected C++ stream (not
                             // only through py::print / Python).
                             std::cout << text << std::flush;
