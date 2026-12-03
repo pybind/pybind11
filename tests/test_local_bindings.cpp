@@ -85,7 +85,7 @@ TEST_SUBMODULE(local_bindings, m) {
         m, "RegistryHandleChild", py::handle(registry_parent))
         .def(py::init<>());
 
-    m.def("registry_child_addresses", [](const std::shared_ptr<RegistryHandleChild> &child) {
+    m.def("retain_registry_child", [](const std::shared_ptr<RegistryHandleChild> &child) {
         auto *complete = child.get();
         auto *base = static_cast<RegistryBase *>(complete);
 
@@ -118,15 +118,18 @@ TEST_SUBMODULE(local_bindings, m) {
         auto owner = py::capsule(new std::shared_ptr<RegistryHandleChild>(child), [](void *p) {
             delete static_cast<std::shared_ptr<RegistryHandleChild> *>(p);
         });
-        return py::make_tuple(reinterpret_cast<std::uintptr_t>(complete),
-                              reinterpret_cast<std::uintptr_t>(base),
-                              legacy_reaches_base,
-                              std::move(owner));
+        const bool base_has_offset
+            = static_cast<const void *>(complete) != static_cast<const void *>(base);
+        return py::make_tuple(std::move(owner), base_has_offset, legacy_reaches_base);
     });
-    m.def("count_child_registry_entries", [](std::uintptr_t address) {
-        auto *ptr = reinterpret_cast<void *>(address);
-        return py::detail::with_instance_map(
-            ptr, [&](const py::detail::instance_map &map) { return map.count(ptr); });
+    m.def("count_child_registry_entries", [](const py::capsule &owner) {
+        auto *child = owner.get_pointer<std::shared_ptr<RegistryHandleChild>>()->get();
+        const auto count_entries = [](void *ptr) {
+            return py::detail::with_instance_map(
+                ptr, [ptr](const py::detail::instance_map &map) { return map.count(ptr); });
+        };
+        return py::make_tuple(count_entries(child),
+                              count_entries(static_cast<RegistryBase *>(child)));
     });
 
     // test_nonlocal_failure

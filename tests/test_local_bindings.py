@@ -103,11 +103,11 @@ def test_handle_child_registry_compatible_with_legacy_cleanup():
     # The Python-handle edge reaches the parent at offset zero. The parent's
     # typed C++ base can have a distinct address in the same native object.
     child = m.RegistryHandleChild()
-    complete, base, legacy_reaches_base, owner = m.registry_child_addresses(child)
-    if complete == base:
+    owner, base_has_offset, legacy_reaches_base = m.retain_registry_child(child)
+    if not base_has_offset:
         pytest.skip("This C++ layout places the ancestor base at offset zero")
-    assert m.count_child_registry_entries(complete) == 1
-    base_was_registered = m.count_child_registry_entries(base) != 0
+    complete_entries, base_entries = m.count_child_registry_entries(owner)
+    assert complete_entries == 1
 
     # Drop the wrapper while the capsule still owns the C++ child. Check map
     # membership only, so a stale entry cannot lead to a dereference.
@@ -115,14 +115,12 @@ def test_handle_child_registry_compatible_with_legacy_cleanup():
     del child
     pytest.gc_collect()
     assert wrapper() is None
-    assert m.count_child_registry_entries(complete) == 0
-    assert m.count_child_registry_entries(base) == 0
-    del owner
+    assert m.count_child_registry_entries(owner) == (0, 0)
 
     # This run uses one build of pybind11. Separately check that any adjusted
     # key created by registration was visible to an older shared deallocator.
     # Otherwise a mixed-version process could leave that key behind.
-    assert not base_was_registered or legacy_reaches_base
+    assert base_entries == 0 or legacy_reaches_base
 
 
 def test_nonlocal_failure():

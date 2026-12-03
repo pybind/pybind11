@@ -124,7 +124,7 @@ struct SizedHolderPolymorphicSibling : SizedHolderBase {
 
 template <typename T>
 class type_sized_holder : public const_only_shared_ptr<T> {
-    PYBIND11_MAYBE_UNUSED void *padding[std::is_same<T, SizedHolderBase>::value ? 1 : 4] = {};
+    void *padding[std::is_same<T, SizedHolderBase>::value ? 1 : 4] = {};
 
 public:
     using const_only_shared_ptr<T>::const_only_shared_ptr;
