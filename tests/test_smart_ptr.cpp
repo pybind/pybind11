@@ -107,6 +107,7 @@ struct HandleHolderBase {
     int value = 42;
 };
 struct HandleHolderSibling : HandleHolderBase {};
+struct TypedHolderSibling : HandleHolderBase {};
 struct HandleHolderPolymorphic : HandleHolderBase {
     virtual ~HandleHolderPolymorphic() = default;
 };
@@ -743,6 +744,9 @@ TEST_SUBMODULE(smart_ptr, m) {
         m, "HandleHolderBase");
     py::class_<HandleHolderSibling, const_only_shared_ptr<HandleHolderSibling>>(
         m, "HandleHolderSibling", py::handle(holder_base))
+        .def(py::init<>());
+    py::class_<TypedHolderSibling, HandleHolderBase, const_only_shared_ptr<TypedHolderSibling>>(
+        m, "TypedHolderSibling")
         .def(py::init<>());
     py::class_<HandleHolderPolymorphic,
                HandleHolderBase,

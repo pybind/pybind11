@@ -402,6 +402,12 @@ def test_custom_holder_with_handle_bound_sibling():
     assert m.handle_holder_base_value(m.HandleHolderSibling()) == 42
 
 
+def test_custom_holder_with_typed_zero_offset_sibling():
+    # The typed sibling has a zero-offset base and a copyable holder
+    # without an aliasing constructor. This load already works on master.
+    assert m.handle_holder_base_value(m.TypedHolderSibling()) == 42
+
+
 def test_custom_holder_with_handle_bound_child():
     # The child reaches its immediate parent at offset zero even though that
     # parent may need adjustment to reach the grandparent. Test both loads to

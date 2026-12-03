@@ -573,3 +573,15 @@ def test_offset_base_pointer_with_explicit_opt_in():
     obj = binding.Derived()
     _, expected = binding.native_addresses(obj)
     assert binding.loaded_base_address(obj) == expected
+
+
+def test_handle_offset_with_nonsimple_base():
+    binding = m.offset_opt_in
+    obj = binding.HandleDerived()
+    complete, expected = binding.handle_addresses(obj)
+    if complete == expected:
+        pytest.skip("This C++ layout places the base at offset zero")
+    # The typed sibling opts in to pointer adjustment and marks the shared
+    # base non-simple. This handle binding supplies no upcast for its offset.
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        binding.loaded_base_address(obj)
