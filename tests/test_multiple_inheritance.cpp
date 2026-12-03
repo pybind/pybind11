@@ -92,7 +92,7 @@ struct OffsetProbeDerived : OffsetProbeBase<Case> {
     virtual ~OffsetProbeDerived() = default;
 };
 
-struct OffsetProbeSibling : OffsetProbeBase<3> {};
+struct OffsetProbeSibling : OffsetProbeBase<2> {};
 
 template <int Case>
 void bind_base_address_probe(py::module_ &fixture) {
@@ -417,15 +417,8 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     py::class_<OffsetProbeDerived<2>, OffsetProbeBase<2>>(
         opt_in, "Derived", py::multiple_inheritance())
         .def(py::init<>());
+    py::class_<OffsetProbeSibling, OffsetProbeBase<2>>(opt_in, "Sibling").def(py::init<>());
     bind_base_address_probe<2>(opt_in);
-
-    auto branches = m.def_submodule("offset_branches");
-    py::class_<OffsetProbeBase<3>>(branches, "Base");
-    py::class_<OffsetProbeDerived<3>, OffsetProbeBase<3>>(
-        branches, "Derived", py::multiple_inheritance())
-        .def(py::init<>());
-    py::class_<OffsetProbeSibling, OffsetProbeBase<3>>(branches, "Sibling").def(py::init<>());
-    bind_base_address_probe<3>(branches);
 
     py::class_<I1080Base, std::shared_ptr<I1080Base>> base(m, "I1080Base");
     base.def(py::init<>()).def_readwrite("a", &I1080Base::a).def_readwrite("d", &I1080Base::d);

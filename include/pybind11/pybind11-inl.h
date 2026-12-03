@@ -1361,12 +1361,11 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
         auto *parent_type = reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr());
         auto *parent_tinfo = get_type_info(parent_type);
         assert(parent_tinfo != nullptr);
-        bool parent_simple_ancestors = parent_tinfo->simple_ancestors;
-        tinfo->simple_ancestors = parent_simple_ancestors;
+        tinfo->simple_ancestors = parent_tinfo->simple_ancestors;
         // The parent can no longer be a simple type if it has MI and has a child
-        parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
+        parent_tinfo->simple_type = parent_tinfo->simple_type && tinfo->simple_ancestors;
         // Shared deallocators in older modules follow only registered casts.
-        if (!parent_simple_ancestors && parent_tinfo->type == parent_type
+        if (!tinfo->simple_ancestors && parent_tinfo->type == parent_type
             && parent_tinfo->holder_enum_v == tinfo->holder_enum_v
             && parent_tinfo->holder_size_in_ptrs == tinfo->holder_size_in_ptrs
             && get_implicit_base_cast(tinfo, parent_tinfo) == nullptr) {

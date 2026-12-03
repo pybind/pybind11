@@ -555,7 +555,7 @@ def test_offset_base_pointer_with_explicit_opt_in():
 
 
 def test_python_mi_uses_registered_cast_order():
-    binding = m.offset_branches
+    binding = m.offset_opt_in
 
     class Both(binding.Sibling, binding.Derived):
         def __init__(self):

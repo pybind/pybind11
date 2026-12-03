@@ -909,9 +909,8 @@ public:
             // chain can still use the slot if its holder is compatible with the caster.
             if (!no_cpp_mi) {
                 constexpr bool loads_holder = !std::is_same<Caster, type_caster_generic>::value;
-                auto *inst = get_instance(src.ptr());
-                for (auto *base : bases) {
-                    auto v_h = inst->get_value_and_holder(base);
+                for (auto &v_h : values_and_holders(src.ptr())) {
+                    const auto *base = v_h.type;
                     if (base->holder_enum_v == typeinfo->holder_enum_v
                         && (!loads_holder
                             || base->holder_size_in_ptrs == typeinfo->holder_size_in_ptrs)

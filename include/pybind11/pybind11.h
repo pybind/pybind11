@@ -1402,11 +1402,8 @@ public:
         rec.add_base(typeid(Base), [](void *src) -> void * {
             return static_cast<Base *>(reinterpret_cast<type *>(src));
         });
-        // Virtual inheritance means the base subobject is at a dynamic offset,
-        // so the reinterpret_cast shortcut in load_impl Case 2a is invalid.
-        // Force the MI path (implicit_casts) for correct pointer adjustment.
-        // Detection: static_cast<Derived*>(Base*) is ill-formed for virtual bases.
-        // The vptr of a polymorphic class also offsets a non-polymorphic base.
+        // Virtual bases and non-polymorphic bases of polymorphic types can need pointer
+        // adjustment.
         if PYBIND11_MAYBE_CONSTEXPR (!detail::is_static_downcastable<Base, type>::value
                                      || (std::is_polymorphic<type>::value
                                          && !std::is_polymorphic<Base>::value)) {
