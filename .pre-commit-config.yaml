@@ -157,7 +157,7 @@ repos:
 # Lazy imports (PEP 810 / flake8-lazy): defer module-level imports that are
 # only used inside functions.
 - repo: https://github.com/henryiii/flake8-lazy
-  rev: v0.11.0
+  rev: v1.0.0
   hooks:
   - id: flake8-lazy
     args: [--apply=set]
