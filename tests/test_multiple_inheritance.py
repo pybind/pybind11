@@ -317,6 +317,29 @@ def test_mi_unaligned_base():
     assert ConstructorStats.detail_reg_inst() == n_inst
 
 
+def test_python_mi_preserves_registered_base_selection():
+    # Each Python parent supplies a separate C++ object with its own I801B2
+    # subobject. The I801C branch has the offset base and was registered first.
+    try:
+
+        class Multi(m.I801C, m.I801B2Child):
+            def __init__(self):
+                m.I801C.__init__(self)
+                m.I801B2Child.__init__(self)
+
+    except TypeError as exc:
+        if env.PYPY and "instance layout conflicts" in str(exc):
+            pytest.skip("PyPy rejects this Python multiple-inheritance layout")
+        raise
+
+    obj = Multi()
+    first, second = m.i801_native_b2_addresses(obj, obj)
+    assert first != second
+    # A base load must preserve the registered cast order. Choosing a different
+    # valid base address changes which C++ object the same Python value passes.
+    assert m.i801_loaded_b2_address(obj) == first
+
+
 def test_mi_base_return():
     """Tests returning an offset (non-first MI) base class pointer to a derived instance"""
 

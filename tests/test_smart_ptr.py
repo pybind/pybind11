@@ -412,6 +412,20 @@ def test_custom_holder_with_handle_bound_child():
     assert m.handle_holder_parent_held_value(child) == 42
 
 
+def test_raw_base_load_with_differently_sized_holders():
+    fixture = m.sized_holder
+    child = fixture.Child()
+
+    # Both types use the same holder template, with different storage sizes.
+    # A raw reference load should work independently of the holder layout.
+    assert fixture.loaded_base_matches(child, child)
+
+    # Registering a typed polymorphic sibling can change the shared base's
+    # conversion path. The original zero-offset child must still load.
+    fixture.register_polymorphic_sibling()
+    assert fixture.loaded_base_matches(child, child)
+
+
 def test_holder_ctor_calls_python_override():
     calls = []
 

@@ -112,6 +112,28 @@ struct HandleHolderPolymorphic : HandleHolderBase {
 };
 struct HandleHolderChild : HandleHolderPolymorphic {};
 
+// The raw-reference fixture needs fresh types so it can register its polymorphic sibling
+// after the first load, independently of the holder-loading fixtures above.
+struct SizedHolderBase {
+    int value = 42;
+};
+struct SizedHolderChild : SizedHolderBase {};
+struct SizedHolderPolymorphicSibling : SizedHolderBase {
+    virtual ~SizedHolderPolymorphicSibling() = default;
+};
+
+template <typename T>
+class type_sized_holder : public const_only_shared_ptr<T> {
+    PYBIND11_MAYBE_UNUSED void *padding[std::is_same<T, SizedHolderBase>::value ? 1 : 4] = {};
+
+public:
+    using const_only_shared_ptr<T>::const_only_shared_ptr;
+};
+
+static_assert(sizeof(type_sized_holder<SizedHolderBase>)
+                  != sizeof(type_sized_holder<SizedHolderChild>),
+              "The raw-reference fixture requires different holder sizes");
+
 // Custom object with builtin reference counting (see 'object.h' for the implementation)
 class MyObject1 : public Object {
 public:
@@ -420,6 +442,7 @@ struct holder_helper<ref<T>> {
 // Make pybind aware of the ref-counted wrapper type (s):
 PYBIND11_DECLARE_HOLDER_TYPE(T, ref<T>, true)
 PYBIND11_DECLARE_HOLDER_TYPE(T, const_only_shared_ptr<T>, true)
+PYBIND11_DECLARE_HOLDER_TYPE(T, type_sized_holder<T>, true)
 PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_as_custom_holder<T>, )
 // The following is not required anymore for std::shared_ptr, but it should compile without error:
 PYBIND11_DECLARE_HOLDER_TYPE(T, std::shared_ptr<T>, )
@@ -742,6 +765,31 @@ TEST_SUBMODULE(smart_ptr, m) {
             return held.get()->value;
         },
         py::arg("held").noconvert());
+
+    // test_raw_base_load_with_differently_sized_holders
+    auto sized_holder = m.def_submodule("sized_holder");
+    py::class_<SizedHolderBase, type_sized_holder<SizedHolderBase>> sized_base(sized_holder,
+                                                                               "Base");
+    py::class_<SizedHolderChild, type_sized_holder<SizedHolderChild>>(
+        sized_holder, "Child", py::handle(sized_base))
+        .def(py::init<>());
+    sized_holder.def("register_polymorphic_sibling", [sized_holder]() {
+        py::class_<SizedHolderPolymorphicSibling,
+                   SizedHolderBase,
+                   type_sized_holder<SizedHolderPolymorphicSibling>>(sized_holder,
+                                                                     "PolymorphicSibling");
+    });
+    sized_holder.def(
+        "loaded_base_matches",
+        [](const SizedHolderBase &loaded, const SizedHolderChild &child) {
+            const auto *native = static_cast<const SizedHolderBase *>(&child);
+            // Confirm the handle base is at offset zero and compare addresses without reading
+            // through the loaded reference.
+            return static_cast<const void *>(&child) == static_cast<const void *>(native)
+                   && &loaded == native;
+        },
+        py::arg("loaded").noconvert(),
+        py::arg("child").noconvert());
 
     holder_caster_traits_test::wrap(m);
 }
