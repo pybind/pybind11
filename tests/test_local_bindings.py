@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import weakref
 from contextlib import suppress
 
 import pytest
@@ -96,6 +97,30 @@ def test_cross_module_legacy_handle_base():
     m.register_polymorphic_sibling()
     assert m.PolymorphicSibling.__base__ is cm.LegacyHandleBase
     assert m.load_legacy_handle_base(legacy) == 42
+
+
+def test_handle_child_registry_compatible_with_legacy_cleanup():
+    # The Python-handle edge reaches the parent at offset zero. The parent's
+    # typed C++ base can have a distinct address in the same native object.
+    child = m.RegistryHandleChild()
+    owner, base_has_offset, legacy_reaches_base = m.retain_registry_child(child)
+    if not base_has_offset:
+        pytest.skip("This C++ layout places the ancestor base at offset zero")
+    complete_entries, base_entries = m.count_child_registry_entries(owner)
+    assert complete_entries == 1
+
+    # Drop the wrapper while the capsule still owns the C++ child. Check map
+    # membership only, so a stale entry cannot lead to a dereference.
+    wrapper = weakref.ref(child)
+    del child
+    pytest.gc_collect()
+    assert wrapper() is None
+    assert m.count_child_registry_entries(owner) == (0, 0)
+
+    # This run uses one build of pybind11. Separately check that any adjusted
+    # key created by registration was visible to an older shared deallocator.
+    # Otherwise a mixed-version process could leave that key behind.
+    assert base_entries == 0 or legacy_reaches_base
 
 
 def test_nonlocal_failure():

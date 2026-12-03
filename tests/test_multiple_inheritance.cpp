@@ -79,6 +79,7 @@ struct I801B2 {
 };
 struct I801C : I801B1, I801B2 {};
 struct I801D : I801C {}; // Indirect MI
+struct I801B2Child : I801B2 {};
 
 // Keep the C++ types distinct for each registration. In particular, the
 // explicit multiple_inheritance tag can change the base's shared cast metadata.
@@ -90,6 +91,10 @@ struct OffsetProbeBase {
 template <int Case>
 struct OffsetProbeDerived : OffsetProbeBase<Case> {
     virtual ~OffsetProbeDerived() = default;
+};
+
+struct OffsetProbeHandleDerived : OffsetProbeBase<2> {
+    virtual ~OffsetProbeHandleDerived() = default;
 };
 
 template <int Case>
@@ -214,6 +219,22 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def_readonly("b", &I801B2::b);
     py::class_<I801C, I801B1, I801B2, std::shared_ptr<I801C>>(m, "I801C").def(py::init<>());
     py::class_<I801D, I801C, std::shared_ptr<I801D>>(m, "I801D").def(py::init<>());
+
+    // test_python_mi_preserves_registered_base_selection
+    // Register this single-base branch after I801C so the cast from I801C to
+    // I801B2 is the first registered cast. The native upcasts identify both
+    // I801B2 subobjects independently of the generic base loader.
+    py::class_<I801B2Child, I801B2, std::shared_ptr<I801B2Child>>(m, "I801B2Child")
+        .def(py::init<>());
+    m.def("i801_native_b2_addresses", [](const I801C *c, const I801B2Child *child) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(static_cast<const I801B2 *>(c)),
+            reinterpret_cast<std::uintptr_t>(static_cast<const I801B2 *>(child)));
+    });
+    m.def(
+        "i801_loaded_b2_address",
+        [](const I801B2 *base) { return reinterpret_cast<std::uintptr_t>(base); },
+        py::arg("base").noconvert());
 
     // Two separate issues here: first, we want to recognize a pointer to a base type as being a
     // known instance even when the pointer value is unequal (i.e. due to a non-first
@@ -396,9 +417,16 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     bind_base_address_probe<1>(handle);
 
     auto opt_in = m.def_submodule("offset_opt_in");
-    py::class_<OffsetProbeBase<2>>(opt_in, "Base");
+    py::class_<OffsetProbeBase<2>> opt_in_base(opt_in, "Base");
     py::class_<OffsetProbeDerived<2>, OffsetProbeBase<2>>(
         opt_in, "Derived", py::multiple_inheritance())
         .def(py::init<>());
     bind_base_address_probe<2>(opt_in);
+    py::class_<OffsetProbeHandleDerived>(opt_in, "HandleDerived", py::handle(opt_in_base))
+        .def(py::init<>());
+    opt_in.def("handle_addresses", [](const OffsetProbeHandleDerived *self) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(self),
+            reinterpret_cast<std::uintptr_t>(static_cast<const OffsetProbeBase<2> *>(self)));
+    });
 }

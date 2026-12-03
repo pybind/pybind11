@@ -402,6 +402,12 @@ def test_custom_holder_with_handle_bound_sibling():
     assert m.handle_holder_base_value(m.HandleHolderSibling()) == 42
 
 
+def test_custom_holder_with_typed_zero_offset_sibling():
+    # The typed sibling has a zero-offset base and a copyable holder
+    # without an aliasing constructor. This load already works on master.
+    assert m.handle_holder_base_value(m.TypedHolderSibling()) == 42
+
+
 def test_custom_holder_with_handle_bound_child():
     # The child reaches its immediate parent at offset zero even though that
     # parent may need adjustment to reach the grandparent. Test both loads to
@@ -410,6 +416,20 @@ def test_custom_holder_with_handle_bound_child():
     child = m.HandleHolderChild()
     assert m.handle_holder_parent_value(child) == 42
     assert m.handle_holder_parent_held_value(child) == 42
+
+
+def test_raw_base_load_with_differently_sized_holders():
+    fixture = m.sized_holder
+    child = fixture.Child()
+
+    # Both types use the same holder template, with different storage sizes.
+    # A raw reference load should work independently of the holder layout.
+    assert fixture.loaded_base_matches(child, child)
+
+    # Registering a typed polymorphic sibling can change the shared base's
+    # conversion path. The original zero-offset child must still load.
+    fixture.register_polymorphic_sibling()
+    assert fixture.loaded_base_matches(child, child)
 
 
 def test_holder_ctor_calls_python_override():
