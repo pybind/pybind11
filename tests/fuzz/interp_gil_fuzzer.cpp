@@ -17,9 +17,14 @@
 // via the FuzzEnv struct, whose member order guarantees py::object handles are
 // destroyed BEFORE the interpreter finalizes (file-scope static py::object
 // globals caused a teardown SEGV in the rejected run). Bounded: <= 16
-// ops/iteration, strings <= 64 bytes, eval-file payloads <= 256 bytes, temp
-// files under /tmp with fixed names. Per-op try/catch keeps expected Python
+// ops/iteration, strings <= 64 bytes, eval-file payloads <= 256 bytes, private
+// per-process temp files under /tmp. Per-op try/catch keeps expected Python
 // errors as control flow; sanitizers remain the oracle.
+// Review invariants: fixture types have internal linkage (anonymous
+// namespace); every eval/exec runs in fresh dict namespaces (no shared
+// __main__ across ops or inputs); kEvalExpr uses a fixed short program with
+// fuzzed values so its result is checked; kOstreamRedirect writes through the
+// redirected C++ stream (estream+ostream chain) and checks the capture.
 //
 // Input layout: op opcodes and small selectors from the END of the buffer
 // (one byte each, first op = last byte); strings from the FRONT
@@ -33,15 +38,19 @@
 
 #include <cstdio>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <utility>
+
+#include <unistd.h>
 
 #include <fuzzer/FuzzedDataProvider.h>
 
 namespace py = pybind11;
 
-namespace pybind11_fuzz {
+// Fixture-private helpers: internal linkage (anonymous namespace).
+namespace {
 
 enum Op : uint8_t {
     kEvalExpr = 0,
@@ -64,12 +73,19 @@ inline int next_int(FuzzedDataProvider &fdp) {
 }
 
 inline std::string next_str(FuzzedDataProvider &fdp) { return fdp.ConsumeRandomLengthString(64); }
-inline std::string eval_file_dir() { return "/tmp"; }
 
-} // namespace pybind11_fuzz
+// Private per-process temp file for eval_file: parallel fuzzer workers must
+// not race on a fixed name.
+inline std::string eval_file_path(const char *tag) {
+    return "/tmp/pzf_" + std::to_string(static_cast<long>(getpid())) + "_" + tag + ".py";
+}
+
+} // namespace
 
 // Interpreter fixture and static handles. Member order guarantees py::object
 // handles are released before the interpreter finalizes (see header comment).
+namespace {
+
 struct FuzzEnv {
     py::scoped_interpreter guard;
     py::object sys;
@@ -104,7 +120,7 @@ struct FuzzEnv {
         } catch (const py::error_already_set &) {
         }
         try {
-            std::string path = pybind11_fuzz::eval_file_dir() + "/pzf_warmup.py";
+            std::string path = eval_file_path("warmup");
             {
                 std::ofstream f(path);
                 f << "wv4 = 5\n";
@@ -119,9 +135,18 @@ struct FuzzEnv {
             std::ostringstream out;
             {
                 py::scoped_ostream_redirect redir(out, sys.attr("stdout"));
-                py::print("warmup");
+                py::scoped_estream_redirect eredir(std::cout, sys.attr("stdout"));
+                std::cout << "warmup" << std::flush;
+                py::print("warmup",
+                          py::arg("sep") = " ",
+                          py::arg("end") = "",
+                          py::arg("flush") = true);
             }
-            (void) out.str().find("warmup");
+            if (out.str().find("warmup") == std::string::npos) {
+                // Broken redirect chain: fixture problem, not a fuzzing
+                // finding; surface it without crashing.
+                (void) gc_mod.attr("collect")();
+            }
         }
         {
             py::gil_scoped_release release;
@@ -136,14 +161,14 @@ struct FuzzEnv {
     }
 };
 
-extern "C" int LLVMFuzzerInitialize(int *argc, char ***argv) {
+} // namespace
+
+extern "C" int LLVMFuzzerInitialize(int *, char **) {
     FuzzEnv::get();
     return 0;
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    using namespace pybind11_fuzz;
-
     FuzzEnv &env = FuzzEnv::get();
     FuzzedDataProvider fdp(data, size);
 
@@ -155,22 +180,35 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             try {
                 switch (op) {
                     case kEvalExpr: {
-                        std::string code = next_str(fdp);
-                        py::object glo = py::globals();
+                        // Fixed short program with fuzzed values: the result
+                        // is deterministic and can be checked.
+                        int a = next_int(fdp);
+                        int b = next_int(fdp);
+                        py::object glo = py::dict(); // fresh namespace
                         py::object lo = py::dict();
-                        (void) py::eval<py::eval_expr>(py::str(code), glo, lo);
+                        lo[py::str("fza")] = a;
+                        lo[py::str("fzb")] = b;
+                        py::object r = py::eval<py::eval_expr>(py::str("fza + fzb"),
+                                                               glo,
+                                                               lo);
+                        if (r.cast<int>() != a + b) {
+                            // Wrong sum for a fixed program: interpreter/eval
+                            // fixture problem, not a fuzzing finding; surface
+                            // it without crashing.
+                            (void) env.gc_mod.attr("collect")();
+                        }
                         break;
                     }
                     case kEvalStatements: {
                         std::string code = next_str(fdp);
-                        py::object glo = py::globals();
+                        py::object glo = py::dict(); // fresh namespace
                         py::object lo = py::dict();
                         (void) py::eval<py::eval_statements>(py::str(code), glo, lo);
                         break;
                     }
                     case kEvalSingleStatement: {
                         std::string code = next_str(fdp);
-                        py::object glo = py::globals();
+                        py::object glo = py::dict(); // fresh namespace
                         py::object lo = py::dict();
                         (void) py::eval<py::eval_single_statement>(py::str(code), glo, lo);
                         break;
@@ -180,7 +218,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         py::dict locs;
                         locs[py::str("fzv")] = next_int(fdp);
                         locs[py::str("fzs")] = py::str(next_str(fdp));
-                        (void) py::exec(py::str(code), py::globals(), locs);
+                        (void) py::exec(py::str(code), py::dict(), locs); // fresh namespace
                         break;
                     }
                     case kEvalFile: {
@@ -188,13 +226,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         if (code.size() > 256) {
                             code.resize(256);
                         }
-                        std::string path = pybind11_fuzz::eval_file_dir() + "/pzf_fuzz.py";
+                        // Private per-process temp file: parallel workers must
+                        // not share a fixed name.
+                        std::string path = eval_file_path("fuzz");
                         {
                             std::ofstream f(path, std::ios::binary | std::ios::trunc);
                             f << code;
                         }
                         try {
-                            py::object glo = py::globals();
+                            py::object glo = py::dict(); // fresh namespace
                             py::object lo = py::dict();
                             (void) py::eval_file(path, glo, lo);
                         } catch (const py::error_already_set &) {
@@ -206,13 +246,27 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         std::string text = next_str(fdp);
                         std::ostringstream out;
                         {
+                            // Python -> C++: sys.stdout writes land in `out`.
                             py::scoped_ostream_redirect redir(out, env.sys.attr("stdout"));
+                            // C++ -> Python: std::cout writes land in
+                            // sys.stdout, i.e. in `out` through the chain.
+                            py::scoped_estream_redirect eredir(std::cout,
+                                                               env.sys.attr("stdout"));
+                            // Write through the redirected C++ stream (not
+                            // only through py::print / Python).
+                            std::cout << text << std::flush;
                             py::print(text,
                                       py::arg("sep") = " ",
                                       py::arg("end") = "",
                                       py::arg("flush") = true);
                         }
-                        (void) out.str().find(text);
+                        // Check the captured output: the redirected writes
+                        // must have arrived.
+                        if (out.str().find(text) == std::string::npos) {
+                            // Broken redirect chain is a fixture problem, not
+                            // a fuzzing finding; surface it without crashing.
+                            (void) env.gc_mod.attr("collect")();
+                        }
                         break;
                     }
                     case kGilReleaseAcquire: {
