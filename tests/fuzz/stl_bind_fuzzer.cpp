@@ -18,6 +18,9 @@
 // Per-op try/catch keeps expected Python errors (IndexError/KeyError/
 // TypeError surfacing as py::error_already_set, caster rejections as
 // py::builtin_exception) as control flow; sanitizers are the oracle.
+// Fixture types (helpers + FuzzEnv) live in an anonymous namespace so they
+// have internal linkage; every decoder value is consumed into a named local
+// in input order, never two consumes inside one call expression.
 //
 // Input layout: op opcodes and small selectors from the END of the buffer
 // (first op = last byte); strings from the FRONT (ConsumeRandomLengthString).
@@ -34,7 +37,8 @@
 
 namespace py = pybind11;
 
-namespace pybind11_fuzz {
+// Fixture-private helpers: internal linkage (anonymous namespace).
+namespace {
 
 enum Op : uint8_t {
     kVecNew = 0,
@@ -70,7 +74,7 @@ inline py::object next_index_object(FuzzedDataProvider &fdp, int size) {
 
 inline std::string next_str(FuzzedDataProvider &fdp) { return fdp.ConsumeRandomLengthString(32); }
 
-} // namespace pybind11_fuzz
+} // namespace
 
 PYBIND11_EMBEDDED_MODULE(fzb, m) {
     py::bind_vector<std::vector<int>>(m, "IVec");
@@ -79,6 +83,8 @@ PYBIND11_EMBEDDED_MODULE(fzb, m) {
 }
 
 // Handles + interpreter, destruction-safe member order (see header comment).
+namespace {
+
 struct FuzzEnv {
     py::scoped_interpreter guard;
     py::object gc_mod;
@@ -117,14 +123,14 @@ struct FuzzEnv {
     }
 };
 
-extern "C" int LLVMFuzzerInitialize(int *argc, char ***argv) {
+} // namespace
+
+extern "C" int LLVMFuzzerInitialize(int *, char **) {
     FuzzEnv::get();
     return 0;
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    using namespace pybind11_fuzz;
-
     FuzzEnv &env = FuzzEnv::get();
     FuzzedDataProvider fdp(data, size);
     py::object live; // most recent container; replaced per op
@@ -154,7 +160,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                             break;
                         }
                         int sz = static_cast<int>(py::len(live));
-                        live.attr("insert")(next_index_object(fdp, sz), next_int(fdp));
+                        // Decode into named locals in order: the two decoder
+                        // calls must not share one call expression (their
+                        // evaluation order is unspecified).
+                        py::object idx = next_index_object(fdp, sz);
+                        int val = next_int(fdp);
+                        live.attr("insert")(idx, val);
                         break;
                     }
                     case kVecPopGet: {
@@ -173,7 +184,17 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                             break;
                         }
                         int sz = static_cast<int>(py::len(live));
-                        live.attr("__setitem__")(next_index_object(fdp, sz), next_int(fdp));
+                        // Decode into named locals in order (see kVecInsert).
+                        py::object set_idx = next_index_object(fdp, sz);
+                        int val = next_int(fdp);
+                        live.attr("__setitem__")(set_idx, val);
+                        // Delete path: erase an element so both halves of the
+                        // advertised set/del operation run.
+                        try {
+                            py::object del_idx = next_index_object(fdp, sz);
+                            live.attr("__delitem__")(del_idx);
+                        } catch (const py::error_already_set &) {
+                        }
                         break;
                     }
                     case kVecSliceLen: {
@@ -182,7 +203,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         }
                         (void) py::len(live);
                         (void) py::iter(live);
-                        (void) live.attr("__getitem__")(py::int_(next_int(fdp)));
+                        // Slice branch: pass a real slice object (stl_bind
+                        // implements slice __getitem__), not an integer index.
+                        int start = next_int(fdp);
+                        int stop = next_int(fdp);
+                        (void) live.attr("__getitem__")(
+                            py::slice(py::int_(start), py::int_(stop), py::none()));
                         break;
                     }
                     case kMapNew: {
