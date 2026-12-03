@@ -111,7 +111,9 @@ struct Gadget {
 };
 
 // C++11-compatible construction (std::make_unique would require C++14).
-static std::unique_ptr<Gadget> make_gadget(int id) { return std::unique_ptr<Gadget>(new Gadget(id)); }
+static std::unique_ptr<Gadget> make_gadget(int id) {
+    return std::unique_ptr<Gadget>(new Gadget(id));
+}
 static int gadget_id_copy(Gadget g) { return g.id; }
 
 } // namespace
