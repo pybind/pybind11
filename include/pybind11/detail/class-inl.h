@@ -383,17 +383,14 @@ PYBIND11_INLINE void traverse_offset_bases(void *valueptr,
                                            instance *self,
                                            bool (*f)(void * /*parentptr*/, instance * /*self*/)) {
     for (handle h : get_bases(tinfo->type)) {
-        if (auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(h.ptr()))) {
-            for (auto &c : parent_tinfo->implicit_casts) {
-                if (c.first == tinfo->cpptype) {
-                    auto *parentptr = c.second(valueptr);
-                    if (parentptr != valueptr) {
-                        f(parentptr, self);
-                    }
-                    traverse_offset_bases(parentptr, parent_tinfo, self, f);
-                    break;
-                }
+        auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(h.ptr()));
+        auto cast = parent_tinfo ? get_implicit_base_cast(tinfo, parent_tinfo) : nullptr;
+        if (cast) {
+            auto *parentptr = cast(valueptr);
+            if (parentptr != valueptr) {
+                f(parentptr, self);
             }
+            traverse_offset_bases(parentptr, parent_tinfo, self, f);
         }
     }
 }

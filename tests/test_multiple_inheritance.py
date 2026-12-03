@@ -518,24 +518,26 @@ def test_python_inherit_from_mi():
 
 
 @pytest.mark.parametrize(
-    "binding", [m.offset_typed, m.offset_handle], ids=["typed-base", "python-handle"]
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="#1080: the automatic load can return the unadjusted derived pointer",
+    "binding",
+    [
+        pytest.param(m.offset_typed, id="typed-base"),
+        pytest.param(
+            m.offset_handle,
+            id="python-handle",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=pytest.fail.Exception,
+                reason="#1080: the Python handle supplies no C++ upcast",
+            ),
+        ),
+    ],
 )
 def test_offset_base_pointer_without_opt_in(binding):
-    # #1080 passed the base as a Python handle. The typed-base form can also
-    # return the complete-object address when the base subobject is offset.
     obj = binding.Derived()
     complete, expected = binding.native_addresses(obj)
     if complete == expected:
         pytest.skip("This C++ layout places the base at offset zero")
 
-    # Expect failure only for the known unadjusted address. A correct load
-    # gives an XPASS, while a rejection or a different wrong address is a
-    # separate failure. Never inspect a member through the suspect pointer.
     actual = binding.loaded_base_address(obj)
     if actual == complete:
         pytest.fail("base load returned the complete-object address")
@@ -550,3 +552,76 @@ def test_offset_base_pointer_with_explicit_opt_in():
     obj = binding.Derived()
     _, expected = binding.native_addresses(obj)
     assert binding.loaded_base_address(obj) == expected
+
+
+def test_handle_offset_with_nonsimple_base():
+    binding = m.offset_opt_in
+    obj = binding.HandleDerived()
+    complete, expected = binding.handle_addresses(obj)
+    if complete == expected:
+        pytest.skip("This C++ layout places the base at offset zero")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        binding.loaded_base_address(obj)
+
+
+def test_python_mi_uses_registered_cast_order():
+    binding = m.offset_opt_in
+
+    class Both(binding.Sibling, binding.Derived):
+        def __init__(self):
+            binding.Sibling.__init__(self)
+            binding.Derived.__init__(self)
+
+    obj = Both()
+    _, expected = binding.native_addresses(obj)
+    assert binding.loaded_base_address(obj) == expected
+
+
+def test_polymorphic_derived_nonpolymorphic_base():
+    """Issue #1080: the base subobject is not at offset 0"""
+
+    class PyDerived(m.I1080Derived):
+        pass
+
+    for cls in (
+        m.I1080Derived,
+        PyDerived,
+        m.I1080Child,
+        m.I1080HandleChild,
+        m.I1080HandleGrandchild,
+    ):
+        o = cls()
+        assert o.a == 1
+        assert o.d == 4
+        assert m.i1080_get_d(o) == 4
+        o.d = 7
+        assert m.i1080_get_d(o) == 7
+        assert m.i1080_get_d_shared(o) == 7
+        assert m.i1080_derived_get_d(o) == 7
+        assert m.i1080_as_base(o).d == 7
+        # Instance-map registration and cleanup follow the same registered C++ casts.
+        has_typed_path = cls not in (m.I1080HandleChild, m.I1080HandleGrandchild)
+        assert m.i1080_base_registered(o, o) == (
+            has_typed_path or m.i1080_base_at_zero(o)
+        )
+
+
+@pytest.mark.parametrize(
+    "child", [m.I1080Plain, m.I1080MixedHolder, m.I1080PythonBridge]
+)
+def test_handle_base_with_polymorphic_sibling(child):
+    o = child()
+    assert o.d == 4
+    assert m.i1080_get_d(o) == 4
+
+
+# PyPy: "instance layout conflicts" when a second base has a bound C++ parent
+@pytest.mark.xfail("env.PYPY", raises=TypeError)
+@pytest.mark.parametrize("cpp_base", [m.I1080Plain, m.I1080Derived])
+def test_polymorphic_siblings_with_python_mi(cpp_base):
+    class PyMulti(m.I801B1, cpp_base):
+        def __init__(self):
+            m.I801B1.__init__(self)
+            cpp_base.__init__(self)
+
+    assert m.i1080_get_d(PyMulti()) == 4

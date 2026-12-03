@@ -292,8 +292,12 @@ Alternatively, we can also assign a name to the previously bound ``Pet``
         .def(py::init<const std::string &>())
         .def("bark", &Dog::bark);
 
-Functionality-wise, both approaches are equivalent. Afterwards, instances will
-expose fields and methods of both types:
+Functionality-wise, both approaches are equivalent, with one exception. Method 2
+gives pybind11 no C++ type for the parent, so pybind11 uses the same pointer for
+both classes. Use method 1 when the parent subobject is not at the start of the
+child, for example when the child has virtual functions and the parent has none.
+
+Afterwards, instances will expose fields and methods of both types:
 
 .. code-block:: pycon
 

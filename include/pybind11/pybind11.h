@@ -1341,6 +1341,11 @@ public:
         record.type_align = alignof(conditional_t<has_alias, type_alias, type> &);
         record.holder_size = sizeof(holder_type);
         record.init_instance = init_instance;
+        if (std::is_polymorphic<type>::value) {
+            record.cpp_polymorphism = cpp_polymorphic_capsule;
+        } else if (any_of<is_pyobject<Extra>...>::value) {
+            record.cpp_polymorphism = cpp_nonpolymorphic_capsule;
+        }
 
         if (detail::is_instantiation<std::unique_ptr, holder_type>::value) {
             record.holder_enum_v = detail::holder_enum_t::std_unique_ptr;
@@ -1402,11 +1407,11 @@ public:
         rec.add_base(typeid(Base), [](void *src) -> void * {
             return static_cast<Base *>(reinterpret_cast<type *>(src));
         });
-        // Virtual inheritance means the base subobject is at a dynamic offset,
-        // so the reinterpret_cast shortcut in load_impl Case 2a is invalid.
-        // Force the MI path (implicit_casts) for correct pointer adjustment.
-        // Detection: static_cast<Derived*>(Base*) is ill-formed for virtual bases.
-        if PYBIND11_MAYBE_CONSTEXPR (!detail::is_static_downcastable<Base, type>::value) {
+        // Virtual bases and non-polymorphic bases of polymorphic types can need pointer
+        // adjustment.
+        if PYBIND11_MAYBE_CONSTEXPR (!detail::is_static_downcastable<Base, type>::value
+                                     || (std::is_polymorphic<type>::value
+                                         && !std::is_polymorphic<Base>::value)) {
             rec.multiple_inheritance = true;
         }
     }
