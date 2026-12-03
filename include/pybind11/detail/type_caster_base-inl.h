@@ -157,6 +157,13 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE detail::type_info *get_type_info(PyTypeOb
     return bases.front();
 }
 
+PYBIND11_INLINE bool has_cpp_polymorphism(const type_info *type, const char *capsule_name) {
+    auto marker = getattr(
+        handle(reinterpret_cast<PyObject *>(type->type)), cpp_polymorphism_attribute, none());
+    return PyCapsule_IsValid(marker.ptr(), capsule_name)
+           && PyCapsule_GetPointer(marker.ptr(), capsule_name) == type->type;
+}
+
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool is_zero_offset_base(const value_and_holder &source,
                                                                 const type_info *target) {
     const auto *derived = source.type;
@@ -170,17 +177,20 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool is_zero_offset_base(const value_and_
         }
         auto *base_type = reinterpret_cast<PyTypeObject *>(bases[0].ptr());
         const auto &base_infos = all_type_info(base_type);
-        if (base_infos.size() != 1 || base_infos.front()->type != base_type) {
+        if (base_infos.size() != 1) {
             return false;
         }
         auto *base = base_infos.front();
-        // A base registered with a Python handle supplies no cast and requires offset zero.
         if (auto cast = get_implicit_base_cast(derived, base)) {
             // Virtual base casts require a live C++ object.
             if (!source.instance_registered() || !source
                 || cast(source.value_ptr()) != source.value_ptr()) {
                 return false;
             }
+        } else if (!has_cpp_polymorphism(derived, cpp_nonpolymorphic_capsule)
+                   && !has_cpp_polymorphism(base, cpp_polymorphic_capsule)) {
+            // A handle supplies no upcast. A polymorphic child can offset a non-polymorphic base.
+            return false;
         }
         derived = base;
     }

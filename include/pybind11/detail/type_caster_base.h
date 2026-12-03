@@ -126,6 +126,10 @@ inline auto get_implicit_base_cast(const type_info *derived, const type_info *ba
 
 bool is_zero_offset_base(const value_and_holder &source, const type_info *target);
 
+constexpr const char *cpp_polymorphism_attribute = "__pybind11_cpp_polymorphism__";
+constexpr const char *cpp_polymorphic_capsule = "pybind11.cpp_polymorphic";
+constexpr const char *cpp_nonpolymorphic_capsule = "pybind11.cpp_nonpolymorphic";
+
 detail::type_info *get_local_type_info_lock_held(const std::type_info &tp);
 
 detail::type_info *get_local_type_info(const std::type_info &tp);
@@ -911,9 +915,12 @@ public:
                 constexpr bool loads_holder = !std::is_same<Caster, type_caster_generic>::value;
                 for (auto &v_h : values_and_holders(src.ptr())) {
                     const auto *base = v_h.type;
-                    if (base->holder_enum_v == typeinfo->holder_enum_v
-                        && (!loads_holder
-                            || base->holder_size_in_ptrs == typeinfo->holder_size_in_ptrs)
+                    bool reads_holder = loads_holder
+                                        || base->holder_enum_v == holder_enum_t::smart_holder
+                                        || typeinfo->holder_enum_v == holder_enum_t::smart_holder;
+                    if ((!reads_holder
+                         || (base->holder_enum_v == typeinfo->holder_enum_v
+                             && base->holder_size_in_ptrs == typeinfo->holder_size_in_ptrs))
                         && is_zero_offset_base(v_h, typeinfo)) {
                         this_.load_value(std::move(v_h));
                         return true;

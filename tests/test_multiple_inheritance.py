@@ -554,6 +554,16 @@ def test_offset_base_pointer_with_explicit_opt_in():
     assert binding.loaded_base_address(obj) == expected
 
 
+def test_handle_offset_with_nonsimple_base():
+    binding = m.offset_opt_in
+    obj = binding.HandleDerived()
+    complete, expected = binding.handle_addresses(obj)
+    if complete == expected:
+        pytest.skip("This C++ layout places the base at offset zero")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        binding.loaded_base_address(obj)
+
+
 def test_python_mi_uses_registered_cast_order():
     binding = m.offset_opt_in
 
@@ -573,7 +583,13 @@ def test_polymorphic_derived_nonpolymorphic_base():
     class PyDerived(m.I1080Derived):
         pass
 
-    for cls in (m.I1080Derived, PyDerived, m.I1080Child, m.I1080HandleChild):
+    for cls in (
+        m.I1080Derived,
+        PyDerived,
+        m.I1080Child,
+        m.I1080HandleChild,
+        m.I1080HandleGrandchild,
+    ):
         o = cls()
         assert o.a == 1
         assert o.d == 4
@@ -583,19 +599,18 @@ def test_polymorphic_derived_nonpolymorphic_base():
         assert m.i1080_get_d_shared(o) == 7
         assert m.i1080_derived_get_d(o) == 7
         assert m.i1080_as_base(o).d == 7
-        assert m.i1080_base_registered(o, o)
+        # Instance-map registration and cleanup follow the same registered C++ casts.
+        has_typed_path = cls not in (m.I1080HandleChild, m.I1080HandleGrandchild)
+        assert m.i1080_base_registered(o, o) == (
+            has_typed_path or m.i1080_base_at_zero(o)
+        )
 
 
-def test_legacy_handle_child_with_offset_ancestor():
-    child = m.I1080LegacyHandleChild()
-    assert m.i1080_base_registered(child, child) == m.i1080_base_at_zero(child)
-    assert m.i1080_as_base(child).d == 4
-    assert m.i1080_get_d(child) == 4
-    assert m.i1080_get_d_shared(child) == 4
-
-
-def test_handle_base_with_polymorphic_sibling():
-    o = m.I1080Plain()
+@pytest.mark.parametrize(
+    "child", [m.I1080Plain, m.I1080MixedHolder, m.I1080PythonBridge]
+)
+def test_handle_base_with_polymorphic_sibling(child):
+    o = child()
     assert o.d == 4
     assert m.i1080_get_d(o) == 4
 

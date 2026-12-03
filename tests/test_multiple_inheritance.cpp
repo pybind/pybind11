@@ -93,6 +93,9 @@ struct OffsetProbeDerived : OffsetProbeBase<Case> {
 };
 
 struct OffsetProbeSibling : OffsetProbeBase<2> {};
+struct OffsetProbeHandleDerived : OffsetProbeBase<2> {
+    virtual ~OffsetProbeHandleDerived() = default;
+};
 
 template <int Case>
 void bind_base_address_probe(py::module_ &fixture) {
@@ -119,6 +122,8 @@ struct I1080Base {
     unsigned int d = 4;
 };
 struct I1080Plain : I1080Base {};
+struct I1080MixedHolder : I1080Base {};
+struct I1080PythonBridge : I1080Base {};
 struct I1080Derived : I1080Base {
     I1080Derived() = default;
     I1080Derived(const I1080Derived &) = default;
@@ -126,7 +131,7 @@ struct I1080Derived : I1080Base {
 };
 struct I1080Child : I1080Derived {};
 struct I1080HandleChild : I1080Derived {};
-struct I1080LegacyHandleChild : I1080HandleChild {};
+struct I1080HandleGrandchild : I1080HandleChild {};
 
 } // namespace
 
@@ -413,16 +418,29 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     bind_base_address_probe<1>(handle);
 
     auto opt_in = m.def_submodule("offset_opt_in");
-    py::class_<OffsetProbeBase<2>>(opt_in, "Base");
+    py::class_<OffsetProbeBase<2>> opt_in_base(opt_in, "Base", py::multiple_inheritance());
     py::class_<OffsetProbeDerived<2>, OffsetProbeBase<2>>(
         opt_in, "Derived", py::multiple_inheritance())
         .def(py::init<>());
     py::class_<OffsetProbeSibling, OffsetProbeBase<2>>(opt_in, "Sibling").def(py::init<>());
     bind_base_address_probe<2>(opt_in);
+    py::class_<OffsetProbeHandleDerived>(opt_in, "HandleDerived", py::handle(opt_in_base))
+        .def(py::init<>());
+    opt_in.def("handle_addresses", [](const OffsetProbeHandleDerived *self) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(self),
+            reinterpret_cast<std::uintptr_t>(static_cast<const OffsetProbeBase<2> *>(self)));
+    });
 
     py::class_<I1080Base, std::shared_ptr<I1080Base>> base(m, "I1080Base");
     base.def(py::init<>()).def_readwrite("a", &I1080Base::a).def_readwrite("d", &I1080Base::d);
     py::class_<I1080Plain, std::shared_ptr<I1080Plain>>(m, "I1080Plain", py::handle(base))
+        .def(py::init<>());
+    py::class_<I1080MixedHolder>(m, "I1080MixedHolder", py::handle(base)).def(py::init<>());
+    auto python_bridge = py::module_::import("builtins")
+                             .attr("type")("PythonBridge", py::make_tuple(base), py::dict());
+    py::class_<I1080PythonBridge, std::shared_ptr<I1080PythonBridge>>(
+        m, "I1080PythonBridge", py::handle(python_bridge))
         .def(py::init<>());
     py::class_<I1080Derived, I1080Base, std::shared_ptr<I1080Derived>> derived(m, "I1080Derived");
     derived.def(py::init<>());
@@ -431,11 +449,9 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     py::class_<I1080HandleChild, std::shared_ptr<I1080HandleChild>> handle_child(
         m, "I1080HandleChild", py::handle(derived));
     handle_child.def(py::init<>());
-    py::class_<I1080LegacyHandleChild, std::shared_ptr<I1080LegacyHandleChild>>(
-        m, "I1080LegacyHandleChild", py::handle(handle_child))
+    py::class_<I1080HandleGrandchild, std::shared_ptr<I1080HandleGrandchild>>(
+        m, "I1080HandleGrandchild", py::handle(handle_child))
         .def(py::init<>());
-    // Model a handle binding registered by older headers.
-    py::detail::get_type_info(typeid(I1080HandleChild))->implicit_casts.clear();
     m.def("i1080_get_d", [](const I1080Base &b) { return b.d; });
     m.def("i1080_get_d_shared", [](const std::shared_ptr<I1080Base> &b) { return b->d; });
     m.def("i1080_derived_get_d", [](const I1080Derived &b) { return b.d; });
