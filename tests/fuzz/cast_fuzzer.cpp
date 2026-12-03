@@ -352,8 +352,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         break;
                     }
                     case kFunctionalCall: {
-                        auto fn = CastEnv::get()
-                                      .abs_fn.cast<std::function<double(py::object)>>();
+                        auto fn = CastEnv::get().abs_fn.cast<std::function<double(py::object)>>();
                         double arg = static_cast<double>(next_int(fdp)) / 8.0;
                         (void) fn(py::float_(arg));
                         break;
