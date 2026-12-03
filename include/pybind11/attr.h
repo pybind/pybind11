@@ -354,6 +354,7 @@ struct type_record {
     bool release_gil_before_calling_cpp_dtor : 1;
 
     holder_enum_t holder_enum_v = holder_enum_t::undefined;
+    const char *cpp_polymorphism = nullptr;
 
     void add_base(const std::type_info &base, void *(*caster)(void *) );
 };
