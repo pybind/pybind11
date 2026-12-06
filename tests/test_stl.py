@@ -833,6 +833,40 @@ def test_pass_std_map_int():
         fn(FakePyMappingItemsWithArg())
 
 
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+def test_map_caster_item_life_support():
+    # Design background: PR #6096, "Why these lifetime tests are deliberately
+    # implementation-aware".
+    # py::dict iteration hands the element casters borrowed references. The key of
+    # std::map<int, int> is loaded through __index__, which runs before the mapped value is
+    # loaded, so clearing the dict from there drops the only owner of the mapped value while
+    # map_caster is still holding a pointer to it. The probe looks only at whether the mapped
+    # value was destroyed during the call, never at the potentially dangling pointer, and the
+    # final check proves that the caster does not keep the item alive for too long.
+    destroyed = []
+
+    class TrackedInt(int):
+        def __del__(self):
+            destroyed.append(None)
+
+    mapped_was_alive = []
+
+    class ClearDictOnIndex:
+        def __index__(self):
+            d.clear()
+            pytest.gc_collect()
+            mapped_was_alive.append(not destroyed)
+            return 1
+
+    d = {ClearDictOnIndex(): TrackedInt(2)}
+
+    assert m.pass_std_map_int(d) == 1502
+    assert mapped_was_alive == [True]
+    assert d == {}
+    pytest.gc_collect()
+    assert destroyed == [None]
+
+
 @pytest.mark.parametrize(
     ("items", "expected_exception"),
     [
