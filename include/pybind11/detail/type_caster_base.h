@@ -114,6 +114,22 @@ const std::vector<detail::type_info *> &all_type_info(PyTypeObject *type);
  */
 detail::type_info *get_type_info(PyTypeObject *type);
 
+inline auto get_implicit_base_cast(const type_info *derived, const type_info *base)
+    -> void *(*)(void *) {
+    for (const auto &cast : base->implicit_casts) {
+        if (cast.first == derived->cpptype) {
+            return cast.second;
+        }
+    }
+    return nullptr;
+}
+
+bool is_zero_offset_base(const value_and_holder &source, const type_info *target);
+
+constexpr const char *cpp_polymorphism_attribute = "__pybind11_cpp_polymorphism__";
+constexpr const char *cpp_polymorphic_capsule = "pybind11.cpp_polymorphic";
+constexpr const char *cpp_nonpolymorphic_capsule = "pybind11.cpp_nonpolymorphic";
+
 detail::type_info *get_local_type_info_lock_held(const std::type_info &tp);
 
 detail::type_info *get_local_type_info(const std::type_info &tp);
@@ -840,9 +856,9 @@ public:
     // Implementation of `load`; this takes the type of `this` so that it can dispatch the relevant
     // bits of code between here and copyable_holder_caster where the two classes need different
     // logic (without having to resort to virtual inheritance).
-    template <typename ThisT>
+    template <typename Caster>
     PYBIND11_NOINLINE bool load_impl(handle src, bool convert) {
-        auto &this_ = static_cast<ThisT &>(*this);
+        auto &this_ = static_cast<Caster &>(*this);
         if (!src) {
             return false;
         }
@@ -888,11 +904,28 @@ public:
                 }
             }
 
-            // Case 2c: C++ multiple inheritance is involved and we couldn't find an exact type
-            // match in the registered bases, above, so try implicit casting (needed for proper C++
-            // casting when MI is involved).
+            // Case 2c: Follow the registered cast order when several C++ branches match.
             if (this_.try_implicit_casts(src, convert)) {
                 return true;
+            }
+
+            // Case 2d: A different subclass can mark the target nonsimple. A zero-offset
+            // chain can still use the slot if its holder is compatible with the caster.
+            if (!no_cpp_mi) {
+                constexpr bool loads_holder = !std::is_same<Caster, type_caster_generic>::value;
+                for (auto &v_h : values_and_holders(src.ptr())) {
+                    const auto *base = v_h.type;
+                    bool reads_holder = loads_holder
+                                        || base->holder_enum_v == holder_enum_t::smart_holder
+                                        || typeinfo->holder_enum_v == holder_enum_t::smart_holder;
+                    if ((!reads_holder
+                         || (base->holder_enum_v == typeinfo->holder_enum_v
+                             && base->holder_size_in_ptrs == typeinfo->holder_size_in_ptrs))
+                        && is_zero_offset_base(v_h, typeinfo)) {
+                        this_.load_value(std::move(v_h));
+                        return true;
+                    }
+                }
             }
         }
 
@@ -900,7 +933,7 @@ public:
         if (convert) {
             for (const auto &converter : typeinfo->implicit_conversions) {
                 auto temp = reinterpret_steal<object>(converter(src.ptr(), typeinfo->type));
-                if (load_impl<ThisT>(temp, false)) {
+                if (load_impl<Caster>(temp, false)) {
                     loader_life_support::add_patient(temp);
                     return true;
                 }
@@ -914,7 +947,7 @@ public:
         if (typeinfo->module_local) {
             if (auto *gtype = get_global_type_info(*typeinfo->cpptype)) {
                 typeinfo = gtype;
-                return load_impl<ThisT>(src, false);
+                return load_impl<Caster>(src, false);
             }
         }
 

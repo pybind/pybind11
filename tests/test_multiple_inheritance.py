@@ -550,3 +550,26 @@ def test_offset_base_pointer_with_explicit_opt_in():
     obj = binding.Derived()
     _, expected = binding.native_addresses(obj)
     assert binding.loaded_base_address(obj) == expected
+
+
+def test_handle_offset_with_nonsimple_base():
+    binding = m.offset_opt_in
+    obj = binding.HandleDerived()
+    complete, expected = binding.handle_addresses(obj)
+    if complete == expected:
+        pytest.skip("This C++ layout places the base at offset zero")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        binding.loaded_base_address(obj)
+
+
+def test_python_mi_uses_registered_cast_order():
+    binding = m.offset_opt_in
+
+    class Both(binding.Sibling, binding.Derived):
+        def __init__(self):
+            binding.Sibling.__init__(self)
+            binding.Derived.__init__(self)
+
+    obj = Both()
+    _, expected = binding.native_addresses(obj)
+    assert binding.loaded_base_address(obj) == expected

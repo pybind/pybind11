@@ -1330,6 +1330,13 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
 
     m_ptr = make_new_python_type(rec);
 
+    // Store the C++ trait on the Python type to preserve the shared type_info layout.
+    if (rec.cpp_polymorphism) {
+        setattr(m_ptr,
+                cpp_polymorphism_attribute,
+                capsule(static_cast<void *>(m_ptr), rec.cpp_polymorphism));
+    }
+
     /* Register supplemental type information in C++ dict */
     auto *tinfo = new detail::type_info();
     tinfo->type = reinterpret_cast<PyTypeObject *>(m_ptr);
