@@ -144,7 +144,25 @@ TEST_SUBMODULE(class_, m) {
     };
 
     py::class_<NoConstructor>(m, "NoConstructor")
-        .def_static("new_instance", &NoConstructor::new_instance, "Return an instance");
+        .def_static("new_instance", &NoConstructor::new_instance, "Return an instance")
+        .def_classmethod(
+            "new_instance_seq_id",
+            [](py::type &cls) {
+                py::int_ seq_id = getattr(cls, "seq_id", py::int_(0));
+                cls.attr("seq_id") = seq_id + py::int_(1);
+                return NoConstructorNew::new_instance();
+            },
+            "Returns a new instance and then increment the seq_id")
+        .def_classmethod(
+            "new_instance_seq_id_arg",
+            [](py::type &cls, int unused) {
+                py::int_ seq_id = getattr(cls, "seq_id", py::int_(0));
+                cls.attr("seq_id") = seq_id + py::int_(1);
+                cls.attr("unused") = unused;
+                return NoConstructorNew::new_instance();
+            },
+            py::arg("unused"),
+            "Returns a new instance and then increment the seq_id");
 
     py::class_<NoConstructorNew>(m, "NoConstructorNew")
         .def(py::init([]() { return nullptr; })) // Need a NOOP __init__
@@ -313,11 +331,16 @@ TEST_SUBMODULE(class_, m) {
         }
     };
 
-    py::class_<MyBase>(m, "MyBase").def_static("make", &MyBase::make);
+    py::class_<MyBase>(m, "MyBase")
+        .def_static("make", &MyBase::make)
+        // test_classmethod_overload_and_override
+        .def_classmethod("describe", [](const py::type &) { return "base"; })
+        .def_classmethod("describe", [](const py::type &, int) { return "base int"; });
 
     py::class_<MyDerived, MyBase>(m, "MyDerived")
         .def_static("make", &MyDerived::make)
-        .def_static("make2", &MyDerived::make);
+        .def_static("make2", &MyDerived::make)
+        .def_classmethod("describe", [](const py::type &) { return "derived"; });
 
     // test_implicit_conversion_life_support
     struct ConvertibleFromUserType {
