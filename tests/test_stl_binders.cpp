@@ -42,6 +42,25 @@ public:
     int value;
 };
 
+/// Issue #1470: operator== returns a type that does not convert to bool
+struct ElementwiseEq {
+    int value;
+};
+
+struct ElementwiseEqResult {};
+
+ElementwiseEqResult operator==(const ElementwiseEq &, const ElementwiseEq &) { return {}; }
+
+/// Same, but the element has a value_type, like an Eigen array
+struct ElementwiseEqContainer {
+    using value_type = int;
+    int value;
+};
+
+ElementwiseEqResult operator==(const ElementwiseEqContainer &, const ElementwiseEqContainer &) {
+    return {};
+}
+
 template <class Container>
 Container *one_to_n(int n) {
     auto *v = new Container();
@@ -252,6 +271,16 @@ TEST_SUBMODULE(stl_binders, m) {
     // Bind with private inheritance + `using` directives.
     py::bind_vector<UserVectorLike>(m, "UserVectorLike");
     py::bind_map<UserMapLike>(m, "UserMapLike");
+
+    // test_vector_non_bool_eq
+    py::class_<ElementwiseEq>(m, "ElementwiseEq")
+        .def(py::init<int>())
+        .def_readwrite("value", &ElementwiseEq::value);
+    py::bind_vector<std::vector<ElementwiseEq>>(m, "VectorElementwiseEq");
+    py::class_<ElementwiseEqContainer>(m, "ElementwiseEqContainer")
+        .def(py::init<int>())
+        .def_readwrite("value", &ElementwiseEqContainer::value);
+    py::bind_vector<std::vector<ElementwiseEqContainer>>(m, "VectorElementwiseEqContainer");
 
     // The rest depends on numpy:
     try {
