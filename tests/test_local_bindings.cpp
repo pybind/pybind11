@@ -14,6 +14,7 @@
 #include "local_bindings.h"
 #include "pybind11_tests.h"
 
+#include <cstdint>
 #include <numeric>
 #include <utility>
 
@@ -68,6 +69,68 @@ TEST_SUBMODULE(local_bindings, m) {
         "load_legacy_handle_base",
         [](const LegacyHandleBase &base) { return base.value; },
         py::arg("base").noconvert());
+
+    // test_handle_child_registry_compatible_with_legacy_cleanup
+    struct RegistryBase {
+        int value = 42;
+    };
+    struct RegistryParent : RegistryBase {
+        virtual ~RegistryParent() = default;
+    };
+    struct RegistryHandleChild : RegistryParent {};
+    py::class_<RegistryBase, std::shared_ptr<RegistryBase>>(m, "RegistryBase");
+    py::class_<RegistryParent, RegistryBase, std::shared_ptr<RegistryParent>> registry_parent(
+        m, "RegistryParent");
+    py::class_<RegistryHandleChild, std::shared_ptr<RegistryHandleChild>>(
+        m, "RegistryHandleChild", py::handle(registry_parent))
+        .def(py::init<>());
+
+    m.def("retain_registry_child", [](const std::shared_ptr<RegistryHandleChild> &child) {
+        auto *complete = child.get();
+        auto *base = static_cast<RegistryBase *>(complete);
+
+        // The older deallocator enters its base walk only for non-simple ancestry
+        // and follows only registered casts with exact C++ type-info pointer keys.
+        // Model that lookup on this fixture's two edges without using the current
+        // traversal, since a newer traversal and cleanup can agree with each other.
+        auto legacy_upcast = [](void *ptr,
+                                const py::detail::type_info *from,
+                                const py::detail::type_info *to) -> void * {
+            for (const auto &cast : to->implicit_casts) {
+                if (cast.first == from->cpptype) {
+                    return cast.second(ptr);
+                }
+            }
+            return nullptr;
+        };
+        auto *child_info = py::detail::get_type_info(typeid(RegistryHandleChild), true);
+        auto *parent_info = py::detail::get_type_info(typeid(RegistryParent), true);
+        auto *base_info = py::detail::get_type_info(typeid(RegistryBase), true);
+        bool legacy_reaches_base = false;
+        if (!child_info->simple_ancestors) {
+            if (auto *parent = legacy_upcast(complete, child_info, parent_info)) {
+                legacy_reaches_base = legacy_upcast(parent, parent_info, base_info) == base;
+            }
+        }
+
+        // Keep the C++ object alive independently of the Python wrapper so the
+        // two addresses remain valid to query after the wrapper is destroyed.
+        auto owner = py::capsule(new std::shared_ptr<RegistryHandleChild>(child), [](void *p) {
+            delete static_cast<std::shared_ptr<RegistryHandleChild> *>(p);
+        });
+        const bool base_has_offset
+            = static_cast<const void *>(complete) != static_cast<const void *>(base);
+        return py::make_tuple(std::move(owner), base_has_offset, legacy_reaches_base);
+    });
+    m.def("count_child_registry_entries", [](const py::capsule &owner) {
+        auto *child = owner.get_pointer<std::shared_ptr<RegistryHandleChild>>()->get();
+        const auto count_entries = [](void *ptr) {
+            return py::detail::with_instance_map(
+                ptr, [ptr](const py::detail::instance_map &map) { return map.count(ptr); });
+        };
+        return py::make_tuple(count_entries(child),
+                              count_entries(static_cast<RegistryBase *>(child)));
+    });
 
     // test_nonlocal_failure
     // The main pybind11 test module is loaded first, so this registration will succeed (the second
