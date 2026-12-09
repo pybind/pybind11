@@ -714,6 +714,11 @@ PYBIND11_INLINE Py_ssize_t instance_data_offset() {
 #endif
 
 PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type) {
+    return make_new_instance(type, all_type_info(type));
+}
+
+PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type,
+                                            const std::vector<type_info *> &bases) {
 #if defined(PYPY_VERSION)
     // PyPy gets tp_basicsize wrong (issue 2482) under multiple inheritance when the first
     // inherited object is a plain Python type (i.e. not derived from an extension type).  Fix it.
@@ -722,17 +727,34 @@ PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type) {
         type->tp_basicsize = instance_size;
     }
 #endif
+    // Allocate the value/holder internals before the object. A failure after tp_alloc would
+    // need tp_dealloc, which is not safe on an instance without a layout.
+    auto storage = instance::allocate_layout(bases);
     PyObject *self = type_alloc(type);
-    auto *inst = get_instance(self);
-    // Allocate the value/holder internals:
-    inst->allocate_layout();
+    if (self == nullptr) {
+        PyMem_Free(reinterpret_cast<void *>(storage.values_and_holders));
+        throw error_already_set();
+    }
+    get_instance(self)->init_layout(storage);
 
     return self;
 }
 
 extern "C" PYBIND11_INLINE PyObject *
 pybind11_object_new(PyTypeObject *type, PyObject *, PyObject *) {
-    return make_new_instance(type);
+    try {
+        // Check before allocating, so a failure never deallocates a half-built instance.
+        const auto &bases = all_type_info(type);
+        if (bases.empty()) {
+            set_error(PyExc_TypeError,
+                      "cannot be instantiated: no pybind11-registered base types");
+            return nullptr;
+        }
+        return make_new_instance(type, bases);
+    } catch (...) {
+        try_translate_exceptions();
+        return nullptr;
+    }
 }
 
 extern "C" PYBIND11_INLINE int pybind11_object_init(PyObject *self, PyObject *, PyObject *) {
