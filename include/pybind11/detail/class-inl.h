@@ -1193,7 +1193,7 @@ PYBIND11_INLINE PyObject *make_new_python_type(const type_record &rec) {
     // PyType_FromMetaclass() copies the name, splits it at the last dot, and warns if there is
     // none. set_published_type_names() below restores the supplied name. The qualname (not the
     // bare name) keeps the enclosing class(es) in tp_name, which cannot be rewritten under
-    // Py_LIMITED_API.
+    // Py_LIMITED_API. A name with a dot is the exception: see set_published_type_names().
     const std::string spec_name
         = (module_ ? str(module_).cast<std::string>() : PYBIND11_DUMMY_MODULE_NAME) + "."
           + names.qualname.cast<std::string>();
