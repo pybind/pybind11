@@ -213,6 +213,9 @@ def _run_in_process_target(
     target, args, kwargs, status_writer, traceback_path, timeout
 ):
     with status_writer, open(traceback_path, "w") as traceback_file:
+        # Keep the fatal-error handler's descriptor valid through child shutdown.
+        # The OS closes this duplicate when the process exits.
+        faulthandler.enable(file=os.dup(traceback_file.fileno()), all_threads=True)
         # Give the watchdog time to dump before the parent's execution timeout.
         traceback_interval = 0.9 * timeout
         try:
@@ -230,12 +233,12 @@ def _run_in_process_target(
 
 def _last_traceback_dump(traceback_path):
     try:
-        with open(traceback_path) as traceback_file:
+        with open(traceback_path, errors="replace") as traceback_file:
             dump = traceback_file.read()
     except OSError:
         return ""
     _, sep, last = dump.rpartition("Timeout (")
-    return f"\nChild tracebacks:\n{sep}{last}" if sep else ""
+    return f"\nChild tracebacks:\n{sep}{last}" if dump else ""
 
 
 # On free-threaded CPython, a blocking acquire of a held lock yields the CPU up
@@ -298,21 +301,32 @@ def _run_in_process(
             if timeout >= 100:
                 print("\nprocess.pid JOINED", process.pid, flush=True)
             t_delta = time.time() - t_start
-            if process.exitcode == 66 and m.defined_THREAD_SANITIZER:  # Issue #2754
+            exitcode = process.exitcode
+            if exitcode == 66 and m.defined_THREAD_SANITIZER:  # Issue #2754
                 # WOULD-BE-NICE-TO-HAVE: Check that the message below is actually in the output.
                 # Maybe this could work:
                 # https://gist.github.com/alexeygrigorev/01ce847f2e721b513b42ea4a6c96905e
                 pytest.skip(
                     "ThreadSanitizer: starting new threads after multi-threaded fork is not supported."
                 )
+            if exitcode not in (None, 0):
+                status = (
+                    "parent received 'finished'"
+                    if child_finished
+                    else "test incomplete (parent did not receive 'finished')"
+                )
+                raise AssertionError(
+                    f"Subprocess exited with {exitcode}: {status}"
+                    + _last_traceback_dump(traceback_path)
+                )
             if not child_started:
                 raise RuntimeError("Subprocess did not start within 10 seconds.")
-            if child_finished and process.exitcode is None:
+            if child_finished and exitcode is None:
                 raise RuntimeError(
                     "Subprocess did not exit within 10 seconds after the test returned."
                 )
 
-            if process.exitcode is None:
+            if exitcode is None:
                 assert t_delta > 0.9 * timeout
                 msg = (
                     "DEADLOCK, most likely, exactly what this test is meant to detect."
@@ -329,7 +343,7 @@ def _run_in_process(
                     if env.PY_GIL_DISABLED:
                         pytest.xfail(f"[TEST-GIL-SCOPED] {soabi}: " + msg)
                 raise RuntimeError(msg)
-            return process.exitcode
+            return exitcode
         finally:
             if process.is_alive():
                 process.terminate()
@@ -395,7 +409,7 @@ def _run_test_cases_in_process(test_fns, *, num_threads=None, parallel=False):
             return test_fns[index].__name__ if index >= 0 else "before the first case"
 
         try:
-            exitcode = _run_in_process(
+            _run_in_process(
                 _run_test_cases,
                 test_fns,
                 progress_writer,
@@ -403,13 +417,14 @@ def _run_test_cases_in_process(test_fns, *, num_threads=None, parallel=False):
                 parallel,
                 get_progress=get_progress,
             )
+        except AssertionError as error:
+            raise AssertionError(
+                f"Last reported case: {current_test_name()}\n{error}"
+            ) from None
         except RuntimeError as error:
             raise RuntimeError(
                 f"{error} (while running {current_test_name()})"
             ) from error
-        assert exitcode == 0, (
-            f"Subprocess exited with {exitcode} while running {current_test_name()}"
-        )
 
 
 @pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
@@ -486,6 +501,39 @@ def test_run_in_process_without_events(monkeypatch):
     assert _run_in_process(test_callback_py_obj) == 0
 
 
+def _run_with_nonzero_exit(target, args, after_finished):
+    _target, _args, _kwargs, status_writer, traceback_path, _timeout = args
+    if after_finished:
+        target(*args)
+    else:
+        status_writer.send("started")
+    with open(traceback_path, "a") as traceback_file:
+        traceback_file.write("controlled child traceback\n")
+    os._exit(17)
+
+
+@pytest.mark.parametrize("after_finished", [False, True])
+def test_run_in_process_nonzero_exit(monkeypatch, after_finished):
+    original_process = multiprocessing.Process
+
+    def exiting_process(*, target, args):
+        return original_process(
+            target=_run_with_nonzero_exit, args=(target, args, after_finished)
+        )
+
+    monkeypatch.setattr(multiprocessing, "Process", exiting_process)
+    with pytest.raises(AssertionError, match="Subprocess exited with 17:") as exc:
+        _run_in_process(test_callback_py_obj, timeout=0.5)
+    status = (
+        "parent received 'finished'"
+        if after_finished
+        else "test incomplete (parent did not receive 'finished')"
+    )
+    assert status in str(exc.value)
+    assert "Child tracebacks:" in str(exc.value)
+    assert "controlled child traceback" in str(exc.value)
+
+
 def test_run_in_process_target_cancels_watchdog_on_error(monkeypatch, tmp_path):
     events = []
     traceback_file = None
@@ -505,6 +553,13 @@ def test_run_in_process_target_cancels_watchdog_on_error(monkeypatch, tmp_path):
     def fail():
         raise ValueError("target failed")
 
+    def enable_handler(*, file, all_threads):
+        # This test calls the child entry point in the pytest process.
+        with os.fdopen(file, "w") as fatal_output:
+            assert all_threads
+            fatal_output.write("fatal handler output")
+
+    monkeypatch.setattr(faulthandler, "enable", enable_handler)
     monkeypatch.setattr(
         faulthandler, "dump_traceback_later", arm_watchdog, raising=False
     )
@@ -515,6 +570,7 @@ def test_run_in_process_target_cancels_watchdog_on_error(monkeypatch, tmp_path):
         _run_in_process_target(fail, (), {}, StatusWriter(), tmp_path / "tracebacks", 1)
 
     assert events == ["armed", "started", ("cancelled", False)]
+    assert (tmp_path / "tracebacks").read_text() == "fatal handler output"
 
 
 @pytest.mark.skipif(env.PY_GIL_DISABLED, reason="Requires the GIL to deadlock")

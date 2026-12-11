@@ -51,9 +51,6 @@ jobs:
         submodules: true
         fetch-depth: 0
 
-    # We have to uninstall first because GH is now using a local tap to build cmake<4, iOS needs cmake>=4
-    - run: brew uninstall cmake && brew install cmake
-
     - uses: pypa/cibuildwheel@v4.3.5
       env:
         CIBW_PLATFORM: ios
