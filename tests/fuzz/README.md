@@ -31,8 +31,8 @@ on `PATH`, set `-DPYBIND11_FUZZER_INCLUDE_DIR=/path/to/include`, where that
 directory contains `fuzzer/FuzzedDataProvider.h`. GCC can use this header too.
 
 `fuzz_replay` first checks the decoded fields of the `exec_success` seed,
-then runs `LLVMFuzzerTestOneInput` on every file in `tests/fuzz/corpus`.
-To reproduce one OSS-Fuzz artifact with the standalone binary:
+then runs each registered harness on its corpus. The original `pybind_fuzzer`
+uses `tests/fuzz/corpus`. To replay an input with the standalone binary:
 
 ```bash
 ./build/tests/fuzz/pybind_fuzzer /path/to/crash
@@ -42,6 +42,15 @@ OSS-Fuzz sets `LIB_FUZZING_ENGINE` and links that instead of `fuzz_replay.cpp`.
 Both builds use the same callback and input decoder. When reproducing a
 sanitizer finding, enable the same sanitizer in the replay build. The
 libFuzzer binary can also replay one artifact with `-runs=1 <file>`.
+
+## Registering another harness
+
+Add `<target>_fuzzer.cpp` and a corpus directory beside it, then register both
+in `CMakeLists.txt` with `pybind11_add_fuzzer(<target>_fuzzer corpus_<target>_fuzzer)`.
+The `fuzz_replay` target builds each registered executable and runs it on the
+files in its corpus directory. For standalone replay, the driver calls
+`LLVMFuzzerTestOneInput` directly, so the callback must ensure any one-time
+setup has run even when the engine's initialization hook was not called.
 
 ## Input format
 
