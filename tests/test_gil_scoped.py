@@ -233,7 +233,7 @@ def _run_in_process_target(
 
 def _last_traceback_dump(traceback_path):
     try:
-        with open(traceback_path) as traceback_file:
+        with open(traceback_path, errors="replace") as traceback_file:
             dump = traceback_file.read()
     except OSError:
         return ""
