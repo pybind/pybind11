@@ -38,6 +38,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 # need the .pyi file; it's just an interface file for static type checkers.
 from __future__ import annotations
 
+__lazy_modules__ = {
+    "collections.abc",
+    "importlib.machinery",
+    "pathlib",
+    "platform",
+    "re",
+    "shlex",
+    "shutil",
+    "tempfile",
+    "warnings",
+}
+
 import contextlib
 import os
 import platform

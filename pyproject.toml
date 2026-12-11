@@ -219,3 +219,6 @@ ot = "ot"
 
 [tool.typos.type.json.extend-words]
 ba = "ba"
+
+[tool.flake8-lazy.standalone]
+lazy-exclude-modules = ["setuptools.*", "distutils.*"]
