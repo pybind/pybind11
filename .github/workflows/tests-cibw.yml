@@ -51,17 +51,6 @@ jobs:
         submodules: true
         fetch-depth: 0
 
-    - name: Ensure CMake 4 or newer
-      shell: bash
-      run: |
-        read -r _ _ cmake_version < <(cmake --version)
-        echo "Found CMake $cmake_version"
-        if [ "${cmake_version%%.*}" -lt 4 ]; then
-          # Older runner images used a local tap that required a reinstall.
-          brew uninstall cmake
-          brew install cmake
-        fi
-
     - uses: pypa/cibuildwheel@v4.3.5
       env:
         CIBW_PLATFORM: ios
