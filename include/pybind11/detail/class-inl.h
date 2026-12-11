@@ -1093,12 +1093,15 @@ PYBIND11_INLINE type_names make_type_names(const type_record &rec, const object 
         names.qualname = reinterpret_steal<object>(
             PyUnicode_FromFormat("%U.%U", rec.scope.attr("__qualname__").ptr(), names.name.ptr()));
     }
+    // tp_name is module + qualname, so a nested class keeps its enclosing
+    // class(es): "module.Pet.Attributes", not "module.Attributes".
+    const auto qualname = names.qualname.cast<std::string>();
 #if defined(PYPY_VERSION)
     (void) module_;
-    names.full_name = c_str(rec.name);
+    names.full_name = c_str(qualname);
 #else
     names.full_name
-        = c_str(module_ ? str(module_).cast<std::string>() + "." + rec.name : rec.name);
+        = c_str(module_ ? str(module_).cast<std::string>() + "." + qualname : qualname);
 #endif
     return names;
 }
@@ -1186,12 +1189,14 @@ PYBIND11_INLINE PyObject *make_new_python_type(const type_record &rec) {
 #    endif
 
     object module_ = get_module_name_if_available(rec.scope);
+    auto names = make_type_names(rec, module_);
     // PyType_FromMetaclass() copies the name, splits it at the last dot, and warns if there is
-    // none. set_type_names() below restores the supplied name.
+    // none. set_published_type_names() below restores the supplied name. The qualname (not the
+    // bare name) keeps the enclosing class(es) in tp_name, which cannot be rewritten under
+    // Py_LIMITED_API. A name with a dot is the exception: see set_published_type_names().
     const std::string spec_name
         = (module_ ? str(module_).cast<std::string>() : PYBIND11_DUMMY_MODULE_NAME) + "."
-          + rec.name;
-    auto names = make_type_names(rec, module_);
+          + names.qualname.cast<std::string>();
 
     auto bases = tuple(rec.bases);
     if (bases.empty()) {
