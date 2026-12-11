@@ -1023,8 +1023,8 @@ struct container_value_type_traits<
 template <typename Container>
 struct container_value_type_traits<
     Container,
-    typename std::enable_if<
-        negation<std::is_same<typename Container::value_type, Container>>::value>::type> {
+    typename std::enable_if<!std::is_same<typename Container::value_type, Container>::value
+                            && !std::is_void<typename Container::value_type>::value>::type> {
     static constexpr bool has_value_type = true;
     static constexpr bool has_recursive_value_type = false;
 };
