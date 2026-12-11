@@ -422,7 +422,8 @@ TEST_SUBMODULE(pytypes, m) {
         fn_t *fn_in = [](int x) { return x + 1; };
         py::capsule capsule(reinterpret_cast<void *>(fn_in));
         fn_t *fn_out = capsule.get_pointer<fn_t>();
-        return fn_out(41);
+        fn_t *fn_implicit = capsule; // operator T *()
+        return std::make_pair(fn_out(41), fn_implicit(41));
     });
 
     m.def("return_capsule_with_explicit_nullptr_dtor", []() {

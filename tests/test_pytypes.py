@@ -355,7 +355,7 @@ def test_bytearray():
 
 
 def test_capsule_get_pointer_function_type():
-    assert m.capsule_get_pointer_function_type() == 42
+    assert m.capsule_get_pointer_function_type() == (42, 42)
 
 
 def test_capsule(capture):
