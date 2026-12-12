@@ -354,6 +354,10 @@ def test_bytearray():
     assert m.bytearray_size() == len("foo")
 
 
+def test_capsule_get_pointer_function_type():
+    assert m.capsule_get_pointer_function_type() == (42, 42)
+
+
 def test_capsule(capture):
     pytest.gc_collect()
     with capture:
