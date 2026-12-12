@@ -19,8 +19,14 @@ public:
     gil_scoped_acquire_simple(const gil_scoped_acquire_simple &) = delete;
     gil_scoped_acquire_simple &operator=(const gil_scoped_acquire_simple &) = delete;
 
-    /// The destructor will not call PyGILState_Release, so the GIL stays held.
-    /// Use this if the interpreter could be shutting down when the scope ends.
+    /// Skip the matching PyGILState_Release() on scope exit, for example
+    /// during interpreter shutdown.
+    ///
+    /// \warning This can leave the thread state attached. If an enclosing
+    /// release guard tries to restore its saved state while the thread is
+    /// still attached, CPython aborts the process (3.13+) or deadlocks. When
+    /// skipping cleanup during shutdown, also disarm any enclosing release
+    /// guard that would otherwise restore a saved state.
     PYBIND11_NOINLINE void disarm() { active = false; }
 
     ~gil_scoped_acquire_simple() {
@@ -45,9 +51,8 @@ public:
     gil_scoped_release_simple(const gil_scoped_release_simple &) = delete;
     gil_scoped_release_simple &operator=(const gil_scoped_release_simple &) = delete;
 
-    /// The destructor will not call PyEval_RestoreThread, so the GIL is not
-    /// acquired again. Use this if the interpreter could be shutting down when
-    /// the scope ends.
+    /// Skip restoring the saved thread state on scope exit, for example
+    /// when the interpreter may be shutting down.
     PYBIND11_NOINLINE void disarm() { active = false; }
 
     ~gil_scoped_release_simple() {
