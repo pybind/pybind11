@@ -129,7 +129,7 @@ Long-lived C++ threads
 On a thread that Python did not create, the outermost
 :class:`gil_scoped_acquire` creates a Python thread state, and its destructor
 deletes that thread state. A worker thread that acquires the GIL in a loop
-does this on each iteration. The cost is small on the default build, but it
+does this on each iteration. The cost is small on a GIL-enabled build, but it
 can be the largest cost of the call on a free-threaded build.
 
 To keep one thread state for the life of the thread, acquire the GIL one time
@@ -146,6 +146,10 @@ at the start of the thread and release it immediately:
             call_python();
         }
     } // deletes the thread state
+
+Note that reusing the thread state can carry ``contextvars.ContextVar`` values
+and ``threading.local`` attributes into the next iteration. If tasks need isolation,
+clear or restore per-task state between iterations.
 
 The two objects must go out of scope on the thread that made them, and before
 the interpreter finalizes.
