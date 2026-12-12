@@ -532,8 +532,8 @@ T reinterpret_steal(handle h) {
 PYBIND11_NAMESPACE_BEGIN(detail)
 
 #if !defined(Py_LIMITED_API)
-/// The `tp_name` of a type: `module.Name` for static and pybind11 types, `Name` for Python
-/// heap types. Empty if the type has no name.
+/// The `tp_name` of a type: `module.Name` for static types, `module.QualName` for pybind11
+/// types, `Name` for Python heap types. Empty if the type has no name.
 inline std::string get_tp_name(PyTypeObject *type) { return type->tp_name ? type->tp_name : ""; }
 
 /// True if `get_tp_name(type) == name`, without allocating in the common case.
@@ -563,14 +563,24 @@ inline std::string utf8_or_empty(const object &o) {
 }
 
 /// Reconstructs `tp_name`, which is not readable under the stable ABI, for messages:
-/// `__module__.__name__` for static types outside builtins and for pybind11 types, the bare
-/// `__name__` otherwise (builtins and Python heap types). Heap types of other C extensions come
+/// `__module__.__name__` for static types outside builtins, `__module__.__qualname__` for
+/// pybind11 types (so nested classes keep their enclosing class), the bare `__name__`
+/// otherwise (builtins and Python heap types). Heap types of other C extensions come
 /// out without their module; compare names with tp_name_is_one_of(), not with this.
+/// The attributes are read live: after an assignment to `__qualname__`, the result
+/// differs from `tp_name`, which CPython only rewrites on a `__name__` assignment.
 inline std::string get_tp_name(PyTypeObject *type) {
     std::string name = utf8_or_empty(reinterpret_steal<object>(PyType_GetName(type)));
-    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
-        && !type_is_directly_registered_in_our_internals(type)) {
+    const bool registered = PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
+                            && type_is_directly_registered_in_our_internals(type);
+    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE) && !registered) {
         return name;
+    }
+    if (registered) {
+        std::string qualname = utf8_or_empty(reinterpret_steal<object>(PyType_GetQualName(type)));
+        if (!qualname.empty()) {
+            name = std::move(qualname);
+        }
     }
     std::string module_ = utf8_or_empty(
         reinterpret_steal<object>(PyObject_GetAttrString((PyObject *) type, "__module__")));
