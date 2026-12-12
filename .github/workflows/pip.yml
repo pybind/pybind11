@@ -6,12 +6,10 @@ on:
     paths-ignore:
     - "docs/**"
     - "**.md"
-    - "README.rst"
   push:
     paths-ignore:
     - "docs/**"
     - "**.md"
-    - "README.rst"
     branches:
     - master
     - stable

@@ -1,6 +1,8 @@
 name: Docs
 
 on:
+  schedule:
+    - cron: "47 5 * * 3,5"
   workflow_dispatch:
   pull_request:
     types:
