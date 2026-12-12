@@ -1023,8 +1023,8 @@ struct container_value_type_traits<
 template <typename Container>
 struct container_value_type_traits<
     Container,
-    typename std::enable_if<
-        negation<std::is_same<typename Container::value_type, Container>>::value>::type> {
+    typename std::enable_if<!std::is_same<typename Container::value_type, Container>::value
+                            && !std::is_void<typename Container::value_type>::value>::type> {
     static constexpr bool has_value_type = true;
     static constexpr bool has_recursive_value_type = false;
 };
@@ -1107,7 +1107,7 @@ struct impl_recursive_container_traits<
  * The default definition of `type_to_check_recursively` is as follows:
  *
  * 1. By default, it is `recursive_bottom`, so that the recursion is canceled.
- * 2. If the type is non-recursive and defines a `value_type`, then the `value_type` is used.
+ * 2. If the type is non-recursive and defines a non-void `value_type`, use that type.
  *    If the `value_type` is a pair and a `mapped_type` is defined,
  *    then the `const` is removed from the first type.
  * 3. If the type is recursive and `value_type` is not a pair, then `recursive_bottom` is returned.
