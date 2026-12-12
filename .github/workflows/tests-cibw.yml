@@ -25,7 +25,7 @@ jobs:
         submodules: true
         fetch-depth: 0
 
-    - uses: pypa/cibuildwheel@v4.3.5
+    - uses: pypa/cibuildwheel@v4.4.0
       env:
         PYODIDE_BUILD_EXPORTS: whole_archive
       with:
@@ -51,7 +51,7 @@ jobs:
         submodules: true
         fetch-depth: 0
 
-    - uses: pypa/cibuildwheel@v4.3.5
+    - uses: pypa/cibuildwheel@v4.4.0
       env:
         CIBW_PLATFORM: ios
         CIBW_BUILD: ${{ matrix.build }}
@@ -84,7 +84,7 @@ jobs:
       if: contains(matrix.runs-on, 'macos')
       run: echo "CIBW_TEST_COMMAND=" >> "$GITHUB_ENV"
 
-    - uses: pypa/cibuildwheel@v4.3.5
+    - uses: pypa/cibuildwheel@v4.4.0
       env:
         CIBW_PLATFORM: android
         CIBW_BUILD: ${{ matrix.build }}
