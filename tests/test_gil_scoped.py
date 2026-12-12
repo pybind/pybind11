@@ -176,16 +176,12 @@ def test_all_basic_tests_completeness():
 
 
 def test_release_disarm():
-    held = m.test_release_disarm()
-    if m.can_check_gil:
-        assert not held
+    assert not m.test_release_disarm()
 
 
 @pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
 def test_acquire_disarm():
-    held = m.test_acquire_disarm()
-    if m.can_check_gil:
-        assert held
+    assert m.test_acquire_disarm()
 
 
 # Defined after ALL_BASIC_TESTS on purpose: this test is a regression for the

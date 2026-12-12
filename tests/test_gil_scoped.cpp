@@ -34,16 +34,10 @@ public:
     explicit SlowInit(int) {}
 };
 
-// The stable ABI has no function to check for the GIL.
-#if defined(Py_LIMITED_API)
-constexpr bool can_check_gil = false;
-#else
-constexpr bool can_check_gil = true;
-#endif
-
 static bool gil_held() {
 #if defined(Py_LIMITED_API)
-    return false;
+    // This is safe to call without an attached thread state.
+    return PyThreadState_GetDict() != nullptr;
 #elif defined(PYPY_VERSION) || defined(GRAALVM_PYTHON)
     return PyGILState_Check() != 0;
 #else
@@ -70,8 +64,6 @@ TEST_SUBMODULE(gil_scoped, m) {
     m.def("intentional_deadlock",
           []() { std::thread([]() { py::gil_scoped_acquire gil_acquired; }).join(); });
 
-    m.attr("can_check_gil") = can_check_gil;
-
     // The tests below return whether the GIL is held after the disarmed scope
     // ends. If disarm() does not work, they skip the cleanup to fail, not hang.
     m.def("test_release_disarm", []() {
@@ -97,7 +89,7 @@ TEST_SUBMODULE(gil_scoped, m) {
                 gil.disarm();
             }
             held = gil_held();
-            if (held || !can_check_gil) {
+            if (held) {
                 // Do the cleanup that the disarmed destructor skipped.
 #if defined(PYBIND11_SIMPLE_GIL_MANAGEMENT)
                 PyGILState_Release(PyGILState_UNLOCKED);
