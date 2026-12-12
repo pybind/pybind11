@@ -161,6 +161,14 @@ html_theme_options = {
         },
     ],
 }
+
+# Pin "View this page" to the built commit; "Edit" stays on master.
+if docs_commit := os.environ.get("READTHEDOCS_GIT_COMMIT_HASH"):
+    html_theme_options["source_view_link"] = (
+        f"{html_theme_options['source_repository']}/blob/{docs_commit}/"
+        f"{html_theme_options['source_directory']}{{filename}}?plain=true"
+    )
+
 html_copy_source = False
 html_show_sourcelink = False
 
