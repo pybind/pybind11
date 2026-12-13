@@ -233,6 +233,7 @@ def test_direct_field_descriptor():
         "flt",
         "b",
         "name_from_a_temporary_string",
+        "name_from_c_string_wrapper",
     ]
 
 

@@ -1909,7 +1909,7 @@ PYBIND11_NAMESPACE_BEGIN(detail)
 
 #    define PYBIND11_FIELD_DESCRIPTOR_EX_IMPL(T, Field, Name)                                     \
         ::pybind11::detail::field_descriptor {                                                    \
-            Name, offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                                      \
+            ::std::string(Name), offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                       \
                 sizeof(decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)),                 \
                 ::pybind11::format_descriptor<                                                    \
                     decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)>::format(),          \

@@ -399,13 +399,19 @@ TEST_SUBMODULE(numpy_dtypes, m) {
 
     // test_direct_field_descriptor
     m.def("direct_field_descriptors", []() {
+        struct CStringName {
+            // NOLINTNEXTLINE(google-explicit-constructor)
+            operator const char *() const { return "name_from_c_string_wrapper"; }
+        };
+
         py::numpy_field_descriptor direct[]
             = {PYBIND11_FIELD_DESCRIPTOR(SimpleStruct, uint_),
                PYBIND11_FIELD_DESCRIPTOR_EX(SimpleStruct, float_, "flt"),
                PYBIND11_FIELD_DESCRIPTOR(PYBIND11_TYPE(TemplatedStruct<int32_t, float>), b),
                // The descriptor owns its name, so the name can come from a temporary
                PYBIND11_FIELD_DESCRIPTOR_EX(
-                   SimpleStruct, bool_, std::string("name_from_a_temporary_string"))};
+                   SimpleStruct, bool_, std::string("name_from_a_temporary_string")),
+               PYBIND11_FIELD_DESCRIPTOR_EX(SimpleStruct, ldbl_, CStringName{})};
         py::list names;
         for (const auto &fd : direct) {
             names.append(fd.name);
