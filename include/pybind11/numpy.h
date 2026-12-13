@@ -1091,6 +1091,11 @@ private:
 PYBIND11_NAMESPACE_BEGIN(detail)
 
 template <typename T>
+bool address_aligned_for(const void *ptr) {
+    return reinterpret_cast<std::uintptr_t>(ptr) % alignof(T) == 0;
+}
+
+template <typename T>
 bool elements_aligned_for(const array &arr);
 
 PYBIND11_NAMESPACE_END(detail)
@@ -1606,7 +1611,7 @@ private:
     // Strides that are not a multiple of alignof(T) can give misaligned elements.
     template <typename U>
     static U *check_aligned(U *ptr) {
-        if (reinterpret_cast<std::uintptr_t>(ptr) % alignof(T) != 0) {
+        if (!detail::address_aligned_for<T>(ptr)) {
             throw value_error("array element is not aligned for its type");
         }
         return ptr;
@@ -1621,7 +1626,7 @@ bool elements_aligned_for(const array &arr) {
     if (alignof(T) == 1 || arr.size() == 0) {
         return true;
     }
-    if (reinterpret_cast<std::uintptr_t>(arr.data()) % alignof(T) != 0) {
+    if (!address_aligned_for<T>(arr.data())) {
         return false;
     }
     const auto *shape = arr.shape();

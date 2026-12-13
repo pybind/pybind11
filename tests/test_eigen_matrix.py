@@ -324,6 +324,14 @@ def test_misaligned_ref():
         m.add_cm(matrix, 0, 0, 1.0)
 
 
+def test_empty_ref_preserves_view():
+    matrix = np.empty((0, 2), dtype=np.float32)
+    result = m.round_trip_dense_ref(matrix)
+    assert result.shape == matrix.shape
+    assert not result.flags.owndata
+    assert result.ctypes.data == matrix.ctypes.data
+
+
 def test_block_runtime_error_type_caster_eigen_ref_made_a_copy():
     with pytest.raises(RuntimeError) as excinfo:
         m.block(ref, 0, 0, 0, 0)

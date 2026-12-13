@@ -40,6 +40,13 @@ inline bool is_tensor_aligned(const void *data) {
     return (reinterpret_cast<std::size_t>(data) % EIGEN_DEFAULT_ALIGN_BYTES) == 0;
 }
 
+template <typename Scalar>
+Scalar *empty_tensor_data() {
+    // Eigen can pass the address of an empty tensor to a zero-byte memcpy.
+    alignas(Scalar) static unsigned char storage;
+    return reinterpret_cast<Scalar *>(&storage);
+}
+
 template <typename T>
 constexpr int compute_array_flag_from_tensor() {
     static_assert((static_cast<int>(T::Layout) == static_cast<int>(Eigen::RowMajor))
@@ -215,7 +222,7 @@ struct type_caster<Type, typename eigen_tensor_helper<Type>::ValidType> {
             }
         }
 
-        const auto *arr_data = arr.size() == 0 ? nullptr : arr.data();
+        const auto *arr_data = arr.size() == 0 ? empty_tensor_data<Scalar>() : arr.data();
 #if EIGEN_VERSION_AT_LEAST(3, 4, 0)
         auto data_pointer = arr_data;
 #else
@@ -384,6 +391,7 @@ struct type_caster<Eigen::TensorMap<Type, Options>,
                   PYBIND11_EIGEN_MESSAGE_POINTER_TYPES_ARE_NOT_SUPPORTED);
     using MapType = Eigen::TensorMap<Type, Options>;
     using Helper = eigen_tensor_helper<remove_cv_t<Type>>;
+    using Scalar = typename Type::Scalar;
 
     bool load(handle src, bool /*convert*/) {
         // Note that we have a lot more checks here as we want to make sure to avoid copies
@@ -405,8 +413,7 @@ struct type_caster<Eigen::TensorMap<Type, Options>,
 
         constexpr bool is_aligned = (Options & Eigen::Aligned) != 0;
 
-        if (!elements_aligned_for<typename Type::Scalar>(arr)
-            || (is_aligned && !is_tensor_aligned(arr.data()))) {
+        if (!elements_aligned_for<Scalar>(arr) || (is_aligned && !is_tensor_aligned(arr.data()))) {
             return false;
         }
 
@@ -420,9 +427,10 @@ struct type_caster<Eigen::TensorMap<Type, Options>,
             return false;
         }
 
+        // Keep the source address for aligned empty views too.
         auto result
-            = arr.size() == 0
-                  ? nullptr
+            = arr.size() == 0 && !address_aligned_for<Scalar>(arr.data())
+                  ? empty_tensor_data<Scalar>()
                   : get_array_data_for_type<typename get_storage_pointer_type<MapType>::SPT,
                                             needs_writeable>(arr);
 

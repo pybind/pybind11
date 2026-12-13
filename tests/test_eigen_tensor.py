@@ -214,6 +214,15 @@ def test_misaligned_tensor(m):
 
 
 @pytest.mark.parametrize("m", submodules)
+def test_empty_tensor_map_preserves_view(m):
+    tensor = np.empty((0, 1, 1), dtype=np.float64, order=m.needed_options)
+    result = m.round_trip_view_tensor(tensor)
+    assert result.shape == tensor.shape
+    assert not result.flags.owndata
+    assert result.ctypes.data == tensor.ctypes.data
+
+
+@pytest.mark.parametrize("m", submodules)
 def test_references_actually_refer(m):
     a = m.reference_tensor()
     temp = a[indices]

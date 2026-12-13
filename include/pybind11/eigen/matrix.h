@@ -598,8 +598,11 @@ public:
         }
 
         ref.reset();
-        // Empty arrays need not have an aligned scalar address.
-        auto *map_data = fits.rows == 0 || fits.cols == 0 ? nullptr : data(copy_or_ref);
+        // Preserve aligned addresses even for empty views. NumPy allocates on a null address.
+        const bool empty = fits.rows == 0 || fits.cols == 0;
+        auto *map_data = empty && !address_aligned_for<Scalar>(copy_or_ref.array::data())
+                             ? nullptr
+                             : data(copy_or_ref);
         map.reset(new MapType(map_data,
                               fits.rows,
                               fits.cols,
