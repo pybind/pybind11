@@ -394,6 +394,24 @@ def test_shared_ptr_cast_for_custom_holder_throws(cast_shared_ptr):
         cast_shared_ptr()
 
 
+def test_custom_holder_with_handle_bound_sibling():
+    # The base subobject is at the sibling's address.
+    # Registering a different subclass with an offset-bearing C++ base can
+    # affect shared metadata. The already-working sibling must still load
+    # through the holder even though it has no aliasing constructor.
+    assert m.handle_holder_base_value(m.HandleHolderSibling()) == 42
+
+
+def test_custom_holder_with_handle_bound_child():
+    # The child reaches its immediate parent at offset zero even though that
+    # parent may need adjustment to reach the grandparent. Test both loads to
+    # the immediate parent: a raw reference can succeed while the holder load
+    # falls back to a cast path that requires an aliasing constructor.
+    child = m.HandleHolderChild()
+    assert m.handle_holder_parent_value(child) == 42
+    assert m.handle_holder_parent_held_value(child) == 42
+
+
 def test_holder_ctor_calls_python_override():
     calls = []
 

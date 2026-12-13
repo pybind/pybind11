@@ -84,6 +84,16 @@ PYBIND11_MODULE(pybind11_cross_module_tests, m, py::mod_gil_not_used()) {
     // Can only be called with our python type:
     m.def("local_value", [](LocalType &l) { return l.i; });
 
+    // test_cross_module_legacy_handle_base
+    // The child's C++ base is at offset zero, as required by the Python handle form.
+    struct LegacyHandleChild : LegacyHandleBase {};
+    const py::handle base = py::class_<LegacyHandleBase>(m, "LegacyHandleBase");
+    py::class_<LegacyHandleChild>(m, "LegacyHandleChild", base).def(py::init<>());
+    // Both test extensions use the same headers. Model the metadata from an older extension
+    // that shares the internals ABI. Its handle registration recorded the Python base and
+    // left the C++ cast table empty. This is the only child registered so far.
+    py::detail::get_type_info(typeid(LegacyHandleBase), true)->implicit_casts.clear();
+
     // test_nonlocal_failure
     // This registration will fail (global registration when LocalFail is already registered
     // globally in the main test module):

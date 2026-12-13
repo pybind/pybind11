@@ -210,6 +210,18 @@ def test_qualname(doc):
     )
     assert m.NestBase.__module__ == "pybind11_tests.class_"
     assert m.NestBase.Nested.__module__ == "pybind11_tests.class_"
+    # tp_name (as reported by obj_class_name and CPython error messages) must
+    # include the enclosing class, not just the module and the bare name.
+    expected_tp_name = (
+        "NestBase.Nested" if env.PYPY else "pybind11_tests.class_.NestBase.Nested"
+    )
+    assert m.obj_class_name(m.NestBase.Nested) == expected_tp_name
+    if env.CPYTHON:
+        with pytest.raises(
+            AttributeError,
+            match=r"'pybind11_tests\.class_\.NestBase\.Nested' object has no attribute",
+        ):
+            _ = m.NestBase.Nested().nonexisting_attribute
 
 
 @pytest.mark.parametrize(

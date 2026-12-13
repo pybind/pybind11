@@ -11,6 +11,8 @@
 #include "constructor_stats.h"
 #include "pybind11_tests.h"
 
+#include <cstdint>
+
 namespace {
 
 // Many bases for testing that multiple inheritance from many classes (i.e. requiring extra
@@ -77,6 +79,37 @@ struct I801B2 {
 };
 struct I801C : I801B1, I801B2 {};
 struct I801D : I801C {}; // Indirect MI
+
+// Keep the C++ types distinct for each registration. In particular, the
+// explicit multiple_inheritance tag can change the base's shared cast metadata.
+template <int Case>
+struct OffsetProbeBase {
+    int value = 42;
+};
+
+template <int Case>
+struct OffsetProbeDerived : OffsetProbeBase<Case> {
+    virtual ~OffsetProbeDerived() = default;
+};
+
+template <int Case>
+void bind_base_address_probe(py::module_ &fixture) {
+    using Base = OffsetProbeBase<Case>;
+    using Derived = OffsetProbeDerived<Case>;
+
+    // A native upcast gives the correct base address on the actual C++ ABI.
+    // Return the complete-object address too, to identify the known bad result.
+    fixture.def("native_addresses", [](const Derived *self) {
+        return py::make_tuple(reinterpret_cast<std::uintptr_t>(self),
+                              reinterpret_cast<std::uintptr_t>(static_cast<const Base *>(self)));
+    });
+    // Let pybind11 load Base* from Python. Observe the address without
+    // dereferencing it or allowing another conversion to hide a rejection.
+    fixture.def(
+        "loaded_base_address",
+        [](const Base *base) { return reinterpret_cast<std::uintptr_t>(base); },
+        py::arg("base").noconvert());
+}
 
 } // namespace
 
@@ -202,6 +235,12 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     // isn't pybind-registered (and uses multiple-inheritance to offset the pybind base)
     m.def("i801e_c", []() -> I801C * { return new I801E(); });
     m.def("i801e_b2", []() -> I801B2 * { return new I801E(); });
+
+    // test_mi_base_shared_ptr_return
+    // Issue #4365: the holder copied from an offset base shared_ptr must not be used as is.
+    m.def("i801c_b2_sharedptr",
+          []() -> std::shared_ptr<I801B2> { return std::make_shared<I801C>(); });
+    m.def("i801c_a_sharedptr", [](const std::shared_ptr<I801C> &c) { return c->a; });
 
     // test_mi_static_properties
     py::class_<Vanilla>(m, "Vanilla").def(py::init<>()).def("vanilla", &Vanilla::vanilla);
@@ -344,4 +383,22 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def("get_f_e", &MVF::get_f_e)
         .def("get_f_f", &MVF::get_f_f)
         .def_readwrite("f", &MVF::f);
+
+    auto typed = m.def_submodule("offset_typed");
+    py::class_<OffsetProbeBase<0>>(typed, "Base");
+    py::class_<OffsetProbeDerived<0>, OffsetProbeBase<0>>(typed, "Derived").def(py::init<>());
+    bind_base_address_probe<0>(typed);
+
+    auto handle = m.def_submodule("offset_handle");
+    py::class_<OffsetProbeBase<1>> handle_base(handle, "Base");
+    py::class_<OffsetProbeDerived<1>>(handle, "Derived", py::handle(handle_base))
+        .def(py::init<>());
+    bind_base_address_probe<1>(handle);
+
+    auto opt_in = m.def_submodule("offset_opt_in");
+    py::class_<OffsetProbeBase<2>>(opt_in, "Base");
+    py::class_<OffsetProbeDerived<2>, OffsetProbeBase<2>>(
+        opt_in, "Derived", py::multiple_inheritance())
+        .def(py::init<>());
+    bind_base_address_probe<2>(opt_in);
 }

@@ -415,6 +415,17 @@ TEST_SUBMODULE(pytypes, m) {
         return capsule;
     });
 
+    m.def("capsule_get_pointer_function_type", []() {
+        // get_pointer<T>() must accept a function type T, e.g. a function pointer
+        // stored in a capsule by Cython's __pyx_capi__ (#5116).
+        using fn_t = int(int);
+        fn_t *fn_in = [](int x) { return x + 1; };
+        py::capsule capsule(reinterpret_cast<void *>(fn_in));
+        fn_t *fn_out = capsule.get_pointer<fn_t>();
+        fn_t *fn_implicit = capsule; // operator T *()
+        return std::make_pair(fn_out(41), fn_implicit(41));
+    });
+
     m.def("return_capsule_with_explicit_nullptr_dtor", []() {
         py::print("creating capsule with explicit nullptr dtor");
         return py::capsule(reinterpret_cast<void *>(1234),
@@ -481,6 +492,29 @@ TEST_SUBMODULE(pytypes, m) {
         d["list_object_key"] = py::object(py::list(o)[py::int_(0)][1]);
         return d;
     });
+
+    m.def("accessor_string_key", [](const py::object &o) {
+        py::dict d;
+        const std::string key = "const";
+        d[key] = "lvalue";
+        d[std::string("temp")] = "rvalue";
+        d[std::string("nul\0key", 7)] = "embedded";
+        d["read"] = py::object(d[key]);
+        d["nested"] = py::object(o[key][std::string("inner")]);
+        return d;
+    });
+
+#ifdef PYBIND11_HAS_STRING_VIEW
+    m.def("accessor_string_view_key", [](const py::object &o) {
+        py::dict d;
+        const std::string_view key = "view";
+        d[key] = "lvalue";
+        d[std::string_view("nul\0key", 7)] = "embedded";
+        d["read"] = py::object(d[key]);
+        d["nested"] = py::object(o[key][std::string_view("inner")]);
+        return d;
+    });
+#endif
 
     m.def("tuple_accessor", [](const py::tuple &existing_t) {
         try {
