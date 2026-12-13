@@ -18,6 +18,7 @@
 
 #include <pybind11/typing.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -733,11 +734,22 @@ TEST_SUBMODULE(stl, m) {
 #ifdef PYBIND11_HAS_OPTIONAL
     m.def("load_optional_cstr",
           [](const std::optional<const char *> &v) { return std::string(v.value()); });
+    // #5637: the reference_wrapper refers into the std::string caster of the optional.
+    m.def("load_optional_str_ref",
+          [](const std::optional<std::reference_wrapper<const std::string>> &v) {
+              return v ? v->get() : std::string("<none>");
+          });
 #endif
 #ifdef PYBIND11_HAS_VARIANT
     m.def("load_variant_vector_cstr", [](const std::variant<int, std::vector<const char *>> &v) {
         return copy_strings(std::get<std::vector<const char *>>(v));
     });
+    // #5637: same, for a variant alternative.
+    m.def("load_variant_str_ref",
+          [](const std::variant<int, std::reference_wrapper<const std::string>> &v) {
+              const auto *ref = std::get_if<std::reference_wrapper<const std::string>>(&v);
+              return ref ? ref->get() : std::string("<int>");
+          });
     // Returns the index of the alternative and the number of live type caster tokens.
     m.def("load_variant_token_view", [](const std::variant<TokenView, int> &v) {
         return std::make_pair(v.index(), token_source().use_count() - 1);
@@ -753,6 +765,9 @@ TEST_SUBMODULE(stl, m) {
     static_assert(!cast_refers_to_caster<std::vector<UserType *>>::value, "");
     static_assert(!cast_refers_to_caster<std::vector<std::reference_wrapper<UserType>>>::value,
                   "");
+    // #5637: but a reference_wrapper does refer to the caster when the referent is materialized
+    // by it, rather than being a registered type held by the Python object.
+    static_assert(cast_refers_to_caster<std::reference_wrapper<const std::string>>::value, "");
 
     class Placeholder {
     public:

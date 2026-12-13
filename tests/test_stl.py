@@ -187,8 +187,15 @@ def test_element_casters_kept_alive():
     if hasattr(m, "load_optional_cstr"):
         assert m.load_optional_cstr(strs[0]) == strs[0]
         assert m.load_optional_cstr(strs[1]) == strs[1]
+        # #5637: optional<reference_wrapper<T>> used to dangle, because the referent lives
+        # in the inner caster. The heap-allocated string is the one that detects it.
+        assert m.load_optional_str_ref(strs[1]) == strs[1]
+        assert m.load_optional_str_ref(None) == "<none>"
     if hasattr(m, "load_variant_vector_cstr"):
         assert m.load_variant_vector_cstr(strs) == strs
+        # #5637: same dangling reference inside a variant alternative
+        assert m.load_variant_str_ref(strs[1]) == strs[1]
+        assert m.load_variant_str_ref(1) == "<int>"
         # The type caster of a rejected alternative is released before the call
         assert m.load_variant_token_view("x") == (0, 1)
         assert m.load_variant_token_view(1) == (1, 0)
