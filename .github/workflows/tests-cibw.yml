@@ -70,9 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        # macOS can only build, so one Python version each is enough there
-        - runs-on: macos-latest
-          build: cp314-*
+        # macOS can only build, so one Python version is enough there
         - runs-on: macos-15-intel
           build: cp313-*
         - runs-on: ubuntu-latest
