@@ -217,13 +217,6 @@ TEST_SUBMODULE(numpy_array, sm) {
         return;
     }
 
-    sm.attr("defined_NDEBUG") =
-#if defined(NDEBUG)
-        true;
-#else
-        false;
-#endif
-
     // test_dtypes
     py::class_<DtypeCheck>(sm, "DtypeCheck")
         .def_readonly("numpy", &DtypeCheck::numpy)
@@ -282,13 +275,6 @@ TEST_SUBMODULE(numpy_array, sm) {
     // test_mutate_data, test_mutate_readonly
     def_index_fn(mutate_data, arr &);
     def_index_fn(mutate_data_t, arr_t &);
-    sm.def("check_typed_data_alignment", [](arr_t &a, py::ssize_t i, bool mutable_access) {
-        if (mutable_access) {
-            (void) a.mutable_data(i);
-        } else {
-            (void) a.data(i);
-        }
-    });
     def_index_fn(at_t, const arr_t &);
     def_index_fn(mutate_at_t, arr_t &);
 
@@ -455,6 +441,14 @@ TEST_SUBMODULE(numpy_array, sm) {
         const auto &r2 = a.mutable_unchecked<2>();
         return r(0, 0) == r2(0, 0);
     });
+
+    sm.def(
+        "proxy_size_uint16",
+        [](arr_t &a, bool mutable_access) {
+            return mutable_access ? a.mutable_unchecked().size() : a.unchecked().size();
+        },
+        py::arg{}.noconvert(),
+        py::arg());
 
     // test_array_unchecked_dyn_dims
     // Same as the above, but without a compile-time dimensions specification:

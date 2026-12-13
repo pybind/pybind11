@@ -393,6 +393,16 @@ TEST_SUBMODULE(eigen_matrix, m) {
         "get_elem_nocopy",
         [](const Eigen::Ref<const Eigen::MatrixXd> &m) -> double { return get_elem(m); },
         py::arg{}.noconvert());
+    // test_misaligned_ref
+    m.def("const_ref_address", [](const Eigen::Ref<const Eigen::MatrixXd> &m) {
+        return reinterpret_cast<std::uintptr_t>(m.data());
+    });
+    m.def(
+        "ref_noconvert_overload",
+        [](const Eigen::Ref<const Eigen::MatrixXd> &) { return "ref"; },
+        py::arg{}.noconvert());
+    m.def("ref_noconvert_overload", [](const py::array &) { return "array"; });
+
     // Also test a row-major-only no-copy const ref:
     m.def(
         "get_elem_rm_nocopy",

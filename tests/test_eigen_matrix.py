@@ -299,6 +299,31 @@ def test_stride_not_multiple_of_scalar_from_python():
     np.testing.assert_array_equal(buf, [100.0, 101.0, 102.0, 3.0])
 
 
+def test_misaligned_ref():
+    values = np.asfortranarray(np.arange(9.0).reshape(3, 3))
+    matrix = np.ndarray(
+        values.shape,
+        dtype=values.dtype,
+        buffer=np.empty(values.size + 1, dtype=values.dtype),
+        offset=1,
+        order="F",
+    )
+    matrix[...] = values
+    assert matrix.flags.f_contiguous
+    assert not matrix.flags.aligned
+
+    assert m.const_ref_address(values) == values.ctypes.data
+    copy_address = m.const_ref_address(matrix)
+    assert copy_address != matrix.ctypes.data
+    assert copy_address % values.dtype.alignment == 0
+    assert m.get_elem(matrix) == values[2, 1]
+
+    assert m.ref_noconvert_overload(values) == "ref"
+    assert m.ref_noconvert_overload(matrix) == "array"
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.add_cm(matrix, 0, 0, 1.0)
+
+
 def test_block_runtime_error_type_caster_eigen_ref_made_a_copy():
     with pytest.raises(RuntimeError) as excinfo:
         m.block(ref, 0, 0, 0, 0)

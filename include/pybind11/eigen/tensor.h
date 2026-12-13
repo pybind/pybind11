@@ -172,6 +172,8 @@ struct type_caster<Type, typename eigen_tensor_helper<Type>::ValidType> {
     static_assert(!std::is_pointer<typename Type::Scalar>::value,
                   PYBIND11_EIGEN_MESSAGE_POINTER_TYPES_ARE_NOT_SUPPORTED);
     using Helper = eigen_tensor_helper<Type>;
+    using Scalar = typename Type::Scalar;
+    using Array = array_t<Scalar, compute_array_flag_from_tensor<Type>()>;
     static constexpr auto temp_name = get_tensor_descriptor<Type, false>::value;
     PYBIND11_TYPE_CASTER(Type, temp_name);
 
@@ -190,8 +192,7 @@ struct type_caster<Type, typename eigen_tensor_helper<Type>::ValidType> {
             }
         }
 
-        array_t<typename Type::Scalar, compute_array_flag_from_tensor<Type>()> arr(
-            reinterpret_borrow<object>(src));
+        Array arr(reinterpret_borrow<object>(src));
 
         if (arr.ndim() != Type::NumIndices) {
             return false;
@@ -202,14 +203,27 @@ struct type_caster<Type, typename eigen_tensor_helper<Type>::ValidType> {
             return false;
         }
 
+        if (!elements_aligned_for<Scalar>(arr)) {
+            arr = reinterpret_steal<Array>(
+                npy_api::get().PyArray_NewCopy_(arr.ptr(), -1 /* any order */));
+            if (!arr) {
+                PyErr_Clear();
+                return false;
+            }
+            if (!elements_aligned_for<Scalar>(arr)) {
+                return false;
+            }
+        }
+
+        const auto *arr_data = arr.size() == 0 ? nullptr : arr.data();
 #if EIGEN_VERSION_AT_LEAST(3, 4, 0)
-        auto data_pointer = arr.data();
+        auto data_pointer = arr_data;
 #else
         // Handle Eigen bug
-        auto data_pointer = const_cast<typename Type::Scalar *>(arr.data());
+        auto data_pointer = const_cast<Scalar *>(arr_data);
 #endif
 
-        if (is_tensor_aligned(arr.data())) {
+        if (is_tensor_aligned(data_pointer)) {
             value = Eigen::TensorMap<const Type, Eigen::Aligned>(data_pointer, shape);
         } else {
             value = Eigen::TensorMap<const Type>(data_pointer, shape);
@@ -391,7 +405,8 @@ struct type_caster<Eigen::TensorMap<Type, Options>,
 
         constexpr bool is_aligned = (Options & Eigen::Aligned) != 0;
 
-        if (is_aligned && !is_tensor_aligned(arr.data())) {
+        if (!elements_aligned_for<typename Type::Scalar>(arr)
+            || (is_aligned && !is_tensor_aligned(arr.data()))) {
             return false;
         }
 
@@ -405,8 +420,11 @@ struct type_caster<Eigen::TensorMap<Type, Options>,
             return false;
         }
 
-        auto result = get_array_data_for_type<typename get_storage_pointer_type<MapType>::SPT,
-                                              needs_writeable>(arr);
+        auto result
+            = arr.size() == 0
+                  ? nullptr
+                  : get_array_data_for_type<typename get_storage_pointer_type<MapType>::SPT,
+                                            needs_writeable>(arr);
 
         value.reset(new MapType(std::move(result), std::move(shape)));
 

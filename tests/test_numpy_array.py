@@ -871,14 +871,21 @@ def test_arraylike_signature(doc):
         m.round_trip_array_t_noconvert([1, 2, 3])
 
 
-@pytest.mark.skipif(m.defined_NDEBUG, reason="requires a debug build")
 @pytest.mark.parametrize("mutable_access", [False, True], ids=["const", "mutable"])
-def test_typed_data_alignment(mutable_access):
-    packed = np.zeros(2, dtype=[("a", np.uint16), ("b", np.uint8)])
+def test_unchecked_alignment(mutable_access):
+    packed = np.zeros(3, dtype=[("a", np.uint16), ("b", np.uint8)])
     field = packed["a"]
-    m.check_typed_data_alignment(field, 0, mutable_access)
+    assert field.strides == (3,)
+
     with pytest.raises(ValueError, match="not aligned"):
-        m.check_typed_data_alignment(field, 1, mutable_access)
+        m.proxy_size_uint16(field[1:2], mutable_access)
+    with pytest.raises(ValueError, match="not aligned"):
+        m.proxy_size_uint16(field, mutable_access)
+
+    assert m.proxy_size_uint16(field[:1], mutable_access) == 1
+    assert m.proxy_size_uint16(field[::2], mutable_access) == 2
+    empty = np.ndarray((2, 0), dtype=np.uint16, buffer=packed, offset=1, strides=(3, 3))
+    assert m.proxy_size_uint16(empty, mutable_access) == 0
 
 
 def test_at_stride_not_multiple_of_itemsize():

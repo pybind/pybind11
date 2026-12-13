@@ -193,6 +193,27 @@ def test_bad_python_to_cpp_casts(m):
 
 
 @pytest.mark.parametrize("m", submodules)
+def test_misaligned_tensor(m):
+    values = np.array(tensor_ref, dtype=np.float64, order=m.needed_options)
+    tensor = np.ndarray(
+        values.shape,
+        dtype=values.dtype,
+        buffer=np.empty(values.size + 1, dtype=values.dtype),
+        offset=1,
+        order=m.needed_options,
+    )
+    tensor[...] = values
+    assert not tensor.flags.aligned
+
+    assert np.shares_memory(m.round_trip_view_tensor(values), values)
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.round_trip_view_tensor(tensor)
+
+    np.testing.assert_array_equal(m.round_trip_tensor(tensor), values)
+    np.testing.assert_array_equal(m.round_trip_tensor_noconvert(tensor), values)
+
+
+@pytest.mark.parametrize("m", submodules)
 def test_references_actually_refer(m):
     a = m.reference_tensor()
     temp = a[indices]

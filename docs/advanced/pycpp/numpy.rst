@@ -404,6 +404,12 @@ dimensions template parameter (i.e. calling ``arr_t.unchecked()`` or
 same way, but results in less optimizable code and thus a small efficiency
 loss in tight loops.
 
+Creating either proxy checks the base address and strides and raises
+``ValueError`` if any element would be misaligned. For example, a packed field
+can have an aligned first element and a stride that misaligns later elements.
+Use ``at()`` or ``mutable_at()`` to check one element at a time. Empty arrays
+pass the proxy alignment check.
+
 Note that the returned proxy object directly references the array's data, and
 only reads its shape, strides, and writeable flag when constructed.  You must
 take care to ensure that the referenced array is not destroyed or reshaped for
@@ -435,12 +441,8 @@ uses of ``py::array``:
     demonstrating the use of this feature.
 
 The caller must ensure that the address requested by ``array_t<T>::data()`` or
-``array_t<T>::mutable_data()`` is aligned for ``T``. Builds with ``NDEBUG``
-undefined check this precondition and raise ``ValueError`` on misalignment.
-Use the same ``NDEBUG`` setting across the translation units of an extension.
-The reference accessors ``at()`` and ``mutable_at()`` check alignment in all
-builds. For raw byte access, use ``py::array::data()`` or
-``py::array::mutable_data()``.
+``array_t<T>::mutable_data()`` is aligned for ``T``. For raw byte access, use
+``py::array::data()`` or ``py::array::mutable_data()``.
 
 Ellipsis
 ========

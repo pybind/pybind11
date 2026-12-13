@@ -542,9 +542,11 @@ public:
         bool need_copy = !isinstance<Array>(src);
 
         EigenConformable<props::row_major> fits;
+        const auto can_map = [&fits](const Array &arr) {
+            return fits.template stride_compatible<props>() && elements_aligned_for<Scalar>(arr);
+        };
         if (!need_copy) {
-            // We don't need a converting copy, but we also need to check whether the strides are
-            // compatible with the Ref's stride requirements
+            // The dtype matches. Check whether the layout can be used without copying.
             auto aref = reinterpret_borrow<Array>(src);
 
             if (aref && (!need_writeable || aref.writeable())) {
@@ -552,7 +554,7 @@ public:
                 if (!fits) {
                     return false; // Incompatible dimensions
                 }
-                if (!fits.template stride_compatible<props>()) {
+                if (!can_map(aref)) {
                     need_copy = true;
                 } else {
                     copy_or_ref = std::move(aref);
@@ -575,9 +577,11 @@ public:
                 return false;
             }
             fits = props::conformable(copy);
-            if (fits && !fits.template stride_compatible<props>()) {
-                // `ensure` does not copy an array of the correct type when `Array` has no layout
-                // flag (dynamic strides), so force a copy to get strides that Eigen can use.
+            if (!fits) {
+                return false;
+            }
+            if (!can_map(copy)) {
+                // ensure() can return the original array even if Eigen cannot map it.
                 copy = reinterpret_steal<Array>(
                     npy_api::get().PyArray_NewCopy_(copy.ptr(), -1 /* any order */));
                 if (!copy) {
@@ -585,16 +589,18 @@ public:
                     return false;
                 }
                 fits = props::conformable(copy);
-            }
-            if (!fits || !fits.template stride_compatible<props>()) {
-                return false;
+                if (!fits || !can_map(copy)) {
+                    return false;
+                }
             }
             copy_or_ref = std::move(copy);
             loader_life_support::add_patient(copy_or_ref);
         }
 
         ref.reset();
-        map.reset(new MapType(data(copy_or_ref),
+        // Empty arrays need not have an aligned scalar address.
+        auto *map_data = fits.rows == 0 || fits.cols == 0 ? nullptr : data(copy_or_ref);
+        map.reset(new MapType(map_data,
                               fits.rows,
                               fits.cols,
                               make_stride(fits.stride.outer(), fits.stride.inner())));

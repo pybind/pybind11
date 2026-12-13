@@ -43,7 +43,10 @@ compatible.
 If the numpy matrix cannot be used as is (either because its types differ, e.g.
 passing an array of integers to an Eigen parameter requiring doubles, or
 because the storage is incompatible), pybind11 makes a temporary copy and
-passes the copy instead.
+passes the copy instead. A zero-copy mapping also requires that each element
+be aligned for the C++ scalar type. A misaligned array requires a copy for a
+const reference and is rejected for a mutable reference or a reference
+parameter marked ``.noconvert()``.
 
 When a bound function parameter is instead ``Eigen::Ref<MatrixType>`` (note the
 lack of ``const``), pybind11 will only allow the function to be called if it

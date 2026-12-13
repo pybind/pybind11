@@ -1088,6 +1088,13 @@ private:
     }
 };
 
+PYBIND11_NAMESPACE_BEGIN(detail)
+
+template <typename T>
+bool elements_aligned_for(const array &arr);
+
+PYBIND11_NAMESPACE_END(detail)
+
 class array : public buffer {
 public:
     PYBIND11_OBJECT_CVT(array, buffer, detail::npy_api::get().PyArray_Check_, raw_array)
@@ -1300,10 +1307,9 @@ public:
     }
 
     /**
-     * Returns a proxy object that provides access to the array's data without bounds or
-     * dimensionality checking.  Will throw if the array is missing the `writeable` flag.  Use with
-     * care: the array must not be destroyed or reshaped for the duration of the returned object,
-     * and the caller must take care not to access invalid dimensions or dimension indices.
+     * Returns a proxy for element access without per-access bounds checks.
+     * Construction checks dimensionality, element alignment and the writeable flag.
+     * The array must not be destroyed or reshaped while the proxy is in use.
      */
     template <typename T, ssize_t Dims = -1>
     detail::unchecked_mutable_reference<T, Dims> mutable_unchecked() & {
@@ -1312,16 +1318,17 @@ public:
                                     + std::to_string(ndim()) + "; expected "
                                     + std::to_string(Dims));
         }
-        return detail::unchecked_mutable_reference<T, Dims>(
-            mutable_data(), shape(), strides(), ndim());
+        auto *ptr = mutable_data();
+        if (!detail::elements_aligned_for<T>(*this)) {
+            throw value_error("array elements are not aligned for their type");
+        }
+        return detail::unchecked_mutable_reference<T, Dims>(ptr, shape(), strides(), ndim());
     }
 
     /**
-     * Returns a proxy object that provides const access to the array's data without bounds or
-     * dimensionality checking.  Unlike `mutable_unchecked()`, this does not require that the
-     * underlying array have the `writable` flag.  Use with care: the array must not be destroyed
-     * or reshaped for the duration of the returned object, and the caller must take care not to
-     * access invalid dimensions or dimension indices.
+     * Returns a proxy for const element access without per-access bounds checks.
+     * Construction checks dimensionality and element alignment.
+     * The array must not be destroyed or reshaped while the proxy is in use.
      */
     template <typename T, ssize_t Dims = -1>
     detail::unchecked_reference<T, Dims> unchecked() const & {
@@ -1329,6 +1336,9 @@ public:
             throw std::domain_error("array has incorrect number of dimensions: "
                                     + std::to_string(ndim()) + "; expected "
                                     + std::to_string(Dims));
+        }
+        if (!detail::elements_aligned_for<T>(*this)) {
+            throw value_error("array elements are not aligned for their type");
         }
         return detail::unchecked_reference<T, Dims>(data(), shape(), strides(), ndim());
     }
@@ -1506,24 +1516,16 @@ public:
         return offset_at(index...) / itemsize();
     }
 
-    // The requested address must be aligned for T. Debug builds check this before casting.
+    // The caller must ensure that the requested address is aligned for T.
     template <typename... Ix>
     const T *data(Ix... index) const {
-        const auto *ptr = array::data(index...);
-#ifndef NDEBUG
-        check_aligned(ptr);
-#endif
-        return static_cast<const T *>(ptr);
+        return static_cast<const T *>(array::data(index...));
     }
 
     // Same alignment precondition as data().
     template <typename... Ix>
     T *mutable_data(Ix... index) {
-        auto *ptr = array::mutable_data(index...);
-#ifndef NDEBUG
-        check_aligned(ptr);
-#endif
-        return static_cast<T *>(ptr);
+        return static_cast<T *>(array::mutable_data(index...));
     }
 
     // Reference to element at a given index. Negative indices count from the end of each
@@ -1547,10 +1549,9 @@ public:
     }
 
     /**
-     * Returns a proxy object that provides access to the array's data without bounds or
-     * dimensionality checking.  Will throw if the array is missing the `writeable` flag.  Use with
-     * care: the array must not be destroyed or reshaped for the duration of the returned object,
-     * and the caller must take care not to access invalid dimensions or dimension indices.
+     * Returns a proxy for element access without per-access bounds checks.
+     * Construction checks dimensionality, element alignment and the writeable flag.
+     * The array must not be destroyed or reshaped while the proxy is in use.
      */
     template <ssize_t Dims = -1>
     detail::unchecked_mutable_reference<T, Dims> mutable_unchecked() & {
@@ -1558,11 +1559,9 @@ public:
     }
 
     /**
-     * Returns a proxy object that provides const access to the array's data without bounds or
-     * dimensionality checking.  Unlike `mutable_unchecked()`, this does not require that the
-     * underlying array have the `writable` flag.  Use with care: the array must not be destroyed
-     * or reshaped for the duration of the returned object, and the caller must take care not to
-     * access invalid dimensions or dimension indices.
+     * Returns a proxy for const element access without per-access bounds checks.
+     * Construction checks dimensionality and element alignment.
+     * The array must not be destroyed or reshaped while the proxy is in use.
      */
     template <ssize_t Dims = -1>
     detail::unchecked_reference<T, Dims> unchecked() const & {
@@ -1613,6 +1612,29 @@ private:
         return ptr;
     }
 };
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
+template <typename T>
+bool elements_aligned_for(const array &arr) {
+    // Empty arrays provide no elements. Singleton axes do not contribute an offset.
+    if (alignof(T) == 1 || arr.size() == 0) {
+        return true;
+    }
+    if (reinterpret_cast<std::uintptr_t>(arr.data()) % alignof(T) != 0) {
+        return false;
+    }
+    const auto *shape = arr.shape();
+    const auto *strides = arr.strides();
+    for (ssize_t i = 0, ndim = arr.ndim(); i < ndim; ++i) {
+        if (shape[i] > 1 && strides[i] % static_cast<ssize_t>(alignof(T)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+PYBIND11_NAMESPACE_END(detail)
 
 template <typename T>
 struct format_descriptor<T, detail::enable_if_t<detail::is_pod_struct<T>::value>> {
