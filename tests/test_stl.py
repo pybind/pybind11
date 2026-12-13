@@ -545,6 +545,7 @@ def test_variant_assign_only():
     assert m.cast_assign_only_variant() == 2.5
     # A derived caster can write `value` as the variant type.
     assert m.load_direct_variant(1) == "int"
+    assert m.load_direct_variant(1.5) == "double"
 
 
 @pytest.mark.skipif(not hasattr(m, "load_no_default_variant"), reason="no <variant>")

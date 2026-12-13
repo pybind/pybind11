@@ -58,10 +58,14 @@ decltype(auto) visit(Visitor &&vis, const variant<Ts...> &v) {
     return std::visit(std::forward<Visitor>(vis), v.impl);
 }
 
-// Same, for a caster that writes `value` in its own load().
+// A custom variant can grant its caster access to a private default constructor.
 template <typename... Ts>
 struct direct_variant : variant<Ts...> {
     using variant<Ts...>::operator=;
+
+private:
+    direct_variant() = default;
+    friend struct py::detail::variant_caster<direct_variant<Ts...>>;
 };
 } // namespace assign_only
 
@@ -85,9 +89,11 @@ struct type_caster<assign_only::variant<Ts...>> : variant_caster<assign_only::va
 template <typename... Ts>
 struct type_caster<assign_only::direct_variant<Ts...>>
     : variant_caster<assign_only::direct_variant<Ts...>> {
-    bool load(handle src, bool) {
+    using Base = variant_caster<assign_only::direct_variant<Ts...>>;
+
+    bool load(handle src, bool convert) {
         if (!isinstance<int_>(src)) {
-            return false;
+            return Base::load(src, convert);
         }
         this->value = src.cast<int>();
         return true;
@@ -676,7 +682,7 @@ TEST_SUBMODULE(stl, m) {
         return v;
     });
     m.def("load_direct_variant",
-          [](const assign_only::direct_variant<int, double> &v) { return visit(visitor(), v); });
+          [](const assign_only::direct_variant<double, int> &v) { return visit(visitor(), v); });
 #    endif
 #    if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
     // #4108: no alternative is default constructible.

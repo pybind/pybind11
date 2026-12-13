@@ -691,6 +691,22 @@ struct visit_helper {
     }
 };
 
+template <typename Variant>
+struct variant_caster_storage {
+    using type = Variant;
+};
+
+#if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
+// Restrict deferred construction to std::variant. Custom variants may rely on direct
+// storage, for example by granting their caster access to a private constructor.
+template <typename... Ts>
+struct variant_caster_storage<std::variant<Ts...>> {
+    using Type = std::variant<Ts...>;
+    using type
+        = conditional_t<std::is_default_constructible<Type>::value, Type, std::optional<Type>>;
+};
+#endif
+
 /// Generic variant caster
 template <typename Variant>
 struct variant_caster;
@@ -708,15 +724,7 @@ struct variant_caster<V<Ts...>> {
             typename element_casters<U>::slot slot(casters);
             make_caster<U> &caster = slot.caster;
             if (caster.load(src, convert)) {
-#if defined(PYBIND11_HAS_OPTIONAL)
-                if constexpr (std::is_default_constructible<Type>::value) {
-                    value = cast_op<U>(std::move(caster));
-                } else {
-                    value.emplace(cast_op<U>(std::move(caster)));
-                }
-#else
-                value = cast_op<U>(std::move(caster));
-#endif
+                load_value<U>(caster, std::is_same<Type, decltype(value)>{});
                 return true;
             }
         }
@@ -744,10 +752,6 @@ struct variant_caster<V<Ts...>> {
     }
 
     using Type = V<Ts...>;
-#if defined(PYBIND11_HAS_OPTIONAL)
-    // Like PYBIND11_TYPE_CASTER, but a Type that is not default constructible is held in a
-    // std::optional. Other types keep `Type value`, so the layout is the same in all C++
-    // standards and derived casters can still write `value`.
     static constexpr auto name = ::pybind11::detail::union_concat(make_caster<Ts>::name...);
 
     template <typename T_, enable_if_t<std::is_same<Type, remove_cv_t<T_>>::value, int> = 0>
@@ -772,18 +776,28 @@ struct variant_caster<V<Ts...>> {
     using cast_op_type = movable_cast_op_type<T_>;
 
 protected:
-    conditional_t<std::is_default_constructible<Type>::value, Type, std::optional<Type>> value;
+    typename variant_caster_storage<Type>::type value;
 
 private:
-    static Type &loaded_value(Type &v) { return v; }
-    // Only called after a successful load(), so v is engaged.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    static Type &loaded_value(std::optional<Type> &v) { return *v; }
-#else
-    PYBIND11_TYPE_CASTER(Type, ::pybind11::detail::union_concat(make_caster<Ts>::name...));
-#endif
+    template <typename U>
+    void load_value(make_caster<U> &caster, std::true_type) {
+        value = cast_op<U>(std::move(caster));
+    }
 
-private:
+    template <typename U>
+    void load_value(make_caster<U> &caster, std::false_type) {
+        value.emplace(cast_op<U>(std::move(caster)));
+    }
+
+    static Type &loaded_value(Type &storage) { return storage; }
+
+    // The optional storage is engaged after a successful load().
+    template <typename Storage>
+    static Type &loaded_value(Storage &storage) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        return *storage;
+    }
+
     std::tuple<element_casters<Ts>...> alternative_casters;
 };
 
