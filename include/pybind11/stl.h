@@ -748,7 +748,7 @@ struct variant_caster<V<Ts...>> {
     // Like PYBIND11_TYPE_CASTER, but a Type that is not default constructible is held in a
     // std::optional. Other types keep `Type value`, so the layout is the same in all C++
     // standards and derived casters can still write `value`.
-    static constexpr auto name = union_concat(make_caster<Ts>::name...);
+    static constexpr auto name = ::pybind11::detail::union_concat(make_caster<Ts>::name...);
 
     template <typename T_, enable_if_t<std::is_same<Type, remove_cv_t<T_>>::value, int> = 0>
     static handle cast(T_ *src, return_value_policy policy, handle parent) {

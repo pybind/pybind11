@@ -65,6 +65,18 @@ struct direct_variant : variant<Ts...> {
 };
 } // namespace assign_only
 
+namespace variant_name_adl {
+struct Alternative {};
+
+constexpr auto union_concat(const py::detail::descr<1, Alternative> &) {
+    return py::detail::const_name("unexpected");
+}
+
+static_assert(py::detail::make_caster<std::variant<Alternative>>::name.text[0]
+                  == py::detail::make_caster<Alternative>::name.text[0],
+              "Variant names must use pybind11's union_concat");
+} // namespace variant_name_adl
+
 namespace PYBIND11_NAMESPACE {
 namespace detail {
 template <typename... Ts>
