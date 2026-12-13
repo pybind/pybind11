@@ -1739,7 +1739,7 @@ public:
 };
 
 struct field_descriptor {
-    const char *name;
+    std::string name;
     ssize_t offset;
     ssize_t size;
     std::string format;

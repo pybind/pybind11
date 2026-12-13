@@ -402,7 +402,10 @@ TEST_SUBMODULE(numpy_dtypes, m) {
         py::numpy_field_descriptor direct[]
             = {PYBIND11_FIELD_DESCRIPTOR(SimpleStruct, uint_),
                PYBIND11_FIELD_DESCRIPTOR_EX(SimpleStruct, float_, "flt"),
-               PYBIND11_FIELD_DESCRIPTOR(PYBIND11_TYPE(TemplatedStruct<int32_t, float>), b)};
+               PYBIND11_FIELD_DESCRIPTOR(PYBIND11_TYPE(TemplatedStruct<int32_t, float>), b),
+               // The descriptor owns its name, so the name can come from a temporary
+               PYBIND11_FIELD_DESCRIPTOR_EX(
+                   SimpleStruct, bool_, std::string("name_from_a_temporary_string").c_str())};
         py::list names;
         for (const auto &fd : direct) {
             names.append(fd.name);
@@ -444,9 +447,10 @@ TEST_SUBMODULE(numpy_dtypes, m) {
         return arr;
     });
     m.def("sum_layout_wrappers", [](const py::array_t<LayoutWrapper> &arr) {
+        auto view = arr.unchecked<1>();
         double sum = 0;
-        for (py::ssize_t i = 0; i < arr.size(); i++) {
-            sum += arr.data()[i].value();
+        for (py::ssize_t i = 0; i < view.shape(0); i++) {
+            sum += view(i).value();
         }
         return sum;
     });
