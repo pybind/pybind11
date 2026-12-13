@@ -405,7 +405,7 @@ TEST_SUBMODULE(numpy_dtypes, m) {
                PYBIND11_FIELD_DESCRIPTOR(PYBIND11_TYPE(TemplatedStruct<int32_t, float>), b),
                // The descriptor owns its name, so the name can come from a temporary
                PYBIND11_FIELD_DESCRIPTOR_EX(
-                   SimpleStruct, bool_, std::string("name_from_a_temporary_string").c_str())};
+                   SimpleStruct, bool_, std::string("name_from_a_temporary_string"))};
         py::list names;
         for (const auto &fd : direct) {
             names.append(fd.name);
