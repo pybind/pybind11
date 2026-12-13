@@ -92,6 +92,11 @@ struct OffsetProbeDerived : OffsetProbeBase<Case> {
     virtual ~OffsetProbeDerived() = default;
 };
 
+struct OffsetProbeSibling : OffsetProbeBase<2> {};
+struct OffsetProbeHandleDerived : OffsetProbeBase<2> {
+    virtual ~OffsetProbeHandleDerived() = default;
+};
+
 template <int Case>
 void bind_base_address_probe(py::module_ &fixture) {
     using Base = OffsetProbeBase<Case>;
@@ -396,9 +401,17 @@ TEST_SUBMODULE(multiple_inheritance, m) {
     bind_base_address_probe<1>(handle);
 
     auto opt_in = m.def_submodule("offset_opt_in");
-    py::class_<OffsetProbeBase<2>>(opt_in, "Base");
+    py::class_<OffsetProbeBase<2>> opt_in_base(opt_in, "Base", py::multiple_inheritance());
     py::class_<OffsetProbeDerived<2>, OffsetProbeBase<2>>(
         opt_in, "Derived", py::multiple_inheritance())
         .def(py::init<>());
+    py::class_<OffsetProbeSibling, OffsetProbeBase<2>>(opt_in, "Sibling").def(py::init<>());
     bind_base_address_probe<2>(opt_in);
+    py::class_<OffsetProbeHandleDerived>(opt_in, "HandleDerived", py::handle(opt_in_base))
+        .def(py::init<>());
+    opt_in.def("handle_addresses", [](const OffsetProbeHandleDerived *self) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(self),
+            reinterpret_cast<std::uintptr_t>(static_cast<const OffsetProbeBase<2> *>(self)));
+    });
 }

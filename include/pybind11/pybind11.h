@@ -1341,6 +1341,11 @@ public:
         record.type_align = alignof(conditional_t<has_alias, type_alias, type> &);
         record.holder_size = sizeof(holder_type);
         record.init_instance = init_instance;
+        if (std::is_polymorphic<type>::value) {
+            record.cpp_polymorphism = cpp_polymorphic_capsule;
+        } else if (any_of<is_pyobject<Extra>...>::value) {
+            record.cpp_polymorphism = cpp_nonpolymorphic_capsule;
+        }
 
         if (detail::is_instantiation<std::unique_ptr, holder_type>::value) {
             record.holder_enum_v = detail::holder_enum_t::std_unique_ptr;

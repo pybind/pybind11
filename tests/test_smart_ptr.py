@@ -402,6 +402,25 @@ def test_custom_holder_with_handle_bound_sibling():
     assert m.handle_holder_base_value(m.HandleHolderSibling()) == 42
 
 
+def test_custom_holder_with_typed_zero_offset_sibling():
+    assert m.handle_holder_base_value(m.TypedHolderSibling()) == 42
+
+
+def test_raw_reference_load_with_different_holder_sizes():
+    obj = m.LargeHandleHolderSibling()
+    assert m.handle_holder_base_ref_value(obj) == 42
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.handle_holder_base_value(obj)
+
+
+def test_custom_holder_rejects_nonzero_offset():
+    parent = m.HandleHolderPolymorphic()
+    if not m.handle_holder_base_requires_adjustment(parent):
+        pytest.skip("This C++ layout places the base at offset zero")
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.handle_holder_base_value(parent)
+
+
 def test_custom_holder_with_handle_bound_child():
     # The child reaches its immediate parent at offset zero even though that
     # parent may need adjustment to reach the grandparent. Test both loads to
