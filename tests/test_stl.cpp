@@ -57,12 +57,30 @@ template <typename Visitor, typename... Ts>
 decltype(auto) visit(Visitor &&vis, const variant<Ts...> &v) {
     return std::visit(std::forward<Visitor>(vis), v.impl);
 }
+
+// Same, for a caster that writes `value` in its own load().
+template <typename... Ts>
+struct direct_variant : variant<Ts...> {
+    using variant<Ts...>::operator=;
+};
 } // namespace assign_only
 
 namespace PYBIND11_NAMESPACE {
 namespace detail {
 template <typename... Ts>
 struct type_caster<assign_only::variant<Ts...>> : variant_caster<assign_only::variant<Ts...>> {};
+
+template <typename... Ts>
+struct type_caster<assign_only::direct_variant<Ts...>>
+    : variant_caster<assign_only::direct_variant<Ts...>> {
+    bool load(handle src, bool) {
+        if (!isinstance<int_>(src)) {
+            return false;
+        }
+        this->value = src.cast<int>();
+        return true;
+    }
+};
 } // namespace detail
 } // namespace PYBIND11_NAMESPACE
 #elif defined(PYBIND11_TEST_BOOST)
@@ -645,6 +663,8 @@ TEST_SUBMODULE(stl, m) {
         v = 2.5;
         return v;
     });
+    m.def("load_direct_variant",
+          [](const assign_only::direct_variant<int, double> &v) { return visit(visitor(), v); });
 #    endif
 #    if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
     // #4108: no alternative is default constructible.

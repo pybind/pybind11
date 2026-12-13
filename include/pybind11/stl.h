@@ -709,10 +709,8 @@ struct variant_caster<V<Ts...>> {
             make_caster<U> &caster = slot.caster;
             if (caster.load(src, convert)) {
 #if defined(PYBIND11_HAS_OPTIONAL)
-                // Custom variants may accept an alternative by assignment only.
                 if constexpr (std::is_default_constructible<Type>::value) {
-                    value.emplace();
-                    *value = cast_op<U>(std::move(caster));
+                    value = cast_op<U>(std::move(caster));
                 } else {
                     value.emplace(cast_op<U>(std::move(caster)));
                 }
@@ -747,7 +745,9 @@ struct variant_caster<V<Ts...>> {
 
     using Type = V<Ts...>;
 #if defined(PYBIND11_HAS_OPTIONAL)
-    // Like PYBIND11_TYPE_CASTER, but the alternatives need not be default constructible.
+    // Like PYBIND11_TYPE_CASTER, but a Type that is not default constructible is held in a
+    // std::optional. Other types keep `Type value`, so the layout is the same in all C++
+    // standards and derived casters can still write `value`.
     static constexpr auto name = union_concat(make_caster<Ts>::name...);
 
     template <typename T_, enable_if_t<std::is_same<Type, remove_cv_t<T_>>::value, int> = 0>
@@ -763,17 +763,22 @@ struct variant_caster<V<Ts...>> {
         return cast(*src, policy, parent);
     }
 
-    // Only called after a successful load(), so value is engaged.
-    // NOLINTBEGIN(bugprone-unchecked-optional-access)
-    explicit operator Type *() { return &*value; }
-    explicit operator Type &() { return *value; }
-    explicit operator Type &&() && { return std::move(*value); }
-    // NOLINTEND(bugprone-unchecked-optional-access)
+    // NOLINTBEGIN(google-explicit-constructor)
+    operator Type *() { return &loaded_value(value); }
+    operator Type &() { return loaded_value(value); }
+    operator Type &&() && { return std::move(loaded_value(value)); }
+    // NOLINTEND(google-explicit-constructor)
     template <typename T_>
     using cast_op_type = movable_cast_op_type<T_>;
 
 protected:
-    std::optional<Type> value;
+    conditional_t<std::is_default_constructible<Type>::value, Type, std::optional<Type>> value;
+
+private:
+    static Type &loaded_value(Type &v) { return v; }
+    // Only called after a successful load(), so v is engaged.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    static Type &loaded_value(std::optional<Type> &v) { return *v; }
 #else
     PYBIND11_TYPE_CASTER(Type, ::pybind11::detail::union_concat(make_caster<Ts>::name...));
 #endif
