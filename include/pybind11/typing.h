@@ -76,25 +76,25 @@ class Type : public type {
 
 template <typename... Types>
 class Union : public object {
-    PYBIND11_OBJECT_DEFAULT(Union, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Union, object, Py_TYPE)
     using object::object;
 };
 
 template <typename T>
 class Optional : public object {
-    PYBIND11_OBJECT_DEFAULT(Optional, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Optional, object, Py_TYPE)
     using object::object;
 };
 
 template <typename T>
 class Final : public object {
-    PYBIND11_OBJECT_DEFAULT(Final, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Final, object, Py_TYPE)
     using object::object;
 };
 
 template <typename T>
 class ClassVar : public object {
-    PYBIND11_OBJECT_DEFAULT(ClassVar, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(ClassVar, object, Py_TYPE)
     using object::object;
 };
 
@@ -125,14 +125,14 @@ struct StringLiteral {
 
 template <StringLiteral... StrLits>
 class Literal : public object {
-    PYBIND11_OBJECT_DEFAULT(Literal, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(Literal, object, Py_TYPE)
 };
 
 // Example syntax for creating a TypeVar.
 // typedef typing::TypeVar<"T"> TypeVarT;
 template <StringLiteral>
 class TypeVar : public object {
-    PYBIND11_OBJECT_DEFAULT(TypeVar, object, PyObject_Type)
+    PYBIND11_OBJECT_DEFAULT(TypeVar, object, Py_TYPE)
     using object::object;
 };
 #endif
