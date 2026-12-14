@@ -786,7 +786,9 @@ private:
 
     template <typename U>
     void load_value(make_caster<U> &caster, std::false_type) {
-        value.emplace(cast_op<U>(std::move(caster)));
+        // The alternative can refer to the old value, which emplace() destroys first.
+        Type tmp(cast_op<U>(std::move(caster)));
+        value.emplace(std::move(tmp));
     }
 
     static Type &loaded_value(Type &storage) { return storage; }

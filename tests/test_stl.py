@@ -564,6 +564,23 @@ def test_variant_no_default_ctor():
         m.load_no_default_variant(1)
 
 
+@pytest.mark.skipif(not hasattr(m, "VariantSource"), reason="no <variant>")
+def test_variant_no_default_ctor_self_alias():
+    class Source(m.VariantSource):
+        def __init__(self):
+            super().__init__()
+            self.obj = m.TrackedAlternative(3)
+
+        def get(self):
+            return self.obj
+
+    source = Source()
+    # The object now refers to the alternative in the override caster.
+    source.obj = m.variant_source_alternative(source)
+    assert m.variant_source_alternative(source).val == 3
+    assert m.tracked_dead_copies() == 0
+
+
 def test_vec_of_reference_wrapper():
     """#171: Can't return reference wrappers (or STL structures containing them)"""
     assert (

@@ -18,6 +18,7 @@
 
 #include <pybind11/typing.h>
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,46 @@ static_assert(py::detail::make_caster<std::variant<Alternative>>::name.text[0]
                   == py::detail::make_caster<Alternative>::name.text[0],
               "Variant names must use pybind11's union_concat");
 } // namespace variant_name_adl
+
+#    if defined(PYBIND11_HAS_OPTIONAL)
+namespace variant_alias {
+// Counts copies from an object that is already destroyed.
+struct Tracked {
+    explicit Tracked(int v) : val(v) { live().insert(this); }
+    Tracked(const Tracked &o) : val(live().count(&o) != 0 ? o.val : -1) {
+        if (val == -1) {
+            ++dead_copies();
+        }
+        live().insert(this);
+    }
+    Tracked &operator=(const Tracked &) = default;
+    ~Tracked() { live().erase(this); }
+
+    static std::set<const Tracked *> &live() {
+        static std::set<const Tracked *> instances;
+        return instances;
+    }
+    static int &dead_copies() {
+        static int count = 0;
+        return count;
+    }
+
+    int val;
+};
+
+using V = std::variant<Tracked, std::string>;
+
+struct Source {
+    virtual ~Source() = default;
+    virtual const V &get() = 0;
+};
+
+struct PySource : Source {
+    // A reference return type keeps one static caster for all calls.
+    const V &get() override { PYBIND11_OVERRIDE_PURE(const V &, Source, get, ); }
+};
+} // namespace variant_alias
+#    endif
 
 namespace PYBIND11_NAMESPACE {
 namespace detail {
@@ -701,6 +742,19 @@ TEST_SUBMODULE(stl, m) {
         return py::detail::visit_helper<variant>::call(visitor(), *v);
     });
     m.def("make_no_default_variant", [](int i) { return no_default_variant(NoDefaultCtor(i)); });
+
+    // The loaded alternative can refer to the previous value of a reused caster.
+    using variant_alias::Tracked;
+    py::class_<Tracked>(m, "TrackedAlternative")
+        .def(py::init<int>())
+        .def_readonly("val", &Tracked::val);
+    py::class_<variant_alias::Source, variant_alias::PySource>(m, "VariantSource")
+        .def(py::init<>());
+    m.def(
+        "variant_source_alternative",
+        [](variant_alias::Source &s) -> const Tracked & { return std::get<Tracked>(s.get()); },
+        py::return_value_policy::reference);
+    m.def("tracked_dead_copies", []() { return Tracked::dead_copies(); });
 #    endif
 #endif
 
