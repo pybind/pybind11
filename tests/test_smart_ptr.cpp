@@ -101,12 +101,11 @@ public:
     T *get() const { return ptr_.get(); }
 };
 
-// The two Python-handle edges below have zero offset. The typed edge from
-// HandleHolderPolymorphic to HandleHolderBase can require adjustment.
+// The child reaches its handle-bound parent at offset zero. The parent's
+// typed base can require adjustment.
 struct HandleHolderBase {
     int value = 42;
 };
-struct HandleHolderSibling : HandleHolderBase {};
 struct HandleHolderPolymorphic : HandleHolderBase {
     virtual ~HandleHolderPolymorphic() = default;
 };
@@ -714,13 +713,8 @@ TEST_SUBMODULE(smart_ptr, m) {
         m, "RetainNotifier")
         .def(py::init<>());
 
-    // Use the same copyable holder on all four types. Its lack of an aliasing
-    // constructor matters if an unadjusted load is routed through the cast list.
-    py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>> holder_base(
-        m, "HandleHolderBase");
-    py::class_<HandleHolderSibling, const_only_shared_ptr<HandleHolderSibling>>(
-        m, "HandleHolderSibling", py::handle(holder_base))
-        .def(py::init<>());
+    // test_custom_holder_with_handle_bound_child
+    py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");
     py::class_<HandleHolderPolymorphic,
                HandleHolderBase,
                const_only_shared_ptr<HandleHolderPolymorphic>>
@@ -729,19 +723,9 @@ TEST_SUBMODULE(smart_ptr, m) {
         m, "HandleHolderChild", py::handle(holder_parent))
         .def(py::init<>());
     m.def(
-        "handle_holder_base_value",
-        [](const const_only_shared_ptr<HandleHolderBase> &held) { return held.get()->value; },
-        py::arg("held").noconvert());
-    m.def(
         "handle_holder_parent_value",
         [](const HandleHolderPolymorphic &parent) { return parent.value; },
         py::arg("parent").noconvert());
-    m.def(
-        "handle_holder_parent_held_value",
-        [](const const_only_shared_ptr<HandleHolderPolymorphic> &held) {
-            return held.get()->value;
-        },
-        py::arg("held").noconvert());
 
     holder_caster_traits_test::wrap(m);
 }

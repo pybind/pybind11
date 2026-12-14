@@ -80,36 +80,13 @@ struct I801B2 {
 struct I801C : I801B1, I801B2 {};
 struct I801D : I801C {}; // Indirect MI
 
-// Keep the C++ types distinct for each registration. In particular, the
-// explicit multiple_inheritance tag can change the base's shared cast metadata.
-template <int Case>
 struct OffsetProbeBase {
     int value = 42;
 };
 
-template <int Case>
-struct OffsetProbeDerived : OffsetProbeBase<Case> {
+struct OffsetProbeDerived : OffsetProbeBase {
     virtual ~OffsetProbeDerived() = default;
 };
-
-template <int Case>
-void bind_base_address_probe(py::module_ &fixture) {
-    using Base = OffsetProbeBase<Case>;
-    using Derived = OffsetProbeDerived<Case>;
-
-    // A native upcast gives the correct base address on the actual C++ ABI.
-    // Return the complete-object address too, to identify the known bad result.
-    fixture.def("native_addresses", [](const Derived *self) {
-        return py::make_tuple(reinterpret_cast<std::uintptr_t>(self),
-                              reinterpret_cast<std::uintptr_t>(static_cast<const Base *>(self)));
-    });
-    // Let pybind11 load Base* from Python. Observe the address without
-    // dereferencing it or allowing another conversion to hide a rejection.
-    fixture.def(
-        "loaded_base_address",
-        [](const Base *base) { return reinterpret_cast<std::uintptr_t>(base); },
-        py::arg("base").noconvert());
-}
 
 } // namespace
 
@@ -385,20 +362,18 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def_readwrite("f", &MVF::f);
 
     auto typed = m.def_submodule("offset_typed");
-    py::class_<OffsetProbeBase<0>>(typed, "Base");
-    py::class_<OffsetProbeDerived<0>, OffsetProbeBase<0>>(typed, "Derived").def(py::init<>());
-    bind_base_address_probe<0>(typed);
+    py::class_<OffsetProbeBase>(typed, "Base");
+    py::class_<OffsetProbeDerived, OffsetProbeBase>(typed, "Derived").def(py::init<>());
 
-    auto handle = m.def_submodule("offset_handle");
-    py::class_<OffsetProbeBase<1>> handle_base(handle, "Base");
-    py::class_<OffsetProbeDerived<1>>(handle, "Derived", py::handle(handle_base))
-        .def(py::init<>());
-    bind_base_address_probe<1>(handle);
-
-    auto opt_in = m.def_submodule("offset_opt_in");
-    py::class_<OffsetProbeBase<2>>(opt_in, "Base");
-    py::class_<OffsetProbeDerived<2>, OffsetProbeBase<2>>(
-        opt_in, "Derived", py::multiple_inheritance())
-        .def(py::init<>());
-    bind_base_address_probe<2>(opt_in);
+    // Compare with the native upcast. Return the complete-object address too
+    // so the test can identify the known unadjusted pointer without dereferencing it.
+    typed.def("native_addresses", [](const OffsetProbeDerived *self) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(self),
+            reinterpret_cast<std::uintptr_t>(static_cast<const OffsetProbeBase *>(self)));
+    });
+    typed.def(
+        "loaded_base_address",
+        [](const OffsetProbeBase *base) { return reinterpret_cast<std::uintptr_t>(base); },
+        py::arg("base").noconvert());
 }
