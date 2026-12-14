@@ -1,7 +1,7 @@
 name: Labeler
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [master]
 
 permissions: {}
 
@@ -14,12 +14,23 @@ jobs:
       pull-requests: write
     steps:
 
+    - name: Find merged PR
+      id: pr
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ github.sha }}
+      run: |
+        number=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '
+          [.[] | select(.merge_commit_sha == env.SHA and .base.ref == "master")
+               | select(.user.type != "Bot")
+               | select(.title | test("^(chore\\(deps\\)|ci\\(fix\\)|docs\\(changelog\\)):") | not)
+          ][0].number // empty')
+        echo "number=$number" >> "$GITHUB_OUTPUT"
+
     - uses: actions/labeler@v7
-      if: >
-        github.event.pull_request.merged == true &&
-        !startsWith(github.event.pull_request.title, 'chore(deps):') &&
-        !startsWith(github.event.pull_request.title, 'ci(fix):') &&
-        !startsWith(github.event.pull_request.title, 'docs(changelog):')
+      if: steps.pr.outputs.number != ''
       with:
-        repo-token: ${{ secrets.GITHUB_TOKEN }}
+        repo-token: ${{ github.token }}
         configuration-path: .github/labeler_merged.yml
+        pr-number: ${{ steps.pr.outputs.number }}
