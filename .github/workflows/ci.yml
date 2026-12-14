@@ -787,6 +787,7 @@ jobs:
             container: "gcc:14"
             cxx_flags: "-fsanitize=address -fno-omit-frame-pointer"
             sanitizer: ASan
+            pytest_args: --capture=sys
 
     name: "🐍 3 • GCC ${{ matrix.gcc }} • C++${{ matrix.std }} • x64${{ matrix.sanitizer && format(' • {0}', matrix.sanitizer) || matrix.cxx_flags && ' • cxx_flags' || '' }}"
     container: "${{ matrix.container }}"
@@ -821,6 +822,7 @@ jobs:
         -DDOWNLOAD_CATCH=ON
         -DCMAKE_CXX_STANDARD=${{ matrix.std }}
         -DCMAKE_CXX_FLAGS="${{ matrix.cxx_flags }}"
+        -DPYBIND11_PYTEST_ARGS="${{ matrix.pytest_args }}"
         -DPYTHON_EXECUTABLE=$(python3 -c "import sys; print(sys.executable)")
 
     - name: Build
