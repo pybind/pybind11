@@ -786,9 +786,16 @@ private:
 
     template <typename U>
     void load_value(make_caster<U> &caster, std::false_type) {
+        using Ret = decltype(cast_op<U>(std::move(caster)));
+        if (!value) {
+            value.emplace(cast_op<U>(std::move(caster)));
+            return;
+        }
         // The alternative can refer to the old value, which emplace() destroys first.
-        Type tmp(cast_op<U>(std::move(caster)));
-        value.emplace(std::move(tmp));
+        // Keep the value category, so that this does not need a move that the first load
+        // does not need.
+        typename std::decay<Ret>::type tmp(cast_op<U>(std::move(caster)));
+        value.emplace(static_cast<Ret &&>(tmp));
     }
 
     static Type &loaded_value(Type &storage) { return storage; }

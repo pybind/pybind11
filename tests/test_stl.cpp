@@ -93,6 +93,8 @@ struct Tracked {
         }
         live().insert(this);
     }
+    // The caster must not move the alternative or the variant.
+    Tracked(Tracked &&) = delete;
     Tracked &operator=(const Tracked &) = default;
     ~Tracked() { live().erase(this); }
 
@@ -108,7 +110,10 @@ struct Tracked {
     int val;
 };
 
-using V = std::variant<Tracked, std::string>;
+struct Owner {};
+
+// Not copyable and not movable.
+using V = std::variant<Tracked, std::unique_ptr<Owner>>;
 
 struct Source {
     virtual ~Source() = default;
@@ -748,6 +753,7 @@ TEST_SUBMODULE(stl, m) {
     py::class_<Tracked>(m, "TrackedAlternative")
         .def(py::init<int>())
         .def_readonly("val", &Tracked::val);
+    py::class_<variant_alias::Owner>(m, "VariantOwner");
     py::class_<variant_alias::Source, variant_alias::PySource>(m, "VariantSource")
         .def(py::init<>());
     m.def(
