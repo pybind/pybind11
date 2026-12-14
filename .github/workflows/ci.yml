@@ -792,6 +792,12 @@ jobs:
     name: "🐍 3 • GCC ${{ matrix.gcc }} • C++${{ matrix.std }} • x64${{ matrix.sanitizer && format(' • {0}', matrix.sanitizer) || matrix.cxx_flags && ' • cxx_flags' || '' }}"
     container: "${{ matrix.container }}"
     timeout-minutes: 90
+    defaults:
+      run:
+        # Apply the preload inside the container after the sanitizer setup.
+        shell: >-
+          sh -ec "if [ -n \"$PYBIND11_SANITIZER_PRELOAD\" ]; then
+          export LD_PRELOAD=\"$PYBIND11_SANITIZER_PRELOAD\"; fi; . \"$0\"" {0}
 
     steps:
     - uses: actions/checkout@v7
@@ -829,12 +835,12 @@ jobs:
     - name: Build
       run: cmake --build build -j 2
 
-    # Python is not built with the sanitizer, so the runtime must be preloaded
+    # Python needs the sanitizer runtime to load instrumented extensions.
     - name: Set up sanitizer runtime
       if: matrix.sanitizer
       run: |
         lib=$(echo "${{ matrix.sanitizer }}" | tr '[:upper:]' '[:lower:]')
-        echo "LD_PRELOAD=$(gcc -print-file-name=lib$lib.so)" >> "$GITHUB_ENV"
+        echo "PYBIND11_SANITIZER_PRELOAD=$(gcc -print-file-name="lib${lib}.so")" >> "$GITHUB_ENV"
         echo "ASAN_OPTIONS=detect_leaks=0" >> "$GITHUB_ENV"
         echo "PYTHONMALLOC=malloc" >> "$GITHUB_ENV"
 
