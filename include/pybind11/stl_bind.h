@@ -94,8 +94,17 @@ void vector_if_copy_constructible(enable_if_t<is_copy_constructible<Vector>::val
     cl.def(init<const Vector &>(), "Copy constructor");
 }
 
-template <typename Vector, typename Class_>
-void vector_if_equal_operator(enable_if_t<is_comparable<Vector>::value, Class_> &cl) {
+// Search requires the element comparison to convert to bool. Python can use
+// the vector's comparison result directly. Keep the vector check at a recursion cutoff.
+template <
+    typename Vector,
+    typename Class_,
+    typename Element = typename recursive_container_traits<Vector>::type_to_check_recursively,
+    typename = enable_if_t<is_comparable<
+        conditional_t<std::is_same<Element, recursive_bottom>::value, Vector, Element>>::value>,
+    typename = decltype(std::declval<const Vector &>() == std::declval<const Vector &>()),
+    typename = decltype(std::declval<const Vector &>() != std::declval<const Vector &>())>
+void vector_if_equal_operator(Class_ &cl) {
     using T = typename Vector::value_type;
 
     cl.def(self == self);

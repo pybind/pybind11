@@ -135,8 +135,12 @@ public:
     using Base::size;
 };
 
-bool operator==(UserVectorLike const &, UserVectorLike const &) { return true; }
-bool operator!=(UserVectorLike const &, UserVectorLike const &) { return false; }
+py::tuple operator==(const UserVectorLike &, const UserVectorLike &) {
+    return py::make_tuple(true, false);
+}
+py::tuple operator!=(const UserVectorLike &, const UserVectorLike &) {
+    return py::make_tuple(false, true);
+}
 
 class UserMapLike : private std::map<int, int> {
 public:
@@ -270,6 +274,7 @@ TEST_SUBMODULE(stl_binders, m) {
 
     // Bind with private inheritance + `using` directives.
     py::bind_vector<UserVectorLike>(m, "UserVectorLike");
+    py::bind_vector<std::vector<UserVectorLike>>(m, "VectorUserVectorLike");
     py::bind_map<UserMapLike>(m, "UserMapLike");
 
     // test_vector_non_bool_eq

@@ -449,6 +449,19 @@ def test_user_vector_like():
     vec.append(2)
     assert vec[0] == 2
     assert len(vec) == 1
+    assert vec.count(2) == 1
+    assert 2 in vec
+    assert "__contains__" in type(vec).__dict__
+    assert (vec == m.UserVectorLike()) == (True, False)
+    assert (vec != m.UserVectorLike()) == (False, True)
+    vec.remove(2)
+    assert len(vec) == 0
+
+
+def test_user_vector_like_as_element():
+    vec = m.VectorUserVectorLike([m.UserVectorLike([2])])
+    assert list(vec[0]) == [2]
+    assert not hasattr(vec, "count")
 
 
 @pytest.mark.parametrize(
