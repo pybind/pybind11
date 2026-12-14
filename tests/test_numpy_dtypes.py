@@ -228,7 +228,22 @@ def test_templated_dtype():
 
 
 def test_direct_field_descriptor():
-    assert m.direct_field_descriptors() == ["uint_", "flt", "b"]
+    assert m.direct_field_descriptors() == [
+        "uint_",
+        "flt",
+        "b",
+        "name_from_a_temporary_string",
+        "name_from_c_string_wrapper",
+    ]
+
+
+def test_register_numpy_dtype():
+    arr = m.create_layout_wrappers(3)
+    assert arr.dtype == np.dtype([("count", "i8"), ("value", "f8")])
+    assert arr["count"].tolist() == [0, 1, 2]
+    assert arr["value"].tolist() == [0.0, 0.5, 1.0]
+    assert m.sum_layout_wrappers(arr) == 1.5
+    assert m.sum_layout_wrappers(arr[::2]) == 1.0
 
 
 def test_recarray(simple_dtype, packed_dtype):
