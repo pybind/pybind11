@@ -773,10 +773,22 @@ jobs:
             std: 20
             container: "gcc:13"
             cxx_flags: "-Wall -Wextra -Wwrite-strings -Wunreachable-code -Wpointer-arith -Wredundant-decls -D_GLIBCXX_ASSERTIONS -fsanitize=undefined -fno-sanitize-recover=all"
+          - gcc: 14
+            std: 17
+            container: "gcc:14"
+            cxx_flags: "-fsanitize=address -fno-omit-frame-pointer -g1"
+            sanitizer: ASan
+            pytest_args: --capture=sys
 
-    name: "🐍 3 • GCC ${{ matrix.gcc }} • C++${{ matrix.std }} • x64${{ matrix.cxx_flags && ' • cxx_flags' || '' }}"
+    name: "🐍 3 • GCC ${{ matrix.gcc }} • C++${{ matrix.std }} • x64${{ matrix.sanitizer && format(' • {0}', matrix.sanitizer) || matrix.cxx_flags && ' • cxx_flags' || '' }}"
     container: "${{ matrix.container }}"
     timeout-minutes: 90
+    defaults:
+      run:
+        # Apply the preload inside the container after the sanitizer setup.
+        shell: >-
+          sh -ec "if [ -n \"$PYBIND11_SANITIZER_PRELOAD\" ]; then
+          export LD_PRELOAD=\"$PYBIND11_SANITIZER_PRELOAD\"; fi; . \"$0\"" {0}
 
     steps:
     - uses: actions/checkout@v7
@@ -794,10 +806,7 @@ jobs:
           > /etc/apt/sources.list
 
     - name: Add Python 3
-      run: apt-get update; apt-get install -y python3-dev python3-numpy python3-pytest python3-pip libeigen3-dev
-
-    - name: Update pip
-      run: python3 -m pip install --upgrade pip
+      run: apt-get update; apt-get install -y python3-dev python3-numpy python3-pytest libeigen3-dev
 
     - name: Update CMake
       uses: jwlawson/actions-setup-cmake@v2.2
@@ -810,10 +819,21 @@ jobs:
         -DDOWNLOAD_CATCH=ON
         -DCMAKE_CXX_STANDARD=${{ matrix.std }}
         -DCMAKE_CXX_FLAGS="${{ matrix.cxx_flags }}"
+        ${{ matrix.sanitizer == 'ASan' && '-DCMAKE_STRIP:FILEPATH=' || '' }}
+        -DPYBIND11_PYTEST_ARGS="${{ matrix.pytest_args }}"
         -DPYTHON_EXECUTABLE=$(python3 -c "import sys; print(sys.executable)")
 
     - name: Build
       run: cmake --build build -j 2
+
+    # Python needs the sanitizer runtime to load instrumented extensions.
+    - name: Set up sanitizer runtime
+      if: matrix.sanitizer
+      run: |
+        lib=$(echo "${{ matrix.sanitizer }}" | tr '[:upper:]' '[:lower:]')
+        echo "PYBIND11_SANITIZER_PRELOAD=$(gcc -print-file-name="lib${lib}.so")" >> "$GITHUB_ENV"
+        echo "ASAN_OPTIONS=detect_leaks=0" >> "$GITHUB_ENV"
+        echo "PYTHONMALLOC=malloc" >> "$GITHUB_ENV"
 
     - name: Python tests
       run: cmake --build build --target pytest
