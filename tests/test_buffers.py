@@ -79,7 +79,12 @@ def test_buffer_format_byte_order_prefix():
     opposite_prefix = ">" if sys.byteorder == "little" else "<"
 
     int32_array = (ctypes.c_int32 * 3)(1, 2, 3)
-    assert memoryview(int32_array).format == f"{native_prefix}i"
+    # c_int32 is c_long where long is 32-bit (Windows, wasm32), so the
+    # format may be e.g. "<l" instead of "<i".
+    assert memoryview(int32_array).format in {
+        f"{native_prefix}i",
+        f"{native_prefix}l",
+    }
     _, is_matching = m.format_descriptor_format_buffer_info_equiv(
         "std::int32_t", int32_array
     )
