@@ -753,6 +753,10 @@ pybind11_object_new(PyTypeObject *type, PyObject *, PyObject *) {
             return nullptr;
         }
         return make_new_instance(type, bases);
+#ifdef __GLIBCXX__
+    } catch (abi::__forced_unwind &) {
+        throw;
+#endif
     } catch (...) {
         try_translate_exceptions();
         return nullptr;
