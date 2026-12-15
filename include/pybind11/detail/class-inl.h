@@ -732,13 +732,12 @@ PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type,
     // Allocate the value/holder internals before the object. A failure after tp_alloc would
     // need tp_dealloc, which is not safe on an instance without a layout.
     auto storage = instance::allocate_layout(bases);
-    std::unique_ptr<void, decltype(&PyMem_Free)> owner(storage.values_and_holders, &PyMem_Free);
+    std::unique_ptr<void *, decltype(&PyMem_Free)> owner(storage.values_and_holders, &PyMem_Free);
     PyObject *self = type_alloc(type);
     if (self == nullptr) {
         throw error_already_set();
     }
-    get_instance(self, offset)->init_layout(storage);
-    owner.release();
+    get_instance(self, offset)->init_layout({owner.release(), storage.status});
 
     return self;
 }
