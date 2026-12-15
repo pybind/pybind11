@@ -272,10 +272,15 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
         return;
     }
     // This is a plain function without a scope, so a later user `__reduce_ex__` replaces it
-    // and does not join its overload chain. `cl` is not owned, which prevents a reference cycle.
+    // and does not join its overload chain. A saved reducer can outlive its declaring class.
+    weakref owner(cl);
     cpp_function func(
-        [cl](const object &self, int protocol) -> object {
-            // Call the next `__reduce_ex__` in the MRO after `cl`.
+        [owner](const object &self, int protocol) -> object {
+            object cls = owner();
+            if (cls.is_none()) {
+                throw type_error("The declaring class of this __reduce_ex__ no longer exists");
+            }
+            // Call the next `__reduce_ex__` in the MRO after the declaring class.
             handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
             handle next = object_type;
             bool after_cl = false;
@@ -284,7 +289,7 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
                     next = base;
                     break;
                 }
-                after_cl = after_cl || base.is(cl);
+                after_cl = after_cl || base.is(cls);
             }
             // Protocols 0 and 1 do not use `__new__` and `__setstate__` by default, so reduce
             // as protocol 2. The result is valid for all protocols.
@@ -294,7 +299,7 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
             // `super()` keeps the descriptor binding (for example a classmethod).
             // PyPy on Windows does not export `PySuper_Type`.
             object super_type = module_::import("builtins").attr("super");
-            return super_type(cl, self).attr("__reduce_ex__")(protocol);
+            return super_type(cls, self).attr("__reduce_ex__")(protocol);
         },
         name("__reduce_ex__"),
         arg("self"),

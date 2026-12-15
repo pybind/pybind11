@@ -100,6 +100,30 @@ def test_roundtrip_with_dict(cls_name):
     assert p2.dynamic == p.dynamic
 
 
+@pytest.mark.skipif(env.TYPES_ARE_IMMORTAL, reason="Requires collectible types")
+def test_saved_reduce_ex_outlives_declaring_class():
+    env.check_script_success_in_subprocess(
+        """
+        import gc
+        import weakref
+
+        import pytest
+
+        from pybind11_tests import pickling
+
+        owner = weakref.ref(pickling.PickleableNew)
+        reducer = pickling.PickleableNew.__reduce_ex__
+        del pickling.PickleableNew
+        gc.collect()
+        assert owner() is None
+
+        with pytest.raises(TypeError, match="declaring class .* no longer exists"):
+            reducer(object(), 2)
+        """,
+        rerun=1,
+    )
+
+
 class ReduceExMixin:
     def __reduce_ex__(self, protocol):
         return (type(self), (f"mixin:{protocol}",))
