@@ -727,6 +727,8 @@ PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type,
         type->tp_basicsize = instance_size;
     }
 #endif
+    // The first offset lookup under abi3t can throw. Resolve it before either allocation.
+    const auto offset = instance_data_offset();
     // Allocate the value/holder internals before the object. A failure after tp_alloc would
     // need tp_dealloc, which is not safe on an instance without a layout.
     auto storage = instance::allocate_layout(bases);
@@ -735,7 +737,7 @@ PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type,
         PyMem_Free(reinterpret_cast<void *>(storage.values_and_holders));
         throw error_already_set();
     }
-    get_instance(self)->init_layout(storage);
+    get_instance(self, offset)->init_layout(storage);
 
     return self;
 }
