@@ -280,41 +280,10 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
             if (cls.is_none()) {
                 throw type_error("The declaring class of this __reduce_ex__ no longer exists");
             }
-            struct reduction_frame {
-                reduction_frame *&active;
-                reduction_frame *previous;
-                handle self;
-                handle cls;
-
-                reduction_frame(reduction_frame *&active, handle self, handle cls)
-                    : active(active), previous(active), self(self), cls(cls) {
-                    active = this;
-                }
-
-                ~reduction_frame() { active = previous; }
-            };
-
-            // `super()` keeps the descriptor binding (for example a classmethod).
-            // PyPy on Windows does not export `PySuper_Type`.
-            object super_type = module_::import("builtins").attr("super");
-            handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
-            static thread_local reduction_frame *active = nullptr;
-            for (auto *frame = active; frame != nullptr; frame = frame->previous) {
-                if (frame->self.is(self) && frame->cls.is(cls)) {
-                    // A mixin explicitly called this class's reducer. Look up what that call
-                    // would have found on the declaring class before our reducer was installed.
-                    object next = super_type(cls, cls).attr("__reduce_ex__");
-                    if (protocol < 2 && next.is(object_type.attr("__reduce_ex__"))) {
-                        protocol = 2;
-                    }
-                    return next(self, protocol);
-                }
-            }
-            reduction_frame frame(active, self, cls);
-
             if (protocol < 2) {
                 // Only object's default reduction needs a newer protocol. In protocols 0 and 1 it
                 // does not use __new__ and __setstate__, which py::pickle() needs.
+                handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
                 handle next = object_type;
                 bool after_cls = false;
                 for (handle base : type::handle_of(self).attr("__mro__")) {
@@ -328,6 +297,9 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
                     protocol = 2;
                 }
             }
+            // `super()` keeps the descriptor binding (for example a classmethod).
+            // PyPy on Windows does not export `PySuper_Type`.
+            object super_type = module_::import("builtins").attr("super");
             return super_type(cls, self).attr("__reduce_ex__")(protocol);
         },
         name("__reduce_ex__"),
