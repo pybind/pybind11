@@ -882,6 +882,7 @@ inline PyObject *instance_object(instance *inst) {
     return reinterpret_cast<PyObject *>(reinterpret_cast<char *>(inst) - instance_data_offset());
 }
 #else
+// make_object_base_type() gives the instance a layout starting with PyObject_HEAD.
 constexpr Py_ssize_t instance_data_offset() noexcept { return 0; }
 inline instance *get_instance(PyObject *obj) { return reinterpret_cast<instance *>(obj); }
 inline PyObject *instance_object(instance *inst) { return reinterpret_cast<PyObject *>(inst); }

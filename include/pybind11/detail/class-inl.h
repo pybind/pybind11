@@ -887,8 +887,13 @@ PYBIND11_INLINE PyObject *make_object_base_type(PyTypeObject *metaclass) {
            {Py_tp_dealloc, reinterpret_cast<void *>(pybind11_object_dealloc)},
            {Py_tp_members, reinterpret_cast<void *>(members)},
            {0, nullptr}};
+    constexpr int basicsize = PYBIND11_TYPE_DATA_SIZE(instance);
+#    if !defined(PYBIND11_OPAQUE_PYOBJECT)
+    static_assert(basicsize > 0,
+                  "A zero instance_data_offset() requires a positive PyType_Spec::basicsize");
+#    endif
     static PyType_Spec spec = {PYBIND11_DUMMY_MODULE_NAME ".pybind11_object",
-                               PYBIND11_TYPE_DATA_SIZE(instance),
+                               basicsize,
                                0,
                                Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
                                slots};
