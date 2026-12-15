@@ -267,6 +267,53 @@ PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_
     }
 }
 
+PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
+    if (cl.attr("__dict__").contains("__reduce_ex__")) {
+        return;
+    }
+    // This is a plain function without a scope, so a later user `__reduce_ex__` replaces it
+    // and does not join its overload chain. A saved reducer can outlive its declaring class.
+    weakref owner(cl);
+    cpp_function func(
+        [owner](const object &self, int protocol) -> object {
+            object cls = owner();
+            if (cls.is_none()) {
+                throw type_error("The declaring class of this __reduce_ex__ no longer exists");
+            }
+            if (protocol < 2) {
+                // Only object's default reduction needs a newer protocol. In protocols 0 and 1 it
+                // does not use __new__ and __setstate__, which py::pickle() needs.
+                handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
+                handle next = object_type;
+                bool after_cls = false;
+                for (handle base : type::handle_of(self).attr("__mro__")) {
+                    if (after_cls && base.attr("__dict__").contains("__reduce_ex__")) {
+                        next = base;
+                        break;
+                    }
+                    after_cls = after_cls || base.is(cls);
+                }
+                if (next.is(object_type)) {
+                    protocol = 2;
+                }
+            }
+            // `super()` keeps the descriptor binding (for example a classmethod).
+            // PyPy on Windows does not export `PySuper_Type`.
+            object super_type = module_::import("builtins").attr("super");
+            return super_type(cls, self).attr("__reduce_ex__")(protocol);
+        },
+        name("__reduce_ex__"),
+        arg("self"),
+        arg("protocol"),
+        pos_only());
+    auto descriptor
+        = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr(), cl.ptr()));
+    if (!descriptor) {
+        throw error_already_set();
+    }
+    cl.attr("__reduce_ex__") = descriptor;
+}
+
 PYBIND11_INLINE str enum_name(handle arg) {
     dict entries = type::handle_of(arg).attr("__entries");
     for (auto kv : entries) {
