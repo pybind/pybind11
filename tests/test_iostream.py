@@ -284,6 +284,39 @@ def test_redirect_both(capfd):
     assert stream2.getvalue() == msg2
 
 
+def test_write_reenters_the_redirected_stream(monkeypatch):
+    # ``write`` on the target stream is arbitrary Python code, and it is free to write to
+    # the same redirected std::cout and flush it. Before the fix the outer flush finished
+    # with a pptr() that the re-entrant flush had already reset, so the memmove that
+    # preserves a partial UTF-8 sequence read up to 3 bytes from before the start of the
+    # buffer and handed them to Python as output.
+    chunks = []
+
+    class ReentrantWriter:
+        def __init__(self):
+            self.busy = False
+
+        def write(self, text):
+            chunks.append(text)
+            if not self.busy:
+                self.busy = True
+                try:
+                    # Completes the partial code point still sitting in the buffer, and
+                    # flushes it from inside the enclosing flush.
+                    m.noisy_function(b"\xad", True)
+                finally:
+                    self.busy = False
+            return len(text)
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr(sys, "stdout", ReentrantWriter())
+    # "abc" followed by the first two bytes of U+4E2D: an incomplete UTF-8 sequence.
+    m.captured_output(b"abc\xe4\xb8")
+    assert chunks == ["abc", "\u4e2d"]
+
+
 def test_redirect_reentry(capfd):
     # Re-entering the same ``ostream_redirect`` (``__enter__`` twice with no ``__exit__``
     # in between, e.g. nesting the same context manager) must not leave std::cout bound

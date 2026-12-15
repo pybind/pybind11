@@ -98,10 +98,13 @@ private:
             auto size = static_cast<size_t>(pptr() - pbase());
             size_t remainder = utf8_remainder();
 
+            // Copy the complete code points out of the buffer before handing them to Python:
+            // `pywrite` and `pyflush` run arbitrary Python code, which can write to this same
+            // stream and flush it. That re-enters _sync() and moves pptr(), so neither pptr()
+            // nor `remainder` describe the buffer any more once Python has run.
+            object line;
             if (size > remainder) {
-                str line(pbase(), size - remainder);
-                pywrite(std::move(line));
-                pyflush();
+                line = str(pbase(), size - remainder);
             }
 
             // Copy the remainder at the end of the buffer to the beginning:
@@ -110,6 +113,11 @@ private:
             }
             setp(pbase(), epptr());
             pbump(static_cast<int>(remainder));
+
+            if (line) {
+                pywrite(std::move(line));
+                pyflush();
+            }
         }
         return 0;
     }
