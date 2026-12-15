@@ -402,11 +402,28 @@ def test_custom_holder_with_handle_bound_child():
 
 
 def test_holder_ctor_calls_python_override():
-    calls = []
+    events = []
+    outer = None
 
     class PyNotifier(m.RetainNotifier):
         def on_retain(self):
-            calls.append("retain")
+            nonlocal outer
+            assert self.cast_self() is self
+            if outer is None:
+                outer = self
+                inner = PyNotifier()
+                assert inner is not self
+                assert self.cast_self() is self
+                events.append("outer")
+            else:
+                # Lookup traverses past the inner pending frame to the outer one.
+                assert outer.cast_self() is outer
+                events.append("inner")
 
     PyNotifier()
-    assert calls == ["retain"]
+    assert events == ["inner", "outer"]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        m.make_throwing_retain_notifier()
+    if hasattr(m, "has_pending_instance_registration"):
+        assert not m.has_pending_instance_registration()

@@ -82,6 +82,32 @@ public:
     static void add_patient(handle h);
 };
 
+#if defined(Py_GIL_DISABLED)
+/// Thread-local stack of instances whose custom holder is currently being constructed.
+/// Allows same-thread lookups (e.g., via PYBIND11_OVERRIDE or py::cast) during init_holder()
+/// without publishing uninitialized instance state to other threads.
+/// Uses a function-local static like loader_life_support, so scope is per extension module.
+class pending_instance_registration {
+private:
+    static pending_instance_registration *&tls_current_frame();
+
+    pending_instance_registration *parent = nullptr;
+    instance *inst;
+    const void *valptr;
+
+public:
+    pending_instance_registration(instance *inst, const void *valptr);
+    ~pending_instance_registration();
+    pending_instance_registration(const pending_instance_registration &) = delete;
+    pending_instance_registration &operator=(const pending_instance_registration &) = delete;
+
+    static pending_instance_registration *head();
+    pending_instance_registration *prev() const { return parent; }
+    instance *get_instance() const { return inst; }
+    const void *get_valptr() const { return valptr; }
+};
+#endif
+
 // Gets the cache entry for the given type, creating it if necessary.  The return value is the pair
 // returned by emplace, i.e. an iterator for the entry and a bool set to `true` if the entry was
 // just created.
@@ -131,6 +157,8 @@ handle get_type_handle(const std::type_info &tp, bool throw_if_missing);
 #if !defined(PYBIND11_OPAQUE_PYOBJECT)
 bool try_incref(PyObject *obj);
 #endif
+
+bool instance_matches_cpptype(PyObject *wrapper, const detail::type_info *tinfo);
 
 // Searches the inheritance graph for a registered Python instance, using all_type_info().
 handle find_registered_python_instance(void *src, const detail::type_info *tinfo);
@@ -282,6 +310,8 @@ private:
     std::vector<value_and_holder> empty_slots_;
     bool was_active_ = false;
 };
+
+bool instance_matches_type(PyObject *wrapper, const detail::type_info *type);
 
 // Borrowed: the caller must keep the Python wrapper alive.
 handle get_object_handle(const void *ptr, const detail::type_info *type);
