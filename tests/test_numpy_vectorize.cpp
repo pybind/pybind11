@@ -134,4 +134,5 @@ TEST_SUBMODULE(numpy_vectorize, m) {
           });
 
     m.def("add_to", py::vectorize([](NonPODClass &x, int a) { x.value += a; }));
+    m.def("add_const_ref", py::vectorize([](const NonPODClass &x, int a) { return x.value + a; }));
 }
