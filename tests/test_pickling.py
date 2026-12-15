@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import pickle
 import re
 import sys
@@ -7,6 +8,7 @@ import sys
 import pytest
 
 import env
+import pybind11_tests
 from pybind11_tests import pickling as m
 
 
@@ -103,11 +105,15 @@ def test_roundtrip_with_dict(cls_name):
 @pytest.mark.skipif(env.TYPES_ARE_IMMORTAL, reason="Requires collectible types")
 def test_saved_reduce_ex_outlives_declaring_class():
     env.check_script_success_in_subprocess(
-        """
+        f"""
         import gc
+        import sys
         import weakref
 
         import pytest
+
+        sys.path.insert(0, {os.path.dirname(env.__file__)!r})
+        sys.path.insert(0, {os.path.dirname(pybind11_tests.__file__)!r})
 
         from pybind11_tests import pickling
 
