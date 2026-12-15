@@ -372,6 +372,35 @@ keep_alive_impl(size_t Nurse, size_t Patient, function_call &call, handle ret) {
 
 PYBIND11_INLINE std::pair<decltype(internals::registered_types_py)::iterator, bool>
 all_type_info_get_cache(PyTypeObject *type) {
+    auto found = with_internals([type](internals &internals) {
+        auto &cache = internals.registered_types_py;
+        auto it = cache.find(type);
+        return std::make_pair(it, it != cache.end());
+    });
+    if (found.second) {
+        return {found.first, false};
+    }
+
+    // Make the weak reference that removes the cache entry when the type is destroyed. Do this
+    // before the entry is added: a failure here must not leave an entry that is never removed.
+    weakref wr(reinterpret_cast<PyObject *>(type), cpp_function([type](handle wr) {
+                   with_internals([type](internals &internals) {
+                       internals.registered_types_py.erase(type);
+
+                       // TODO consolidate the erasure code in pybind11_meta_dealloc() in class.h
+                       auto &cache = internals.inactive_override_cache;
+                       for (auto it = cache.begin(), last = cache.end(); it != last;) {
+                           if (it->first == reinterpret_cast<PyObject *>(type)) {
+                               it = cache.erase(it);
+                           } else {
+                               ++it;
+                           }
+                       }
+                   });
+
+                   wr.dec_ref();
+               }));
+
     auto res = with_internals([type](internals &internals) {
         auto ins = internals
                        .registered_types_py
@@ -384,31 +413,19 @@ all_type_info_get_cache(PyTypeObject *type) {
             // For free-threading mode, this call must be under
             // the with_internals() mutex lock, to avoid that other threads
             // continue running with the empty ins.first->second.
-            all_type_info_populate(type, ins.first->second);
+            try {
+                all_type_info_populate(type, ins.first->second);
+            } catch (...) {
+                internals.registered_types_py.erase(ins.first);
+                throw;
+            }
         }
         return ins;
     });
     if (res.second) {
-        // New cache entry created; set up a weak reference to automatically remove it if the type
-        // gets destroyed:
-        weakref(reinterpret_cast<PyObject *>(type), cpp_function([type](handle wr) {
-                    with_internals([type](internals &internals) {
-                        internals.registered_types_py.erase(type);
-
-                        // TODO consolidate the erasure code in pybind11_meta_dealloc() in class.h
-                        auto &cache = internals.inactive_override_cache;
-                        for (auto it = cache.begin(), last = cache.end(); it != last;) {
-                            if (it->first == reinterpret_cast<PyObject *>(type)) {
-                                it = cache.erase(it);
-                            } else {
-                                ++it;
-                            }
-                        }
-                    });
-
-                    wr.dec_ref();
-                }))
-            .release();
+        // The callback releases this reference. If a different thread added the entry first,
+        // its weak reference does the cleanup and this one is dropped.
+        wr.release();
     }
 
     return res;
@@ -474,7 +491,12 @@ PYBIND11_NAMESPACE_BEGIN(detail)
 PYBIND11_INLINE function get_type_override(const void *this_ptr,
                                            const type_info *this_type,
                                            const char *name) {
+#if defined(Py_GIL_DISABLED)
+    // C++ ownership does not keep the Python wrapper alive while another thread drops it.
+    object self = get_object(this_ptr, this_type);
+#else
     handle self = get_object_handle(this_ptr, this_type);
+#endif
     if (!self) {
         return function();
     }
@@ -491,6 +513,11 @@ PYBIND11_INLINE function get_type_override(const void *this_ptr,
         return function();
     }
 
+#if !defined(Py_GIL_DISABLED)
+    // Attribute lookup can execute Python code that drops the wrapper's last owner.
+    // Defer this reference until after the cached no-override fast path.
+    auto self_owner = reinterpret_borrow<object>(self);
+#endif
     function override = getattr(self, name, function());
     if (override.is_cpp_function()) {
         with_internals([&](internals &internals) {

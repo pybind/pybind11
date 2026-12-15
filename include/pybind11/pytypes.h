@@ -90,6 +90,14 @@ using is_integer_key = all_of<std::is_integral<T>,
                               bool_constant<(sizeof(T) <= sizeof(unsigned long long))>,
                               none_of<std::is_same<T, bool>, is_std_char_type<T>>>;
 
+#ifdef PYBIND11_HAS_STRING_VIEW
+template <typename T>
+using is_string_key = any_of<std::is_same<T, std::string>, std::is_same<T, std::string_view>>;
+#else
+template <typename T>
+using is_string_key = std::is_same<T, std::string>;
+#endif
+
 /** \rst
     A mixin class which adds common functions to `handle`, `object` and various accessors.
     The only requirement for `Derived` is to implement ``PyObject *Derived::ptr() const``.
@@ -124,6 +132,10 @@ public:
     /// Excludes bool and character types that cast to Python strings.
     template <typename T, enable_if_t<is_integer_key<T>::value, int> = 0>
     item_accessor operator[](T key) const;
+    /// See above (the key is a ``std::string`` or ``std::string_view``). A template, so that
+    /// types with an implicit conversion to these do not make the other overloads ambiguous.
+    template <typename T, enable_if_t<is_string_key<T>::value, int> = 0>
+    item_accessor operator[](const T &key) const;
 
     /** \rst
         Return an internal functor to access the object's attributes. Casting the
@@ -520,8 +532,8 @@ T reinterpret_steal(handle h) {
 PYBIND11_NAMESPACE_BEGIN(detail)
 
 #if !defined(Py_LIMITED_API)
-/// The `tp_name` of a type: `module.Name` for static and pybind11 types, `Name` for Python
-/// heap types. Empty if the type has no name.
+/// The `tp_name` of a type: `module.Name` for static types, `module.QualName` for pybind11
+/// types, `Name` for Python heap types. Empty if the type has no name.
 inline std::string get_tp_name(PyTypeObject *type) { return type->tp_name ? type->tp_name : ""; }
 
 /// True if `get_tp_name(type) == name`, without allocating in the common case.
@@ -551,14 +563,24 @@ inline std::string utf8_or_empty(const object &o) {
 }
 
 /// Reconstructs `tp_name`, which is not readable under the stable ABI, for messages:
-/// `__module__.__name__` for static types outside builtins and for pybind11 types, the bare
-/// `__name__` otherwise (builtins and Python heap types). Heap types of other C extensions come
+/// `__module__.__name__` for static types outside builtins, `__module__.__qualname__` for
+/// pybind11 types (so nested classes keep their enclosing class), the bare `__name__`
+/// otherwise (builtins and Python heap types). Heap types of other C extensions come
 /// out without their module; compare names with tp_name_is_one_of(), not with this.
+/// The attributes are read live: after an assignment to `__qualname__`, the result
+/// differs from `tp_name`, which CPython only rewrites on a `__name__` assignment.
 inline std::string get_tp_name(PyTypeObject *type) {
     std::string name = utf8_or_empty(reinterpret_steal<object>(PyType_GetName(type)));
-    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
-        && !type_is_directly_registered_in_our_internals(type)) {
+    const bool registered = PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
+                            && type_is_directly_registered_in_our_internals(type);
+    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE) && !registered) {
         return name;
+    }
+    if (registered) {
+        std::string qualname = utf8_or_empty(reinterpret_steal<object>(PyType_GetQualName(type)));
+        if (!qualname.empty()) {
+            name = std::move(qualname);
+        }
     }
     std::string module_ = utf8_or_empty(
         reinterpret_steal<object>(PyObject_GetAttrString((PyObject *) type, "__module__")));
@@ -2091,7 +2113,7 @@ public:
     template <typename T = void>
     T *get_pointer() const {
         const auto *name = this->name();
-        T *result = static_cast<T *>(PyCapsule_GetPointer(m_ptr, name));
+        T *result = reinterpret_cast<T *>(PyCapsule_GetPointer(m_ptr, name));
         if (!result) {
             throw error_already_set();
         }
@@ -2356,9 +2378,13 @@ public:
             pybind11_fail("Could not allocate set object!");
         }
     }
+    /// Throws on failure. The return value is always true; kept for compatibility.
     template <typename T>
     bool add(T &&val) /* py-non-const */ {
-        return PySet_Add(m_ptr, detail::object_or_cast(std::forward<T>(val)).ptr()) == 0;
+        if (PySet_Add(m_ptr, detail::object_or_cast(std::forward<T>(val)).ptr()) != 0) {
+            throw error_already_set();
+        }
+        return true;
     }
     void clear() /* py-non-const */ { PySet_Clear(m_ptr); }
 };
@@ -2607,6 +2633,11 @@ template <typename D>
 template <typename T, enable_if_t<is_integer_key<T>::value, int>>
 item_accessor object_api<D>::operator[](T key) const {
     return {derived(), pybind11::int_(key)};
+}
+template <typename D>
+template <typename T, enable_if_t<is_string_key<T>::value, int>>
+item_accessor object_api<D>::operator[](const T &key) const {
+    return {derived(), pybind11::str(key)};
 }
 template <typename D>
 obj_attr_accessor object_api<D>::attr(handle key) const {

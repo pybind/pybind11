@@ -846,9 +846,12 @@ struct instance {
     PyObject *dict;
 #endif
 
+    /// Allocates the non-simple storage for `tinfo`. The result is null for the simple layout.
+    static nonsimple_values_and_holders allocate_layout(const std::vector<type_info *> &tinfo);
+
     /// Initializes all of the above type/values/holders data (but not the instance values
-    /// themselves). `tinfo` must be `all_type_info()` of this instance's type.
-    void allocate_layout(const std::vector<type_info *> &tinfo);
+    /// themselves) and takes ownership of `storage` from allocate_layout()
+    void init_layout(const nonsimple_values_and_holders &storage) noexcept;
 
     /// Destroys/deallocates all of the above
     void deallocate_layout();
@@ -867,16 +870,20 @@ struct instance {
 static_assert(std::is_standard_layout<instance>::value,
               "Internal error: `pybind11::detail::instance` is not standard layout!");
 
+inline instance *get_instance(PyObject *obj, Py_ssize_t offset) noexcept {
+    return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + offset);
+}
+
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
 /// Offset of the `instance` data (PEP 697 type data) from the start of the Python object.
 Py_ssize_t instance_data_offset();
-inline instance *get_instance(PyObject *obj) {
-    return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + instance_data_offset());
-}
+inline instance *get_instance(PyObject *obj) { return get_instance(obj, instance_data_offset()); }
 inline PyObject *instance_object(instance *inst) {
     return reinterpret_cast<PyObject *>(reinterpret_cast<char *>(inst) - instance_data_offset());
 }
 #else
+// make_object_base_type() gives the instance a layout starting with PyObject_HEAD.
+constexpr Py_ssize_t instance_data_offset() noexcept { return 0; }
 inline instance *get_instance(PyObject *obj) { return reinterpret_cast<instance *>(obj); }
 inline PyObject *instance_object(instance *inst) { return reinterpret_cast<PyObject *>(inst); }
 #endif

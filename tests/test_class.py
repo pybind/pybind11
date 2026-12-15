@@ -210,6 +210,18 @@ def test_qualname(doc):
     )
     assert m.NestBase.__module__ == "pybind11_tests.class_"
     assert m.NestBase.Nested.__module__ == "pybind11_tests.class_"
+    # tp_name (as reported by obj_class_name and CPython error messages) must
+    # include the enclosing class, not just the module and the bare name.
+    expected_tp_name = (
+        "NestBase.Nested" if env.PYPY else "pybind11_tests.class_.NestBase.Nested"
+    )
+    assert m.obj_class_name(m.NestBase.Nested) == expected_tp_name
+    if env.CPYTHON:
+        with pytest.raises(
+            AttributeError,
+            match=r"'pybind11_tests\.class_\.NestBase\.Nested' object has no attribute",
+        ):
+            _ = m.NestBase.Nested().nonexisting_attribute
 
 
 @pytest.mark.parametrize(
@@ -820,3 +832,61 @@ def test_cast_unregistered_type():
 def test_cast_null_result():
     with pytest.raises(RuntimeError, match="Unable to convert .* to Python object"):
         m.cast_null_result()
+
+
+def test_instantiate_pybind11_object_base():
+    base = m.NoConstructor.__base__
+    assert base.__name__.startswith("pybind11_object")
+    with pytest.raises(TypeError, match="no pybind11-registered base types"):
+        base()
+
+    class Derived(base):
+        pass
+
+    with pytest.raises(TypeError, match="no pybind11-registered base types"):
+        Derived()
+
+    # PyPy reads __module__ to make a qualified type name
+    class NoModule(base):
+        __module__ = None
+
+    with pytest.raises(TypeError, match="no pybind11-registered base types"):
+        NoModule()
+
+
+@pytest.mark.skipif(
+    not hasattr(m, "call_with_failing_calloc"), reason="Needs PyMem_SetAllocator"
+)
+def test_instance_allocation_failure():
+    # Two registered bases give the non-simple layout, which allocates
+    class Derived(m.NoConstructor, m.BaseClass):
+        pass
+
+    with pytest.raises(MemoryError):
+        m.call_with_failing_calloc(Derived)
+
+    gc.collect()
+    assert not any(type(o) is Derived for o in gc.get_objects())
+
+    if hasattr(m, "ref_events_with_failing_calloc"):
+        created, destroyed = m.ref_events_with_failing_calloc(Derived)
+        assert created == destroyed
+
+
+@pytest.mark.skipif(
+    not hasattr(m, "call_with_failing_object_alloc"),
+    reason="Needs PyMem_SetAllocator",
+)
+def test_type_info_cache_failure():
+    class Derived(m.NoConstructor, m.BaseClass):
+        pass
+
+    assert not m.has_type_info_cache(Derived)
+    # The weakref that removes the cache entry cannot be made
+    with pytest.raises(MemoryError):
+        m.call_with_failing_object_alloc(Derived)
+    assert not m.has_type_info_cache(Derived)
+
+    with pytest.raises(TypeError, match="No constructor defined"):
+        Derived()
+    assert m.has_type_info_cache(Derived)

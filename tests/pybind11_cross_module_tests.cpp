@@ -84,6 +84,12 @@ PYBIND11_MODULE(pybind11_cross_module_tests, m, py::mod_gil_not_used()) {
     // Can only be called with our python type:
     m.def("local_value", [](LocalType &l) { return l.i; });
 
+    // test_cross_module_handle_base
+    // The child's C++ base is at offset zero, as required by the Python handle form.
+    struct CrossModuleHandleChild : CrossModuleHandleBase {};
+    const py::handle base = py::class_<CrossModuleHandleBase>(m, "CrossModuleHandleBase");
+    py::class_<CrossModuleHandleChild>(m, "CrossModuleHandleChild", base).def(py::init<>());
+
     // test_nonlocal_failure
     // This registration will fail (global registration when LocalFail is already registered
     // globally in the main test module):

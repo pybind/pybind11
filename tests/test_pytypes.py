@@ -182,6 +182,13 @@ def test_set(capture, doc):
     assert doc(m.print_anyset) == "print_anyset(arg0: set | frozenset) -> None"
 
 
+def test_set_add_unhashable():
+    s = set()
+    with pytest.raises(TypeError, match="unhashable"):
+        m.set_add(s, [])
+    assert s == set()
+
+
 def test_frozenset(capture, doc):
     s = m.get_frozenset()
     assert isinstance(s, frozenset)
@@ -347,6 +354,10 @@ def test_bytearray():
     assert m.bytearray_size() == len("foo")
 
 
+def test_capsule_get_pointer_function_type():
+    assert m.capsule_get_pointer_function_type() == (42, 42)
+
+
 def test_capsule(capture):
     pytest.gc_collect()
     with capture:
@@ -475,6 +486,22 @@ def test_accessors():
         "via_accessor": 4,
         "list_object_key": 2,
     }
+
+    assert m.accessor_string_key({"const": {"inner": 7}}) == {
+        "const": "lvalue",
+        "temp": "rvalue",
+        "nul\0key": "embedded",
+        "read": "lvalue",
+        "nested": 7,
+    }
+
+    if hasattr(m, "accessor_string_view_key"):
+        assert m.accessor_string_view_key({"view": {"inner": 7}}) == {
+            "view": "lvalue",
+            "nul\0key": "embedded",
+            "read": "lvalue",
+            "nested": 7,
+        }
 
     assert m.tuple_accessor(()) == (0, 1, 2)
 
@@ -1522,3 +1549,17 @@ def test_arg_return_type_hints(doc, backport_typehints):
 def test_const_kwargs_ref_to_str():
     assert m.const_kwargs_ref_to_str() == "{}"
     assert m.const_kwargs_ref_to_str(a=1) == "{'a': 1}"
+
+
+@pytest.mark.skipif("env.PYPY or env.GRAALPY", reason="Needs CPython refcounts")
+def test_typing_wrapper_load_does_not_leak_type():
+    # Heap type: static types are immortal on 3.12+
+    class Cls:
+        pass
+
+    obj = Cls()
+    for func in (m.identity_union, m.identity_optional):
+        before = sys.getrefcount(Cls)
+        for _ in range(10):
+            func(obj)
+        assert sys.getrefcount(Cls) == before

@@ -128,8 +128,10 @@ if(NOT DEFINED CMAKE_CROSSCOMPILING_EMULATOR)
     set(_pybind11_use_crosscompiling_default ON)
   endif()
 endif()
+
 option(PYBIND11_USE_CROSSCOMPILING "Respect CMAKE_CROSSCOMPILING"
        ${_pybind11_use_crosscompiling_default})
+option(PYBIND11_BUILD_FUZZERS "Build the OSS-Fuzz harnesses" OFF)
 
 cmake_dependent_option(
   USE_PYTHON_INCLUDE_DIR
@@ -427,17 +429,14 @@ if(PYBIND11_INSTALL)
     if(IS_ABSOLUTE "${CMAKE_INSTALL_DATAROOTDIR}")
       set(prefix_for_pc_file "${CMAKE_INSTALL_PREFIX}")
     else()
-      set(pc_datarootdir "${CMAKE_INSTALL_DATAROOTDIR}")
-      if(CMAKE_VERSION VERSION_LESS 3.20)
-        set(prefix_for_pc_file "\${pcfiledir}/..")
-        while(pc_datarootdir)
-          get_filename_component(pc_datarootdir "${pc_datarootdir}" DIRECTORY)
-          string(APPEND prefix_for_pc_file "/..")
-        endwhile()
-      else()
-        cmake_path(RELATIVE_PATH CMAKE_INSTALL_PREFIX BASE_DIRECTORY CMAKE_INSTALL_DATAROOTDIR
-                   OUTPUT_VARIABLE prefix_for_pc_file)
-      endif()
+      # Relative path from the pkgconfig install directory back to the prefix.
+      # Use the actual prefix because the data directory can be a sibling of it.
+      get_filename_component(pc_install_prefix "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
+      get_filename_component(pc_install_dir "${CMAKE_INSTALL_DATAROOTDIR}/pkgconfig" ABSOLUTE
+                             BASE_DIR "${pc_install_prefix}")
+      file(RELATIVE_PATH prefix_for_pc_file "${pc_install_dir}" "${pc_install_prefix}")
+      string(REGEX REPLACE "/+$" "" prefix_for_pc_file "${prefix_for_pc_file}")
+      set(prefix_for_pc_file "\${pcfiledir}/${prefix_for_pc_file}")
     endif()
   endif()
   join_paths(includedir_for_pc_file "\${prefix}" "${CMAKE_INSTALL_INCLUDEDIR}")

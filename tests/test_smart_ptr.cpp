@@ -101,6 +101,16 @@ public:
     T *get() const { return ptr_.get(); }
 };
 
+// The child reaches its handle-bound parent at offset zero. The parent's
+// typed base can require adjustment.
+struct HandleHolderBase {
+    int value = 42;
+};
+struct HandleHolderPolymorphic : HandleHolderBase {
+    virtual ~HandleHolderPolymorphic() = default;
+};
+struct HandleHolderChild : HandleHolderPolymorphic {};
+
 // Custom object with builtin reference counting (see 'object.h' for the implementation)
 class MyObject1 : public Object {
 public:
@@ -702,6 +712,20 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<RetainNotifier, PyRetainNotifier, notifying_intrusive_ptr<RetainNotifier>>(
         m, "RetainNotifier")
         .def(py::init<>());
+
+    // test_custom_holder_with_handle_bound_child
+    py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");
+    py::class_<HandleHolderPolymorphic,
+               HandleHolderBase,
+               const_only_shared_ptr<HandleHolderPolymorphic>>
+        holder_parent(m, "HandleHolderPolymorphic");
+    py::class_<HandleHolderChild, const_only_shared_ptr<HandleHolderChild>>(
+        m, "HandleHolderChild", py::handle(holder_parent))
+        .def(py::init<>());
+    m.def(
+        "handle_holder_parent_value",
+        [](const HandleHolderPolymorphic &parent) { return parent.value; },
+        py::arg("parent").noconvert());
 
     holder_caster_traits_test::wrap(m);
 }

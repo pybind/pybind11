@@ -263,9 +263,10 @@ public:
         for (auto &&value : src) {
             auto value_ = reinterpret_steal<object>(
                 key_conv::cast(detail::forward_like<T>(value), policy, parent));
-            if (!value_ || !s.add(std::move(value_))) {
+            if (!value_) {
                 return handle();
             }
+            s.add(std::move(value_));
         }
         return s.release();
     }
@@ -691,6 +692,22 @@ struct visit_helper {
     }
 };
 
+template <typename Variant>
+struct variant_caster_storage {
+    using type = Variant;
+};
+
+#if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
+// Restrict deferred construction to std::variant. Custom variants may rely on direct
+// storage, for example by granting their caster access to a private constructor.
+template <typename... Ts>
+struct variant_caster_storage<std::variant<Ts...>> {
+    using Type = std::variant<Ts...>;
+    using type
+        = conditional_t<std::is_default_constructible<Type>::value, Type, std::optional<Type>>;
+};
+#endif
+
 /// Generic variant caster
 template <typename Variant>
 struct variant_caster;
@@ -708,7 +725,7 @@ struct variant_caster<V<Ts...>> {
             typename element_casters<U>::slot slot(casters);
             make_caster<U> &caster = slot.caster;
             if (caster.load(src, convert)) {
-                value = cast_op<U>(std::move(caster));
+                load_value<U>(caster, std::is_same<Type, decltype(value)>{});
                 return true;
             }
         }
@@ -736,9 +753,61 @@ struct variant_caster<V<Ts...>> {
     }
 
     using Type = V<Ts...>;
-    PYBIND11_TYPE_CASTER(Type, ::pybind11::detail::union_concat(make_caster<Ts>::name...));
+    static constexpr auto name = ::pybind11::detail::union_concat(make_caster<Ts>::name...);
+
+    template <typename T_, enable_if_t<std::is_same<Type, remove_cv_t<T_>>::value, int> = 0>
+    static handle cast(T_ *src, return_value_policy policy, handle parent) {
+        if (!src) {
+            return none().release();
+        }
+        if (policy == return_value_policy::take_ownership) {
+            auto h = cast(std::move(*src), policy, parent);
+            delete src;
+            return h;
+        }
+        return cast(*src, policy, parent);
+    }
+
+    // NOLINTBEGIN(google-explicit-constructor)
+    operator Type *() { return &loaded_value(value); }
+    operator Type &() { return loaded_value(value); }
+    operator Type &&() && { return std::move(loaded_value(value)); }
+    // NOLINTEND(google-explicit-constructor)
+    template <typename T_>
+    using cast_op_type = movable_cast_op_type<T_>;
+
+protected:
+    typename variant_caster_storage<Type>::type value;
 
 private:
+    template <typename U>
+    void load_value(make_caster<U> &caster, std::true_type) {
+        value = cast_op<U>(std::move(caster));
+    }
+
+    template <typename U>
+    void load_value(make_caster<U> &caster, std::false_type) {
+        using Ret = decltype(cast_op<U>(std::move(caster)));
+        if (!value) {
+            value.emplace(cast_op<U>(std::move(caster)));
+            return;
+        }
+        // The alternative can refer to the old value, which emplace() destroys first.
+        // Keep the value category, so that this does not need a move that the first load
+        // does not need.
+        typename std::decay<Ret>::type tmp(cast_op<U>(std::move(caster)));
+        value.emplace(static_cast<Ret &&>(tmp));
+    }
+
+    static Type &loaded_value(Type &storage) { return storage; }
+
+    // The optional storage is engaged after a successful load().
+    template <typename Storage>
+    static Type &loaded_value(Storage &storage) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        return *storage;
+    }
+
     std::tuple<element_casters<Ts>...> alternative_casters;
 };
 

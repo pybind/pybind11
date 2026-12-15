@@ -1517,23 +1517,23 @@ public:
     }
 
     // Reference to element at a given index. Negative indices count from the end of each
-    // dimension. Throws if out of bounds.
+    // dimension. Throws if out of bounds or if the element is not aligned for T.
     template <typename... Ix>
     const T &at(Ix... index) const {
         if ((ssize_t) sizeof...(index) != ndim()) {
             fail_dim_check(sizeof...(index), "index dimension mismatch");
         }
-        return *data(index...);
+        return *static_cast<const T *>(check_aligned(array::data(index...)));
     }
 
     // Mutable reference to element at a given index. Negative indices count from the end of each
-    // dimension. Throws if out of bounds.
+    // dimension. Throws if out of bounds or if the element is not aligned for T.
     template <typename... Ix>
     T &mutable_at(Ix... index) {
         if ((ssize_t) sizeof...(index) != ndim()) {
             fail_dim_check(sizeof...(index), "index dimension mismatch");
         }
-        return *mutable_data(index...);
+        return *static_cast<T *>(check_aligned(array::mutable_data(index...)));
     }
 
     /**
@@ -1591,6 +1591,16 @@ protected:
                                                        detail::npy_api::NPY_ARRAY_ENSUREARRAY_
                                                            | ExtraFlags,
                                                        nullptr);
+    }
+
+private:
+    // Strides that are not a multiple of alignof(T) can give misaligned elements.
+    template <typename U>
+    static U *check_aligned(U *ptr) {
+        if (reinterpret_cast<std::uintptr_t>(ptr) % alignof(T) != 0) {
+            throw value_error("array element is not aligned for its type");
+        }
+        return ptr;
     }
 };
 
@@ -1739,7 +1749,7 @@ public:
 };
 
 struct field_descriptor {
-    const char *name;
+    std::string name;
     ssize_t offset;
     ssize_t size;
     std::string format;
@@ -1884,6 +1894,20 @@ private:
     }
 };
 
+PYBIND11_NAMESPACE_END(detail)
+
+/// One field of a structured dtype; make it with ``PYBIND11_FIELD_DESCRIPTOR[_EX]``.
+using numpy_field_descriptor = detail::field_descriptor;
+
+/// Register a structured dtype for ``T`` from a list of field descriptors. The fields can
+/// come from a different type; the caller must make sure that the layout matches ``T``.
+template <typename T>
+void register_numpy_dtype(detail::any_container<numpy_field_descriptor> fields) {
+    detail::npy_format_descriptor<T>::register_dtype(std::move(fields));
+}
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
 #ifdef __CLION_IDE__ // replace heavy macro with dummy code for the IDE (doesn't affect code)
 #    define PYBIND11_NUMPY_DTYPE(Type, ...) ((void) 0)
 #    define PYBIND11_NUMPY_DTYPE_EX(Type, ...) ((void) 0)
@@ -1895,7 +1919,7 @@ private:
 
 #    define PYBIND11_FIELD_DESCRIPTOR_EX_IMPL(T, Field, Name)                                     \
         ::pybind11::detail::field_descriptor {                                                    \
-            Name, offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                                      \
+            ::std::string(Name), offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                       \
                 sizeof(decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)),                 \
                 ::pybind11::format_descriptor<                                                    \
                     decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)>::format(),          \
