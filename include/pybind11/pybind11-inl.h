@@ -334,8 +334,12 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
         arg("self"),
         arg("protocol"),
         pos_only());
-    cl.attr("__reduce_ex__")
+    auto descriptor
         = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr(), cl.ptr()));
+    if (!descriptor) {
+        throw error_already_set();
+    }
+    cl.attr("__reduce_ex__") = descriptor;
 }
 
 PYBIND11_INLINE str enum_name(handle arg) {
