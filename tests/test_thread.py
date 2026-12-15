@@ -98,7 +98,7 @@ def test_concurrent_cast_of_shared_cpp_object(get_shared, use_shared):
             for _ in range(1000):
                 # get_shared() alone never reads the wrapper's flags. Using the wrapper does.
                 assert use_shared(get_shared()) == 42
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             errors.append(e)
 
     threads = [threading.Thread(target=cast_shared_object) for _ in range(nb_threads)]
