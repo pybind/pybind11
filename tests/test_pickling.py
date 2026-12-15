@@ -189,6 +189,42 @@ def test_pickle_keeps_mixin_reduce_ex(cls, kind, protocol):
     assert pickle.loads(pickle.dumps(p, protocol)).value() == f"{kind}:{protocol}"
 
 
+class ReduceExMixinCallingBound:
+    def __reduce_ex__(self, protocol):
+        return m.PickleableNew.__reduce_ex__(self, protocol)
+
+
+class PyDerivedWithExplicitBase(m.PickleableNew, ReduceExMixinCallingBound):
+    pass
+
+
+class ReduceExMixinCallingInherited(m.ReduceExBase):
+    def __reduce_ex__(self, protocol):
+        return m.ReduceExDerived.__reduce_ex__(self, protocol)
+
+
+class PyDerivedWithInheritedReducer(m.ReduceExDerived, ReduceExMixinCallingInherited):
+    pass
+
+
+@pytest.mark.parametrize("protocol", all_pickle_protocols())
+def test_pickle_mixin_calls_bound_reduce_ex(protocol):
+    instance = PyDerivedWithExplicitBase("x")
+    instance.setExtra1(15)
+    restored = pickle.loads(pickle.dumps(instance, protocol))
+    assert type(restored) is PyDerivedWithExplicitBase
+    assert restored.value() == "x"
+    assert restored.extra1() == 15
+
+
+@pytest.mark.parametrize("protocol", all_pickle_protocols())
+def test_pickle_mixin_calls_inherited_reduce_ex(protocol):
+    instance = PyDerivedWithInheritedReducer("x")
+    restored = pickle.loads(pickle.dumps(instance, protocol))
+    assert type(restored) is PyDerivedWithInheritedReducer
+    assert restored.value == f"custom:{protocol}"
+
+
 @pytest.mark.parametrize("protocol", all_pickle_protocols())
 def test_enum_pickle(protocol):
     from pybind11_tests import enums as e
