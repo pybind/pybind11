@@ -125,6 +125,19 @@ PyObject *call_with_failing_calloc(PyObject *type) {
     PyMem_SetAllocator(PYMEM_DOMAIN_MEM, &orig);
     return result;
 }
+
+// test_type_info_cache_failure
+PyObject *call_with_failing_object_alloc(PyObject *type) {
+    PyMemAllocatorEx orig;
+    PyMem_GetAllocator(PYMEM_DOMAIN_OBJ, &orig);
+    PyMemAllocatorEx failing = orig;
+    failing.malloc = [](void *, size_t) -> void * { return nullptr; };
+    failing.calloc = [](void *, size_t, size_t) -> void * { return nullptr; };
+    PyMem_SetAllocator(PYMEM_DOMAIN_OBJ, &failing);
+    PyObject *result = PyObject_CallObject(type, nullptr);
+    PyMem_SetAllocator(PYMEM_DOMAIN_OBJ, &orig);
+    return result;
+}
 } // namespace
 #endif
 
@@ -139,6 +152,22 @@ TEST_SUBMODULE(class_, m) {
             throw py::error_already_set();
         }
         return py::reinterpret_steal<py::object>(result);
+    });
+
+    // test_type_info_cache_failure
+    m.def("call_with_failing_object_alloc", [](py::handle type) {
+        PyObject *result = call_with_failing_object_alloc(type.ptr());
+        if (result == nullptr) {
+            throw py::error_already_set();
+        }
+        return py::reinterpret_steal<py::object>(result);
+    });
+    m.def("has_type_info_cache", [](py::handle type) {
+        return py::detail::with_internals([type](py::detail::internals &internals) {
+            return internals.registered_types_py.count(
+                       reinterpret_cast<PyTypeObject *>(type.ptr()))
+                   != 0;
+        });
     });
 
 #    if PY_VERSION_HEX >= 0x030D0000

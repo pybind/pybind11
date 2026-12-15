@@ -871,3 +871,22 @@ def test_instance_allocation_failure():
     if hasattr(m, "ref_events_with_failing_calloc"):
         created, destroyed = m.ref_events_with_failing_calloc(Derived)
         assert created == destroyed
+
+
+@pytest.mark.skipif(
+    not hasattr(m, "call_with_failing_object_alloc"),
+    reason="Needs PyMem_SetAllocator",
+)
+def test_type_info_cache_failure():
+    class Derived(m.NoConstructor, m.BaseClass):
+        pass
+
+    assert not m.has_type_info_cache(Derived)
+    # The weakref that removes the cache entry cannot be made
+    with pytest.raises(MemoryError):
+        m.call_with_failing_object_alloc(Derived)
+    assert not m.has_type_info_cache(Derived)
+
+    with pytest.raises(TypeError, match="No constructor defined"):
+        Derived()
+    assert m.has_type_info_cache(Derived)
