@@ -2308,7 +2308,8 @@ private:
         // out as array_t<T> pointers, but they will be changed them to T pointers before we make
         // call the wrapped function.  Non-vectorized pointers are left as-is.
         // const is restored by the cast to param_n_t at the call.
-        std::array<void *, N> params{{const_cast<void *>(static_cast<const void *>(&args))...}};
+        std::array<void *, N> params{
+            {const_cast<void *>(reinterpret_cast<const void *>(&args))...}};
 
         // The array of `buffer_info`s of vectorized arguments:
         std::array<buffer_info, NVectorized> buffers{
