@@ -11,6 +11,8 @@
 #include "constructor_stats.h"
 #include "pybind11_tests.h"
 
+#include <cstdint>
+
 namespace {
 
 // Many bases for testing that multiple inheritance from many classes (i.e. requiring extra
@@ -77,6 +79,14 @@ struct I801B2 {
 };
 struct I801C : I801B1, I801B2 {};
 struct I801D : I801C {}; // Indirect MI
+
+struct OffsetProbeBase {
+    int value = 42;
+};
+
+struct OffsetProbeDerived : OffsetProbeBase {
+    virtual ~OffsetProbeDerived() = default;
+};
 
 } // namespace
 
@@ -350,4 +360,20 @@ TEST_SUBMODULE(multiple_inheritance, m) {
         .def("get_f_e", &MVF::get_f_e)
         .def("get_f_f", &MVF::get_f_f)
         .def_readwrite("f", &MVF::f);
+
+    auto typed = m.def_submodule("offset_typed");
+    py::class_<OffsetProbeBase>(typed, "Base");
+    py::class_<OffsetProbeDerived, OffsetProbeBase>(typed, "Derived").def(py::init<>());
+
+    // Compare with the native upcast. Return the complete-object address too
+    // so the test can identify the known unadjusted pointer without dereferencing it.
+    typed.def("native_addresses", [](const OffsetProbeDerived *self) {
+        return py::make_tuple(
+            reinterpret_cast<std::uintptr_t>(self),
+            reinterpret_cast<std::uintptr_t>(static_cast<const OffsetProbeBase *>(self)));
+    });
+    typed.def(
+        "loaded_base_address",
+        [](const OffsetProbeBase *base) { return reinterpret_cast<std::uintptr_t>(base); },
+        py::arg("base").noconvert());
 }

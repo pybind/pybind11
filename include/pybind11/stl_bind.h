@@ -24,9 +24,12 @@ PYBIND11_NAMESPACE_BEGIN(detail)
 /* SFINAE helper class used by 'is_comparable */
 template <typename T>
 struct container_traits {
+    // The result of operator== must convert to bool for std::find and friends (#1470).
     template <typename T2>
-    static std::true_type
-    test_comparable(decltype(std::declval<const T2 &>() == std::declval<const T2 &>()) *);
+    static std::true_type test_comparable(
+        enable_if_t<
+            std::is_convertible<decltype(std::declval<const T2 &>() == std::declval<const T2 &>()),
+                                bool>::value> *);
     template <typename T2>
     static std::false_type test_comparable(...);
     template <typename T2>
@@ -58,11 +61,13 @@ struct is_comparable<
     enable_if_t<container_traits<T>::is_element && container_traits<T>::is_comparable>>
     : std::true_type {};
 
-/* For a vector/map data structure, recursively check the value type
-   (which is std::pair for maps) */
+/* For a vector/map data structure, check its own operator== and recursively check
+   the value type (which is std::pair for maps) */
 template <typename T>
 struct is_comparable<T, enable_if_t<container_traits<T>::is_vector>>
-    : is_comparable<typename recursive_container_traits<T>::type_to_check_recursively> {};
+    : bool_constant<container_traits<T>::is_comparable
+                    && is_comparable<typename recursive_container_traits<
+                        T>::type_to_check_recursively>::value> {};
 
 template <>
 struct is_comparable<recursive_bottom> : std::true_type {};
@@ -89,8 +94,17 @@ void vector_if_copy_constructible(enable_if_t<is_copy_constructible<Vector>::val
     cl.def(init<const Vector &>(), "Copy constructor");
 }
 
-template <typename Vector, typename Class_>
-void vector_if_equal_operator(enable_if_t<is_comparable<Vector>::value, Class_> &cl) {
+// Search requires the element comparison to convert to bool. Python can use
+// the vector's comparison result directly. Keep the vector check at a recursion cutoff.
+template <
+    typename Vector,
+    typename Class_,
+    typename Element = typename recursive_container_traits<Vector>::type_to_check_recursively,
+    typename = enable_if_t<is_comparable<
+        conditional_t<std::is_same<Element, recursive_bottom>::value, Vector, Element>>::value>,
+    typename = decltype(std::declval<const Vector &>() == std::declval<const Vector &>()),
+    typename = decltype(std::declval<const Vector &>() != std::declval<const Vector &>())>
+void vector_if_equal_operator(Class_ &cl) {
     using T = typename Vector::value_type;
 
     cl.def(self == self);

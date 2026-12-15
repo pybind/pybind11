@@ -394,6 +394,13 @@ def test_shared_ptr_cast_for_custom_holder_throws(cast_shared_ptr):
         cast_shared_ptr()
 
 
+def test_custom_holder_with_handle_bound_child():
+    # The child's immediate parent is at offset zero even though its
+    # grandparent can require pointer adjustment.
+    child = m.HandleHolderChild()
+    assert m.handle_holder_parent_value(child) == 42
+
+
 def test_holder_ctor_calls_python_override():
     calls = []
 

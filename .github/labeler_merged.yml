@@ -1,8 +1,5 @@
-# Add 'needs changelog` label to any change to code files as long as the `CHANGELOG` hasn't changed
-# Skip dependabot and pre-commit-ci PRs
+# Add 'needs changelog' label to any change to code files as long as the changelog hasn't changed
+# Bot PRs and some title prefixes are skipped in .github/workflows/labeler.yml
 needs changelog:
-  - all:
-      - changed-files:
-          - all-globs-to-all-files: "!docs/changelog.md"
-      - base-branch: "^(?!dependabot).*"
-      - base-branch: "^(?!pre-commit-ci).*"
+  - changed-files:
+      - all-globs-to-all-files: "!docs/changelog.md"

@@ -449,6 +449,35 @@ def test_user_vector_like():
     vec.append(2)
     assert vec[0] == 2
     assert len(vec) == 1
+    assert vec.count(2) == 1
+    assert 2 in vec
+    assert "__contains__" in type(vec).__dict__
+    assert (vec == m.UserVectorLike()) == (True, False)
+    assert (vec != m.UserVectorLike()) == (False, True)
+    vec.remove(2)
+    assert len(vec) == 0
+
+
+def test_user_vector_like_as_element():
+    vec = m.VectorUserVectorLike([m.UserVectorLike([2])])
+    assert list(vec[0]) == [2]
+    assert not hasattr(vec, "count")
+
+
+@pytest.mark.parametrize(
+    ("vector", "element"),
+    [
+        (m.VectorElementwiseEq, m.ElementwiseEq),
+        (m.VectorElementwiseEqContainer, m.ElementwiseEqContainer),
+    ],
+)
+def test_vector_non_bool_eq(vector, element):
+    vec = vector()
+    vec.append(element(1))
+    assert vec[0].value == 1
+    assert not hasattr(vec, "count")
+    assert not hasattr(vec, "remove")
+    assert "__contains__" not in type(vec).__dict__
 
 
 def test_user_like_map():
