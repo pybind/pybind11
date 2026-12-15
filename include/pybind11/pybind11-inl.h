@@ -280,21 +280,22 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
             if (cls.is_none()) {
                 throw type_error("The declaring class of this __reduce_ex__ no longer exists");
             }
-            // Call the next `__reduce_ex__` in the MRO after the declaring class.
-            handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
-            handle next = object_type;
-            bool after_cl = false;
-            for (handle base : type::handle_of(self).attr("__mro__")) {
-                if (after_cl && base.attr("__dict__").contains("__reduce_ex__")) {
-                    next = base;
-                    break;
+            if (protocol < 2) {
+                // Only object's default reduction needs a newer protocol. In protocols 0 and 1 it
+                // does not use __new__ and __setstate__, which py::pickle() needs.
+                handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
+                handle next = object_type;
+                bool after_cls = false;
+                for (handle base : type::handle_of(self).attr("__mro__")) {
+                    if (after_cls && base.attr("__dict__").contains("__reduce_ex__")) {
+                        next = base;
+                        break;
+                    }
+                    after_cls = after_cls || base.is(cls);
                 }
-                after_cl = after_cl || base.is(cls);
-            }
-            // Protocols 0 and 1 do not use `__new__` and `__setstate__` by default, so reduce
-            // as protocol 2. The result is valid for all protocols.
-            if (next.is(object_type) && protocol < 2) {
-                protocol = 2;
+                if (next.is(object_type)) {
+                    protocol = 2;
+                }
             }
             // `super()` keeps the descriptor binding (for example a classmethod).
             // PyPy on Windows does not export `PySuper_Type`.

@@ -142,6 +142,19 @@ def test_pickle_keeps_user_reduce_ex(cls_name, protocol):
     assert pickle.loads(pickle.dumps(p, protocol)).value == f"custom:{protocol}"
 
 
+def test_modern_protocol_with_hidden_mro():
+    class HiddenMRO(type(m.PickleableNew)):
+        def __getattribute__(cls, name):
+            if name == "__mro__":
+                raise AttributeError(name)
+            return super().__getattribute__(name)
+
+    class Derived(m.PickleableNew, ReduceExMixin, metaclass=HiddenMRO):
+        pass
+
+    assert Derived("x").__reduce_ex__(2) == (Derived, ("mixin:2",))
+
+
 class ReduceExClassMethodMixin:
     @classmethod
     def __reduce_ex__(cls, protocol):
