@@ -30,6 +30,7 @@
 #include <streambuf>
 #include <string>
 #include <utility>
+#include <vector>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)
@@ -181,7 +182,7 @@ PYBIND11_NAMESPACE_END(detail)
  \endrst */
 class scoped_ostream_redirect {
 protected:
-    std::streambuf *old;
+    std::streambuf *old = nullptr;
     std::ostream &costream;
     detail::pythonbuf buffer;
     bool active = true;
@@ -191,11 +192,14 @@ public:
                                      const object &pyostream
                                      = module_::import("sys").attr("stdout"))
         : costream(costream), buffer(pyostream) {
+        // Join the chain before installing the buffer: if this throws, the stream is untouched.
+        active_redirects().push_back(this);
         old = costream.rdbuf(&buffer);
     }
 
     ~scoped_ostream_redirect() {
         if (active) {
+            hand_over_old();
             costream.rdbuf(old);
         }
     }
@@ -206,12 +210,56 @@ public:
         : old(other.old), costream(other.costream), buffer(std::move(other.buffer)),
           active(other.active) {
         if (active) {
+            take_over_chain_slot(other);
             costream.rdbuf(&buffer); // Re-point stream to our buffer
             other.active = false;
         }
     }
     scoped_ostream_redirect &operator=(const scoped_ostream_redirect &) = delete;
     scoped_ostream_redirect &operator=(scoped_ostream_redirect &&) = delete;
+
+private:
+    // Redirects that currently have a buffer installed, in construction order. Each one records
+    // the streambuf it displaced, so a redirect created later can hold `old == &buffer` of an
+    // earlier one. `add_ostream_redirect()` hands `__enter__`/`__exit__` to Python, which may
+    // call them in any order, so the earlier redirect can be destroyed first; the bookkeeping
+    // below keeps the later one from restoring a destroyed `pythonbuf` on the stream.
+    static std::vector<scoped_ostream_redirect *> &active_redirects() {
+        static std::vector<scoped_ostream_redirect *> redirects;
+        return redirects;
+    }
+
+    /// Leave the chain, passing `old` on to a later redirect that captured this buffer.
+    void hand_over_old() {
+        auto &redirects = active_redirects();
+        auto self = std::find(redirects.begin(), redirects.end(), this);
+        if (self == redirects.end()) {
+            return;
+        }
+        for (auto it = std::next(self); it != redirects.end(); ++it) {
+            if ((*it)->old == &buffer) {
+                (*it)->old = old;
+                break;
+            }
+        }
+        redirects.erase(self);
+    }
+
+    /// Take the chain slot of a moved-from redirect, including any later `old` that points at the
+    /// buffer it handed over.
+    void take_over_chain_slot(scoped_ostream_redirect &other) {
+        auto &redirects = active_redirects();
+        for (auto *&entry : redirects) {
+            if (entry == &other) {
+                entry = this;
+            }
+        }
+        for (auto *entry : redirects) {
+            if (entry->old == &other.buffer) {
+                entry->old = &buffer;
+            }
+        }
+    }
 };
 
 /** \rst

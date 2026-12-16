@@ -300,6 +300,23 @@ def test_redirect_reentry(capfd):
     assert not stderr
 
 
+def test_redirect_out_of_order_exit(capfd):
+    # ``__enter__``/``__exit__`` are plain methods, so Python can tear two ``ostream_redirect``
+    # objects down in any order. Exiting the outer one first destroys the buffer that the inner
+    # one captured as the streambuf to restore, and before the fix exiting the inner one then
+    # installed that freed ``pythonbuf`` on std::cout, so the next write was a use-after-free.
+    outer = m.ostream_redirect(stdout=True, stderr=False)
+    inner = m.ostream_redirect(stdout=True, stderr=False)
+    outer.__enter__()
+    inner.__enter__()
+    outer.__exit__()
+    inner.__exit__()
+    m.raw_output("alive")
+    stdout, stderr = capfd.readouterr()
+    assert stdout == "alive"
+    assert not stderr
+
+
 def test_move_redirect(capsys):
     m.move_redirect_output("before_move", "after_move")
     stdout, stderr = capsys.readouterr()
