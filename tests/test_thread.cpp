@@ -231,7 +231,8 @@ TEST_SUBMODULE(thread, m) {
     using SharedObjectClassic = SharedObject<0>;
     using SharedObjectSh = SharedObject<1>;
     py::class_<SharedObjectClassic, std::shared_ptr<SharedObjectClassic>>(m, "SharedObjectClassic")
-        .def("value", &SharedObjectClassic::value);
+        .def("value", &SharedObjectClassic::value)
+        .def_static("static_noop", []() {});
     m.def("get_shared_object_classic", &get_shared<SharedObjectClassic>);
     py::classh<SharedObjectSh>(m, "SharedObjectSh").def("value", &SharedObjectSh::value);
     m.def("get_shared_object_sh", &get_shared<SharedObjectSh>);
@@ -291,6 +292,14 @@ TEST_SUBMODULE(thread, m) {
     py::class_<LegacyDeferredType>(
         m, "LegacyDeferredType", py::custom_type_setup([](PyHeapTypeObject *) {}));
     m.def("make_unscoped_function", []() { return py::cpp_function([]() {}); });
+    // Scope attributes do not make a function long-lived: the caller can drop it.
+    m.def("make_scoped_function",
+          [m]() { return py::cpp_function([]() {}, py::name("scoped_function"), py::scope(m)); });
+    m.def("make_scoped_method", []() {
+        return py::cpp_function([](const py::object &) {},
+                                py::name("scoped_method"),
+                                py::is_method(py::type::of<LegacyDeferredType>()));
+    });
     m.def("try_enable_deferred_refcount",
           [](py::handle obj) { return PyUnstable_Object_EnableDeferredRefcount(obj.ptr()) != 0; });
 #endif

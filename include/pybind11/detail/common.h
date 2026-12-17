@@ -877,11 +877,24 @@ inline instance *get_instance(PyObject *obj, Py_ssize_t offset) noexcept {
 inline void enable_deferred_refcount(PyObject *obj) {
 #if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030E0000
     // CPython 3.14+ free-threading: enable deferred reference counting on long-lived
-    // GC-tracked objects (scoped C functions, instance method descriptors, and legacy
+    // GC-tracked objects (stored C functions, instance method descriptors, and legacy
     // heap types) to avoid cross-thread atomic refcount contention on every call.
     (void) PyUnstable_Object_EnableDeferredRefcount(obj);
 #else
     (void) obj;
+#endif
+}
+
+// For a function that pybind11 stores in a module or class. Other functions keep
+// refcount-0 destruction, so that their captures are released without a GC run.
+inline void enable_deferred_refcount_function(PyObject *func) {
+#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030E0000
+    enable_deferred_refcount(func);
+    if (PyInstanceMethod_Check(func)) {
+        enable_deferred_refcount(PyInstanceMethod_GET_FUNCTION(func));
+    }
+#else
+    (void) func;
 #endif
 }
 

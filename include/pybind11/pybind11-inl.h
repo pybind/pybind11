@@ -261,6 +261,7 @@ PYBIND11_INLINE dict globals() {
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_function &cf) {
+    enable_deferred_refcount_function(cf.ptr());
     cls.attr(cf.name()) = cf;
     if (std::strcmp(name_, "__eq__") == 0 && !cls.attr("__dict__").contains("__hash__")) {
         cls.attr("__hash__") = none();
@@ -750,11 +751,6 @@ PYBIND11_INLINE void cpp_function::initialize_generic(unique_function_record &&u
         if (!m_ptr) {
             pybind11_fail("cpp_function::cpp_function(): Could not allocate function object");
         }
-        // Only enable deferred refcounting for module/class-scoped functions; anonymous
-        // lambdas (no scope) keep immediate refcount-0 destruction for closure cleanup.
-        if (rec->scope) {
-            detail::enable_deferred_refcount(m_ptr);
-        }
     } else {
         /* Append at the beginning or end of the overload chain */
         m_ptr = rec->sibling.ptr();
@@ -864,9 +860,6 @@ PYBIND11_INLINE void cpp_function::initialize_generic(unique_function_record &&u
         if (!m_ptr) {
             pybind11_fail(
                 "cpp_function::cpp_function(): Could not allocate instance method object");
-        }
-        if (rec->scope) {
-            detail::enable_deferred_refcount(m_ptr);
         }
         Py_DECREF(cfunc);
     }

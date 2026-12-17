@@ -787,6 +787,7 @@ public:
         // NB: allow overwriting here because cpp_function sets up a chain with the intention of
         // overwriting (and has already checked internally that it isn't overwriting
         // non-functions).
+        detail::enable_deferred_refcount_function(func.ptr());
         add_object(name_, func, true /* overwrite */);
         return *this;
     }
@@ -1434,6 +1435,7 @@ public:
                         scope(*this),
                         sibling(getattr(*this, name_, none())),
                         extra...);
+        detail::enable_deferred_refcount_function(cf.ptr());
         auto cf_name = cf.name();
         attr(std::move(cf_name)) = staticmethod(std::move(cf));
         return *this;
