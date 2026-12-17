@@ -44,40 +44,50 @@ jobs:
         include:
           - runs-on: ubuntu-22.04
             python-version: '3.9'
+            label: FindPythonLibs • NumPy 1
             cmake-args: -DPYBIND11_FINDPYTHON=OFF -DPYBIND11_NUMPY_1_ONLY=ON
           - runs-on: ubuntu-latest
             python-version: '3.13'
+            label: C++23 • simple GIL
             cmake-args: -DCMAKE_CXX_STANDARD=23 -DPYBIND11_SIMPLE_GIL_MANAGEMENT=ON
           - runs-on: ubuntu-latest
             python-version: '3.14t'
+            label: C++17 • smart_holder
             cmake-args: -DCMAKE_CXX_STANDARD=17 -DPYBIND11_TEST_SMART_HOLDER=ON
           # Keep one PyPy 7 job while that runtime remains supported.
           - runs-on: ubuntu-latest
             python-version: 'pypy-3.11-v7.3.23'
+            label: C++17
             cmake-args: -DCMAKE_CXX_STANDARD=17
           # Keep 8.0.0 to test the deallocation and memoryview workarounds (PR #6197).
           - runs-on: ubuntu-latest
             python-version: 'pypy-3.12-v8.0.0'
+            label: C++20
             cmake-args: -DCMAKE_CXX_STANDARD=20
           - runs-on: ubuntu-latest
             python-version: 'graalpy-25.0'
+            label: C++20
             cmake-args: -DCMAKE_CXX_STANDARD=20
           - runs-on: ubuntu-latest
             python-version: 'graalpy-25.3'
+            label: C++20
             cmake-args: -DCMAKE_CXX_STANDARD=20
           - runs-on: ubuntu-latest
             python-version: '3.15'
+            label: C++20 • fuzzers
             cmake-args: -DCMAKE_CXX_STANDARD=20 -DPYBIND11_BUILD_FUZZERS=ON
             fuzz-replay: true
           - runs-on: macos-latest
             python-version: '3.14'
+            label: C++14 • libc++ hardening
             cmake-args: -DCMAKE_CXX_STANDARD=14 -DCMAKE_CXX_FLAGS=-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
           - runs-on: windows-2022
             python-version: '3.9'
+            label: FindPythonLibs
             cmake-args: -DPYBIND11_FINDPYTHON=OFF
 
 
-    name: 🐍
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }}${{ matrix.label && format(' • {0}', matrix.label) || '' }}"
     uses: ./.github/workflows/reusable-standard.yml
     with:
       runs-on: ${{ matrix.runs-on }}
@@ -101,7 +111,7 @@ jobs:
           - runs-on: windows-2022
             python-version: '3.13'
 
-    name: ⚡
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }} • precompiled"
     uses: ./.github/workflows/reusable-standard.yml
     with:
       runs-on: ${{ matrix.runs-on }}
@@ -121,12 +131,13 @@ jobs:
             cmake-args: -DPYBIND11_TYPE_CREATION_VIA_SPEC=OFF
           - runs-on: ubuntu-latest
             python-version: '3.14'
+            label: precompiled
             cmake-args: -DPYBIND11_TYPE_CREATION_VIA_SPEC=OFF -DPYBIND11_TEST_PRECOMPILE=ON
           - runs-on: windows-2022
             python-version: '3.13'
             cmake-args: -DPYBIND11_TYPE_CREATION_VIA_SPEC=OFF
 
-    name: 📐
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }} • legacy type creation${{ matrix.label && format(' • {0}', matrix.label) || '' }}"
     uses: ./.github/workflows/reusable-standard.yml
     with:
       runs-on: ${{ matrix.runs-on }}
@@ -146,13 +157,16 @@ jobs:
           # precompiled: the -inl.h files must not read any non-limited struct field
           - runs-on: ubuntu-latest
             python-version: '3.14'
+            label: precompiled
             cmake-args: -DPYBIND11_TEST_STABLE_ABI=ON -DPYBIND11_TEST_PRECOMPILE=ON
           # A newer limited API target: gates must follow the limited API, not PY_VERSION_HEX
           - runs-on: ubuntu-latest
             python-version: '3.14'
+            label: limited API 3.14
             cmake-args: -DPYBIND11_TEST_STABLE_ABI=ON -DPYBIND11_STABLE_ABI_VERSION=3.14
           - runs-on: macos-latest
             python-version: '3.13'
+            label: C++17
             cmake-args: -DPYBIND11_TEST_STABLE_ABI=ON -DCMAKE_CXX_STANDARD=17
           - runs-on: windows-2022
             python-version: '3.12'
@@ -164,9 +178,10 @@ jobs:
           # Also the macOS precompile job
           - runs-on: macos-latest
             python-version: '3.15t'
+            label: precompiled
             cmake-args: -DPYBIND11_TEST_STABLE_ABI=ON -DPYBIND11_TEST_PRECOMPILE=ON
 
-    name: 🧱
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }} • stable ABI${{ matrix.label && format(' • {0}', matrix.label) || '' }}"
     uses: ./.github/workflows/reusable-standard.yml
     with:
       runs-on: ${{ matrix.runs-on }}
@@ -177,7 +192,7 @@ jobs:
   # and run the same .abi3 modules on newer interpreters.
   stable-abi-forward:
     if: github.event.pull_request.draft == false
-    name: 🧱 abi3 on newer Pythons
+    name: "🐍 3.12 → 3.13, 3.14 • ubuntu-latest • stable ABI forward"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -242,7 +257,7 @@ jobs:
   # 3.15t and run the same .abi3t modules on 3.15.
   stable-abi-forward-ft:
     if: github.event.pull_request.draft == false
-    name: 🧱 abi3t on GIL-enabled Python
+    name: "🐍 3.15t → 3.15 • ubuntu-latest • stable ABI forward"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -305,7 +320,7 @@ jobs:
       fail-fast: false
       matrix:
         runs-on: [ubuntu-latest, windows-latest]
-    name: 🧱 abi3t from GIL-enabled Python • ${{ matrix.runs-on }}
+    name: "🐍 3.15 → 3.15t • ${{ matrix.runs-on }} • stable ABI abi3t"
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 60
     defaults:
@@ -380,25 +395,32 @@ jobs:
         include:
           - runs-on: ubuntu-24.04
             python-version: '3.9'
+            label: C++17 • FindPython
             cmake-args: -DPYBIND11_FINDPYTHON=ON -DCMAKE_CXX_STANDARD=17
           - runs-on: ubuntu-latest
             python-version: '3.10'
+            label: C++20
             cmake-args: -DCMAKE_CXX_STANDARD=20
           - runs-on: ubuntu-latest
             python-version: '3.12'
+            label: smart_holder • simple GIL • no default handle_type_name
             cmake-args: -DPYBIND11_TEST_SMART_HOLDER=ON -DPYBIND11_SIMPLE_GIL_MANAGEMENT=ON -DPYBIND11_DISABLE_HANDLE_TYPE_NAME_DEFAULT_IMPLEMENTATION=ON
           - runs-on: ubuntu-latest
             python-version: '3.15t'
+            label: C++17 • smart_holder
             cmake-args: -DCMAKE_CXX_STANDARD=17 -DPYBIND11_TEST_SMART_HOLDER=ON
 
           - runs-on: macos-15-intel
             python-version: '3.13'
+            label: C++11
             cmake-args: -DCMAKE_CXX_STANDARD=11
           - runs-on: macos-latest
             python-version: '3.14t'
+            label: C++20 • libc++ hardening
             cmake-args: -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_FLAGS=-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
           - runs-on: macos-latest
             python-version: '3.15'
+            label: C++17 • legacy type creation
             cmake-args: -DCMAKE_CXX_STANDARD=17 -DPYBIND11_TYPE_CREATION_VIA_SPEC=OFF
           - runs-on: macos-latest
             python-version: 'pypy-3.12-v8.0.1'
@@ -407,6 +429,7 @@ jobs:
 
           - runs-on: windows-2022
             python-version: '3.9'
+            label: static CRT • NumPy 1
             cmake-args: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DPYBIND11_NUMPY_1_ONLY=ON
           # This needs a python built with MTd
           # - runs-on: windows-2022
@@ -414,26 +437,32 @@ jobs:
           #   cmake-args: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug
           - runs-on: windows-2022
             python-version: '3.10'
+            label: smart_holder • /GR /EHsc
             cmake-args: -DPYBIND11_TEST_SMART_HOLDER=ON -DCMAKE_CXX_FLAGS="/GR /EHsc"
           - runs-on: windows-2022
             python-version: '3.13'
+            label: debug CRT
             cmake-args: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebugDLL
           - runs-on: windows-latest
             python-version: '3.14t'
+            label: C++23
             cmake-args: -DCMAKE_CXX_STANDARD=23
           - runs-on: windows-latest
             python-version: '3.15'
+            label: C++20
             cmake-args: -DCMAKE_CXX_STANDARD=20
           - runs-on: windows-latest
             python-version: 'pypy3.11'
+            label: C++20
             cmake-args: -DCMAKE_CXX_STANDARD=20
           - runs-on: windows-latest
             python-version: 'pypy3.12'
+            label: C++17
             cmake-args: -DCMAKE_CXX_STANDARD=17
           # The setup-python action currently doesn't have graalpy for windows
           # See https://github.com/actions/setup-python/pull/880
 
-    name: 🐍
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }}${{ matrix.label && format(' • {0}', matrix.label) || '' }}"
     uses: ./.github/workflows/reusable-standard.yml
     with:
       runs-on: ${{ matrix.runs-on }}
@@ -452,7 +481,7 @@ jobs:
           - runs-on: windows-latest
             python-version: '3.11'
 
-    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }} • x64 inplace C++14"
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }} • C++14 • in-place"
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
 
@@ -516,15 +545,17 @@ jobs:
 
 
   manylinux:
-    name: Manylinux on 🐍 ${{ matrix.python-version }} (${{ matrix.container }})
+    name: "🐍 ${{ matrix.python-version }} • ${{ matrix.platform }}"
     if: github.event.pull_request.draft == false
     strategy:
       fail-fast: false
       matrix:
         include:
           - container: quay.io/pypa/manylinux_2_28_x86_64:latest
+            platform: manylinux_2_28
             python-version: '3.14t'
           - container: quay.io/pypa/musllinux_1_2_x86_64:latest
+            platform: musllinux_1_2
             python-version: '3.14t'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -573,7 +604,7 @@ jobs:
             cxx_flags: "-Werror -Wall -Wextra -Wwrite-strings -Wunreachable-code -Wpointer-arith -Wredundant-decls -Wunused-template"
             container: "silkeh/clang:18-bookworm"
 
-    name: "🐍 3 • Clang ${{ matrix.clang }} • C++${{ matrix.std }} • x64${{ matrix.cxx_flags && ' • cxx_flags' || '' }}"
+    name: "🐍 3 • Debian • Clang ${{ matrix.clang }} • C++${{ matrix.std }}${{ matrix.cxx_flags && ' • warnings' || '' }}"
     container: "${{ matrix.container }}"
     timeout-minutes: 90
 
@@ -624,7 +655,7 @@ jobs:
   # Testing NVCC; forces sources to behave like .cu files
   cuda:
     runs-on: ubuntu-latest
-    name: "🐍 3.10 • CUDA 12.2 • Ubuntu 22.04"
+    name: "🐍 3.10 • Ubuntu 22.04 • CUDA 12.2"
     container: nvidia/cuda:12.2.0-devel-ubuntu22.04
     timeout-minutes: 90
 
@@ -693,7 +724,7 @@ jobs:
   ubuntu-nvhpc:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
-    name: "🐍 3 • NVHPC 26.5 • C++17 • x64"
+    name: "🐍 3 • ubuntu-24.04 • NVHPC 26.5 • C++17"
     timeout-minutes: 90
 
     env:
@@ -773,6 +804,7 @@ jobs:
             std: 20
             container: "gcc:13"
             cxx_flags: "-Wall -Wextra -Wwrite-strings -Wunreachable-code -Wpointer-arith -Wredundant-decls -D_GLIBCXX_ASSERTIONS -fsanitize=undefined -fno-sanitize-recover=all"
+            sanitizer: UBSan
           - gcc: 14
             std: 17
             container: "gcc:14"
@@ -780,7 +812,7 @@ jobs:
             sanitizer: ASan
             pytest_args: --capture=sys
 
-    name: "🐍 3 • GCC ${{ matrix.gcc }} • C++${{ matrix.std }} • x64${{ matrix.sanitizer && format(' • {0}', matrix.sanitizer) || matrix.cxx_flags && ' • cxx_flags' || '' }}"
+    name: "🐍 3 • Debian • GCC ${{ matrix.gcc }} • C++${{ matrix.std }}${{ matrix.sanitizer && format(' • {0}', matrix.sanitizer) || '' }}"
     container: "${{ matrix.container }}"
     timeout-minutes: 90
     defaults:
@@ -854,7 +886,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
 
-    name: "🐍 3 • ICC latest • x64"
+    name: "🐍 3 • ubuntu-22.04 • ICC latest • C++11, C++17"
 
     steps:
     - uses: actions/checkout@v7
@@ -967,7 +999,7 @@ jobs:
           - "almalinux:8"
           - "almalinux:9"
 
-    name: "🐍 3 • ${{ matrix.container }} • x64"
+    name: "🐍 3 • ${{ matrix.container }}"
     container: "${{ matrix.container }}"
     timeout-minutes: 90
 
@@ -1027,7 +1059,7 @@ jobs:
   # This tests an "install" with the CMake tools
   install-classic:
     if: github.event.pull_request.draft == false
-    name: "🐍 3.11 • Debian • x86 •  Install"
+    name: "🐍 3.11 • Debian • x86 • install"
     # Ubuntu 26.04's Docker 29.4.2 breaks i386 networking:
     # https://github.com/actions/runner-images/issues/14790
     runs-on: ubuntu-24.04
@@ -1078,11 +1110,11 @@ jobs:
       matrix:
         include:
           - python: '3.9'
-            args: -DCMAKE_CXX_STANDARD=17
+            std: 17
           - python: '3.13'
 
 
-    name: "🐍 ${{ matrix.python }} • MSVC 2022 • x86 ${{ matrix.args }}"
+    name: "🐍 ${{ matrix.python }} • windows-2022 • MSVC 2022 • x86${{ matrix.std && format(' • C++{0}', matrix.std) || '' }}"
     runs-on: windows-2022
     timeout-minutes: 90
 
@@ -1110,7 +1142,7 @@ jobs:
       run: |
         python -m pip install -r tests/requirements.txt
 
-    - name: Configure ${{ matrix.args }}
+    - name: Configure
       run: >
         cmake -S . -B build
         -G "Visual Studio 17 2022" -A Win32
@@ -1118,7 +1150,7 @@ jobs:
         -DDOWNLOAD_CATCH=ON
         -DDOWNLOAD_EIGEN=ON
         -DPYBIND11_EIGEN_REPO=https://github.com/eigen-mirror/eigen.git
-        ${{ matrix.args }}
+        ${{ matrix.std && format('-DCMAKE_CXX_STANDARD={0}', matrix.std) || '' }}
     - name: Build C++11
       run: cmake --build build -j 2
 
@@ -1132,9 +1164,9 @@ jobs:
       matrix:
         include:
           - python: 3.9
-            args: -DCMAKE_CXX_STANDARD=20
+            std: 20
 
-    name: "🐍 ${{ matrix.python }} • MSVC 2022 (Debug) • x86 ${{ matrix.args }}"
+    name: "🐍 ${{ matrix.python }} • windows-2022 • MSVC 2022 • x86 • C++${{ matrix.std }} • Debug"
     runs-on: windows-2022
     timeout-minutes: 90
 
@@ -1159,7 +1191,7 @@ jobs:
       run: |
         python -m pip install -r tests/requirements.txt
 
-    - name: Configure ${{ matrix.args }}
+    - name: Configure
       run: >
         cmake -S . -B build
         -G "Visual Studio 17 2022" -A Win32
@@ -1168,7 +1200,7 @@ jobs:
         -DDOWNLOAD_CATCH=ON
         -DDOWNLOAD_EIGEN=ON
         -DPYBIND11_EIGEN_REPO=https://github.com/eigen-mirror/eigen.git
-        ${{ matrix.args }}
+        ${{ matrix.std && format('-DCMAKE_CXX_STANDARD={0}', matrix.std) || '' }}
     - name: Build C++11
       run: cmake --build build --config Debug -j 2
 
@@ -1184,7 +1216,7 @@ jobs:
         python:
         - 3.9
 
-    name: "🐍 ${{ matrix.python }} • MSVC 2022 C++20 • x64"
+    name: "🐍 ${{ matrix.python }} • windows-2022 • MSVC 2022 • C++20"
     runs-on: windows-2022
     timeout-minutes: 90
 
@@ -1245,7 +1277,7 @@ jobs:
 
   mingw:
     if: github.event.pull_request.draft == false
-    name: "🐍 3 • windows-latest • ${{ matrix.sys }}"
+    name: "🐍 3 • windows-latest • MSYS2 ${{ matrix.sys }}"
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -1338,7 +1370,7 @@ jobs:
     runs-on: "${{ matrix.os }}"
     timeout-minutes: 90
 
-    name: "🐍 ${{ matrix.python }} • ${{ matrix.os }} • clang-latest"
+    name: "🐍 ${{ matrix.python }} • ${{ matrix.os }} • Clang latest"
 
     steps:
       - name: Show env
@@ -1413,7 +1445,7 @@ jobs:
     runs-on: "${{ matrix.os }}"
     timeout-minutes: 90
 
-    name: "🐍 ${{ matrix.python }} • ${{ matrix.os }} • clang-msvc"
+    name: "🐍 ${{ matrix.python }} • ${{ matrix.os }} • Clang • MSVC"
 
     steps:
       - name: Show env
@@ -1481,7 +1513,7 @@ jobs:
     runs-on: "${{ matrix.os }}"
     timeout-minutes: 90
 
-    name: "${{ matrix.os }} • clang-msys2"
+    name: "🐍 3 • ${{ matrix.os }} • Clang • MSYS2 clangarm64"
 
     defaults:
       run:

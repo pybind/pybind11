@@ -25,7 +25,7 @@ jobs:
   # This builds the sdists and wheels and makes sure the files are exactly as
   # expected.
   test-packaging:
-    name: 🐍 3.9 • 📦 tests • windows-latest
+    name: 🐍 3.9 • windows-latest • packaging tests
     runs-on: windows-latest
 
     steps:
@@ -49,7 +49,7 @@ jobs:
   # This runs the packaging tests and also builds and saves the packages as
   # artifacts.
   packaging:
-    name: 🐍 3.9 • 📦 & 📦 tests • ubuntu-24.04
+    name: 🐍 3.9 • ubuntu-24.04 • build & packaging tests
     runs-on: ubuntu-24.04
 
     steps:
