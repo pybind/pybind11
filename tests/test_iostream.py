@@ -317,6 +317,33 @@ def test_write_reenters_the_redirected_stream(monkeypatch):
     assert chunks == ["abc", "\u4e2d"]
 
 
+def test_write_reenters_with_unrelated_text(monkeypatch):
+    # The re-entrant write does not complete the pending partial code point, so the
+    # buffer holds invalid UTF-8. This must not raise (and abort in ~pythonbuf).
+    chunks = []
+
+    class ReentrantWriter:
+        def __init__(self):
+            self.busy = False
+
+        def write(self, text):
+            chunks.append(text)
+            if not self.busy:
+                self.busy = True
+                try:
+                    m.noisy_function("log\n", True)
+                finally:
+                    self.busy = False
+            return len(text)
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr(sys, "stdout", ReentrantWriter())
+    m.captured_output(b"abc\xe4\xb8")
+    assert chunks == ["abc", "\ufffdlog\n"]
+
+
 def test_redirect_reentry(capfd):
     # Re-entering the same ``ostream_redirect`` (``__enter__`` twice with no ``__exit__``
     # in between, e.g. nesting the same context manager) must not leave std::cout bound

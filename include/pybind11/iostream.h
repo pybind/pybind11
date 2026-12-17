@@ -85,7 +85,7 @@ private:
         }
         // else if (dist >= 3), at least 4 bytes before encountering an UTF-8
         // leading byte, either no remainder or invalid UTF-8.
-        // Invalid UTF-8 will cause an exception later when converting
+        // Invalid UTF-8 is replaced with U+FFFD later when converting
         // to a Python string, so that's not handled here.
         return remainder;
     }
@@ -104,7 +104,14 @@ private:
             // nor `remainder` describe the buffer any more once Python has run.
             object line;
             if (size > remainder) {
-                line = str(pbase(), size - remainder);
+                // Decode with "replace": the buffer can hold invalid UTF-8, for example
+                // when a re-entrant write lands after a partial code point. Raising here
+                // would keep the bytes in the buffer and throw again in ~pythonbuf.
+                line = reinterpret_steal<object>(PyUnicode_DecodeUTF8(
+                    pbase(), static_cast<ssize_t>(size - remainder), "replace"));
+                if (!line) {
+                    throw error_already_set();
+                }
             }
 
             // Copy the remainder at the end of the buffer to the beginning:
