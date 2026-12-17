@@ -874,6 +874,17 @@ inline instance *get_instance(PyObject *obj, Py_ssize_t offset) noexcept {
     return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + offset);
 }
 
+inline void enable_deferred_refcount(PyObject *obj) {
+#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030E0000
+    // CPython 3.14+ free-threading: enable deferred reference counting on long-lived
+    // GC-tracked objects (scoped C functions, instance method descriptors, and legacy
+    // heap types) to avoid cross-thread atomic refcount contention on every call.
+    (void) PyUnstable_Object_EnableDeferredRefcount(obj);
+#else
+    (void) obj;
+#endif
+}
+
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
 /// Offset of the `instance` data (PEP 697 type data) from the start of the Python object.
 Py_ssize_t instance_data_offset();

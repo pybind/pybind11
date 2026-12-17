@@ -286,6 +286,15 @@ TEST_SUBMODULE(thread, m) {
     }
 #endif
 
+#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030E0000
+    struct LegacyDeferredType {};
+    py::class_<LegacyDeferredType>(
+        m, "LegacyDeferredType", py::custom_type_setup([](PyHeapTypeObject *) {}));
+    m.def("make_unscoped_function", []() { return py::cpp_function([]() {}); });
+    m.def("try_enable_deferred_refcount",
+          [](py::handle obj) { return PyUnstable_Object_EnableDeferredRefcount(obj.ptr()) != 0; });
+#endif
+
     // NOTE: std::string_view also uses loader_life_support to ensure that
     // the string contents remain alive, but that's a C++ 17 feature.
 }
