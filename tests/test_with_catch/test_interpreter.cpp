@@ -810,6 +810,7 @@ TEST_CASE("loader_life_support lazy keep_alive and nested frames") {
             REQUIRE(py::detail::loader_life_support::try_add_patient(patient1));
             REQUIRE(py::detail::loader_life_support::try_add_patient(patient1));
             py::detail::loader_life_support::add_patient(patient2);
+            REQUIRE(py::detail::loader_life_support::try_add_patient(patient2));
             REQUIRE(patient1.ref_count() == init1 + 1);
             REQUIRE(patient2.ref_count() == init2 + 1);
         }

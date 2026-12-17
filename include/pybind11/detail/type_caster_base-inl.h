@@ -49,6 +49,7 @@ PYBIND11_INLINE loader_life_support::~loader_life_support() {
         pybind11_fail("loader_life_support: internal error");
     }
     frame = parent;
+    Py_XDECREF(first_patient);
     // `keep_alive` is destroyed after `frame` is restored so any Python __del__
     // triggered by Py_DECREF sees the parent frame as active.
 }
@@ -59,6 +60,14 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool loader_life_support::try_add_patient
     loader_life_support *frame = tls_current_frame();
     if (!frame) {
         return false;
+    }
+    if (frame->first_patient == nullptr) {
+        frame->first_patient = h.ptr();
+        Py_INCREF(h.ptr());
+        return true;
+    }
+    if (frame->first_patient == h.ptr()) {
+        return true;
     }
     if (!frame->keep_alive) {
         frame->keep_alive.reset(new std::unordered_set<PyObject *>());

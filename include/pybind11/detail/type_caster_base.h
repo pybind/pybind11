@@ -65,8 +65,10 @@ private:
 
     loader_life_support **frame_slot = nullptr;
     loader_life_support *parent = nullptr;
-    // Lazily allocated on the first patient registration: most bound calls never register
-    // temporaries, and some stdlib implementations (e.g. MSVC's std::unordered_set)
+    // The first patient is stored inline, so a frame with one patient does not allocate.
+    PyObject *first_patient = nullptr;
+    // Holds later patients. Lazily allocated: most bound calls register at most one
+    // temporary, and some stdlib implementations (e.g. MSVC's std::unordered_set)
     // heap-allocate a sentinel node on default construction.
     std::unique_ptr<std::unordered_set<PyObject *>, keep_alive_deleter> keep_alive;
 
