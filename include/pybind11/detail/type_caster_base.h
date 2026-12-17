@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -32,6 +33,7 @@
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -57,8 +59,16 @@ private:
     // it must live in whatever binary each module links, header-only or precompiled.)
     static loader_life_support *&tls_current_frame();
 
+    struct keep_alive_deleter {
+        void operator()(std::unordered_set<PyObject *> *set) const noexcept;
+    };
+
+    loader_life_support **frame_slot = nullptr;
     loader_life_support *parent = nullptr;
-    std::unordered_set<PyObject *> keep_alive;
+    // Lazily allocated on the first patient registration: most bound calls never register
+    // temporaries, and some stdlib implementations (e.g. MSVC's std::unordered_set)
+    // heap-allocate a sentinel node on default construction.
+    std::unique_ptr<std::unordered_set<PyObject *>, keep_alive_deleter> keep_alive;
 
 public:
     /// A new patient frame is created when a function is entered
@@ -66,6 +76,11 @@ public:
 
     /// ... and destroyed after it returns
     ~loader_life_support();
+
+    loader_life_support(const loader_life_support &) = delete;
+    loader_life_support &operator=(const loader_life_support &) = delete;
+    loader_life_support(loader_life_support &&) = delete;
+    loader_life_support &operator=(loader_life_support &&) = delete;
 
     /// Whether a caller already provides a frame for temporary objects.
     static bool is_active();

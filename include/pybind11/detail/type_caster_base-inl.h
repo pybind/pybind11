@@ -28,21 +28,29 @@ PYBIND11_INLINE loader_life_support *&loader_life_support::tls_current_frame() {
     return frame_ptr;
 }
 
+PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void loader_life_support::keep_alive_deleter::operator()(
+    std::unordered_set<PyObject *> *set) const noexcept {
+    for (auto *item : *set) {
+        Py_DECREF(item);
+    }
+    delete set;
+}
+
 PYBIND11_INLINE loader_life_support::loader_life_support() {
     auto &frame = tls_current_frame();
+    frame_slot = &frame;
     parent = frame;
     frame = this;
 }
 
 PYBIND11_INLINE loader_life_support::~loader_life_support() {
-    auto &frame = tls_current_frame();
+    auto &frame = *frame_slot;
     if (frame != this) {
         pybind11_fail("loader_life_support: internal error");
     }
     frame = parent;
-    for (auto *item : keep_alive) {
-        Py_DECREF(item);
-    }
+    // `keep_alive` is destroyed after `frame` is restored so any Python __del__
+    // triggered by Py_DECREF sees the parent frame as active.
 }
 
 PYBIND11_INLINE bool loader_life_support::is_active() { return tls_current_frame() != nullptr; }
@@ -52,7 +60,10 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool loader_life_support::try_add_patient
     if (!frame) {
         return false;
     }
-    if (frame->keep_alive.insert(h.ptr()).second) {
+    if (!frame->keep_alive) {
+        frame->keep_alive.reset(new std::unordered_set<PyObject *>());
+    }
+    if (frame->keep_alive->insert(h.ptr()).second) {
         Py_INCREF(h.ptr());
     }
     return true;
