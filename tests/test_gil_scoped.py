@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import faulthandler
 import multiprocessing
+import multiprocessing.connection
 import os
 import queue
 import sys
@@ -289,24 +290,31 @@ def _run_in_process(
                 status_reader.poll(timeout=10) and status_reader.recv() == "started"
             )
             child_finished = False
+            child_exited = False
             if child_started:
                 while True:
                     previous_progress = None if get_progress is None else get_progress()
+                    # The parent's writer keeps the pipe open, so a child that
+                    # exits early is only visible through the sentinel.
+                    ready = multiprocessing.connection.wait(
+                        [status_reader, process.sentinel], timeout=timeout
+                    )
+                    child_exited = process.sentinel in ready
                     child_finished = (
-                        status_reader.poll(timeout=timeout)
-                        and status_reader.recv() == "finished"
+                        status_reader.poll() and status_reader.recv() == "finished"
                     )
                     if (
                         child_finished
-                        or process.exitcode is not None
+                        or child_exited
                         or get_progress is None
                         or get_progress() == previous_progress
                     ):
                         break
                     # Give a newly started case a full execution allowance.
                     # A deadlock may take one extra wait interval to detect.
-            # A returned test must not look deadlocked while the process shuts down.
-            process.join(timeout=10 if child_finished else 0)
+            # A returned or exiting test must not look deadlocked while the
+            # process shuts down.
+            process.join(timeout=10 if child_finished or child_exited else 0)
             if timeout >= 100:
                 print("\nprocess.pid JOINED", process.pid, flush=True)
             t_delta = time.time() - t_start
@@ -531,8 +539,11 @@ def test_run_in_process_nonzero_exit(monkeypatch, after_finished):
         )
 
     monkeypatch.setattr(multiprocessing, "Process", exiting_process)
+    t_start = time.monotonic()
     with pytest.raises(AssertionError, match="Subprocess exited with 17:") as exc:
-        _run_in_process(test_callback_py_obj, timeout=0.5)
+        _run_in_process(test_callback_py_obj)
+    # The parent must see the exit without waiting for the execution timeout.
+    assert time.monotonic() - t_start < 0.5 * DEFAULT_TIMEOUT
     status = (
         "parent received 'finished'"
         if after_finished
