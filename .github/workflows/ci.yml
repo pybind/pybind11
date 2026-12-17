@@ -1271,7 +1271,7 @@ jobs:
           mingw-w64-${{matrix.env}}-gcc
           mingw-w64-${{matrix.env}}-python-pip
           mingw-w64-${{matrix.env}}-cmake
-          mingw-w64-${{matrix.env}}-make
+          mingw-w64-${{matrix.env}}-ninja
           mingw-w64-${{matrix.env}}-python-pytest
           mingw-w64-${{matrix.env}}-catch
           ${{ matrix.extra_install }}
@@ -1282,19 +1282,19 @@ jobs:
       # LTO leads to many undefined reference like
       # `pybind11::detail::function_call::function_call(pybind11::detail::function_call&&)
       run: >-
-        cmake -G "MinGW Makefiles" -DCMAKE_CXX_STANDARD=11 -DPYBIND11_WERROR=ON -DDOWNLOAD_CATCH=ON
+        cmake -G Ninja -DCMAKE_CXX_STANDARD=11 -DPYBIND11_WERROR=ON -DDOWNLOAD_CATCH=ON
         -DPYTHON_EXECUTABLE=$(python -c "import sys; print(sys.executable)")
         -S . -B build
 
     - name: Build C++11
-      run: cmake --build build -j 2
+      run: cmake --build build -j 4
 
     - name: Python tests C++11
-      run: cmake --build build --target pytest -j 2
+      run: cmake --build build --target pytest -j 4
 
     - name: C++11 tests
       timeout-minutes: 3
-      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build --target cpptest -j 2
+      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build --target cpptest -j 4
 
     - name: Interface test C++11
       run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build --target test_cmake_build
@@ -1305,52 +1305,27 @@ jobs:
     - name: Clean directory
       run: git clean -fdx
 
-    - name: Configure C++14
+    - name: Configure C++17
       run: >-
-        cmake -G "MinGW Makefiles" -DCMAKE_CXX_STANDARD=14 -DPYBIND11_WERROR=ON -DDOWNLOAD_CATCH=ON
+        cmake -G Ninja -DCMAKE_CXX_STANDARD=17 -DPYBIND11_WERROR=ON -DDOWNLOAD_CATCH=ON
         -DPYTHON_EXECUTABLE=$(python -c "import sys; print(sys.executable)")
         -S . -B build2
 
-    - name: Build C++14
-      run: cmake --build build2 -j 2
+    - name: Build C++17
+      run: cmake --build build2 -j 4
 
-    - name: Python tests C++14
-      run: cmake --build build2 --target pytest -j 2
+    - name: Python tests C++17
+      run: cmake --build build2 --target pytest -j 4
 
-    - name: C++14 tests
+    - name: C++17 tests
       timeout-minutes: 3
-      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build2 --target cpptest -j 2
+      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build2 --target cpptest -j 4
 
-    - name: Interface test C++14
+    - name: Interface test C++17
       run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build2 --target test_cmake_build
 
     - name: Visibility test
       run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build2 --target test_cross_module_rtti
-
-    - name: Clean directory
-      run: git clean -fdx
-
-    - name: Configure C++17
-      run: >-
-        cmake -G "MinGW Makefiles" -DCMAKE_CXX_STANDARD=17 -DPYBIND11_WERROR=ON -DDOWNLOAD_CATCH=ON
-        -DPYTHON_EXECUTABLE=$(python -c "import sys; print(sys.executable)")
-        -S . -B build3
-
-    - name: Build C++17
-      run: cmake --build build3 -j 2
-
-    - name: Python tests C++17
-      run: cmake --build build3 --target pytest -j 2
-
-    - name: C++17 tests
-      timeout-minutes: 3
-      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build3 --target cpptest -j 2
-
-    - name: Interface test C++17
-      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build3 --target test_cmake_build
-
-    - name: Visibility test
-      run: PYTHONHOME=/${{matrix.sys}} PYTHONPATH=/${{matrix.sys}} cmake --build build3 --target test_cross_module_rtti
 
   windows_clang:
     if: github.event.pull_request.draft == false
