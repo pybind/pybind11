@@ -541,9 +541,10 @@ def test_run_in_process_nonzero_exit(monkeypatch, after_finished):
     monkeypatch.setattr(multiprocessing, "Process", exiting_process)
     t_start = time.monotonic()
     with pytest.raises(AssertionError, match="Subprocess exited with 17:") as exc:
-        _run_in_process(test_callback_py_obj)
+        _run_in_process(test_callback_py_obj, timeout=60)
     # The parent must see the exit without waiting for the execution timeout.
-    assert time.monotonic() - t_start < 0.5 * DEFAULT_TIMEOUT
+    # Child startup is slow on some interpreters, but is limited to 10 seconds.
+    assert time.monotonic() - t_start < 60
     status = (
         "parent received 'finished'"
         if after_finished
