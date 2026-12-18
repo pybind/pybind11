@@ -38,10 +38,10 @@
 // pointer so the registered dynamic type must be restored; only
 // C++11-compatible construction is used.
 
-#include <pybind11/pybind11.h>
 #include <pybind11/embed.h>
 #include <pybind11/native_enum.h>
 #include <pybind11/operators.h>
+#include <pybind11/pybind11.h>
 
 #include <memory>
 #include <stdexcept>
