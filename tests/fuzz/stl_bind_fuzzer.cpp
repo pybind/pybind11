@@ -25,8 +25,8 @@
 // Input layout: op opcodes and small selectors from the END of the buffer
 // (first op = last byte); strings from the FRONT (ConsumeRandomLengthString).
 
-#include <pybind11/pybind11.h>
 #include <pybind11/embed.h>
+#include <pybind11/pybind11.h>
 #include <pybind11/stl_bind.h>
 
 #include <map>
