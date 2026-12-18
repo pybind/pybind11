@@ -70,6 +70,36 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void loader_life_support::add_patient(han
     }
 }
 
+#if defined(Py_GIL_DISABLED)
+PYBIND11_INLINE pending_instance_registration *&
+pending_instance_registration::tls_current_frame() {
+    static thread_local pending_instance_registration *frame_ptr = nullptr;
+    return frame_ptr;
+}
+
+PYBIND11_INLINE pending_instance_registration::pending_instance_registration(instance *inst,
+                                                                             const void *valptr)
+    : inst(inst), valptr(valptr) {
+    assert(inst != nullptr);
+    assert(valptr != nullptr);
+    auto &frame = tls_current_frame();
+    parent = frame;
+    frame = this;
+}
+
+PYBIND11_INLINE pending_instance_registration::~pending_instance_registration() {
+    auto &frame = tls_current_frame();
+    if (frame != this) {
+        pybind11_fail("pending_instance_registration: internal error");
+    }
+    frame = parent;
+}
+
+PYBIND11_INLINE pending_instance_registration *pending_instance_registration::head() {
+    return tls_current_frame();
+}
+#endif
+
 // Band-aid workaround to fix a subtle but serious bug in a minimalistic fashion. See PR #4762.
 PYBIND11_INLINE void all_type_info_add_base_most_derived_first(std::vector<type_info *> &bases,
                                                                type_info *addl_base) {
@@ -285,8 +315,28 @@ PYBIND11_INLINE bool try_incref(PyObject *obj) {
 }
 #endif
 
+PYBIND11_INLINE bool instance_matches_cpptype(PyObject *wrapper, const detail::type_info *tinfo) {
+    for (auto *instance_type : detail::all_type_info(Py_TYPE(wrapper))) {
+        if (instance_type && same_type(*instance_type->cpptype, *tinfo->cpptype)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle
 find_registered_python_instance(void *src, const detail::type_info *tinfo) {
+#if defined(Py_GIL_DISABLED)
+    for (auto *f = pending_instance_registration::head(); f != nullptr; f = f->prev()) {
+        if (f->get_valptr() == src) {
+            auto *wrapper = instance_object(f->get_instance());
+            if (instance_matches_cpptype(wrapper, tinfo)) {
+                Py_INCREF(wrapper);
+                return handle(wrapper);
+            }
+        }
+    }
+#endif
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
     // all_type_info() takes the internals lock, which can suspend the instance map's critical
     // section: take strong references first, then check the types without the map lock.
@@ -307,10 +357,8 @@ find_registered_python_instance(void *src, const detail::type_info *tinfo) {
         return found;
     });
     for (auto &wrapper : candidates) {
-        for (auto *instance_type : detail::all_type_info(Py_TYPE(wrapper.ptr()))) {
-            if (instance_type && same_type(*instance_type->cpptype, *tinfo->cpptype)) {
-                return wrapper.release();
-            }
+        if (instance_matches_cpptype(wrapper.ptr(), tinfo)) {
+            return wrapper.release();
         }
     }
     return handle();
@@ -318,14 +366,9 @@ find_registered_python_instance(void *src, const detail::type_info *tinfo) {
     return with_instance_map(src, [&](instance_map &instances) {
         auto it_instances = instances.equal_range(src);
         for (auto it_i = it_instances.first; it_i != it_instances.second; ++it_i) {
-            for (auto *instance_type :
-                 detail::all_type_info(Py_TYPE(instance_object(it_i->second)))) {
-                if (instance_type && same_type(*instance_type->cpptype, *tinfo->cpptype)) {
-                    auto *wrapper = instance_object(it_i->second);
-                    if (try_incref(wrapper)) {
-                        return handle(wrapper);
-                    }
-                }
+            auto *wrapper = instance_object(it_i->second);
+            if (instance_matches_cpptype(wrapper, tinfo) && try_incref(wrapper)) {
+                return handle(wrapper);
             }
         }
         return handle();
@@ -434,12 +477,34 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool isinstance_generic(handle obj,
     return isinstance(obj, type);
 }
 
+PYBIND11_INLINE bool instance_matches_type(PyObject *wrapper, const detail::type_info *type) {
+    for (auto *instance_type : detail::all_type_info(Py_TYPE(wrapper))) {
+        if (instance_type == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
 PYBIND11_WARNING_PUSH
 PYBIND11_WARNING_DISABLE_MSVC(4127) // The borrowed lookup makes the condition constant.
 template <bool Own>
 PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_info *type) {
+#if defined(Py_GIL_DISABLED)
+    for (auto *f = pending_instance_registration::head(); f != nullptr; f = f->prev()) {
+        if (f->get_valptr() == ptr) {
+            auto *wrapper = instance_object(f->get_instance());
+            if (instance_matches_type(wrapper, type)) {
+                if (Own) {
+                    Py_INCREF(wrapper);
+                }
+                return wrapper;
+            }
+        }
+    }
+#endif
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
-    // values_and_holders() takes the internals lock, which can suspend the instance map's
+    // all_type_info() takes the internals lock, which can suspend the instance map's
     // critical section: take strong references first, then inspect them without the map lock.
     // As in find_registered_python_instance(), this traversal relies on weakref promotion
     // not suspending the shard critical section.
@@ -456,10 +521,8 @@ PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_in
         return found;
     });
     for (auto &wrapper : candidates) {
-        for (const auto &vh : values_and_holders(wrapper.ptr())) {
-            if (vh.type == type) {
-                return Own ? wrapper.release().ptr() : wrapper.ptr();
-            }
+        if (instance_matches_type(wrapper.ptr(), type)) {
+            return Own ? wrapper.release().ptr() : wrapper.ptr();
         }
     }
     return nullptr;
@@ -467,14 +530,12 @@ PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_in
     return with_instance_map(ptr, [&](instance_map &instances) -> PyObject * {
         auto range = instances.equal_range(ptr);
         for (auto it = range.first; it != range.second; ++it) {
-            for (const auto &vh : values_and_holders(it->second)) {
-                if (vh.type == type) {
-                    auto *wrapper = instance_object(it->second);
-                    // The owning lookup must acquire its reference before releasing the map
-                    // lock, and must not revive a wrapper whose deallocation has started.
-                    if (!Own || try_incref(wrapper)) {
-                        return wrapper;
-                    }
+            auto *wrapper = instance_object(it->second);
+            if (instance_matches_type(wrapper, type)) {
+                // The owning lookup must acquire its reference before releasing the map
+                // lock, and must not revive a wrapper whose deallocation has started.
+                if (!Own || try_incref(wrapper)) {
+                    return wrapper;
                 }
             }
         }
