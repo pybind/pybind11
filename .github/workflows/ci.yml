@@ -83,8 +83,8 @@ jobs:
             cmake-args: -DCMAKE_CXX_STANDARD=14 -DCMAKE_CXX_FLAGS=-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
           - runs-on: windows-2022
             python-version: '3.9'
-            label: FindPythonLibs
-            cmake-args: -DPYBIND11_FINDPYTHON=OFF
+            label: FindPythonLibs • C++20 • static CRT • NumPy 1
+            cmake-args: -DPYBIND11_FINDPYTHON=OFF -DCMAKE_CXX_STANDARD=20 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DPYBIND11_NUMPY_1_ONLY=ON
 
 
     name: "🐍 ${{ matrix.python-version }} • ${{ matrix.runs-on }}${{ matrix.label && format(' • {0}', matrix.label) || '' }}"
@@ -427,10 +427,6 @@ jobs:
           - runs-on: macos-latest
             python-version: 'graalpy-25.3'
 
-          - runs-on: windows-2022
-            python-version: '3.9'
-            label: static CRT • NumPy 1
-            cmake-args: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DPYBIND11_NUMPY_1_ONLY=ON
           # This needs a python built with MTd
           # - runs-on: windows-2022
           #   python-version: '3.11'
@@ -651,6 +647,25 @@ jobs:
 
     - name: Visibility test
       run: cmake --build build --target test_cross_module_rtti
+
+    - name: Configure with -DPYBIND11_TEST_OVERRIDE
+      if: matrix.clang == 16
+      shell: bash
+      run: >
+        cmake -S . -B build_partial
+        -DPYBIND11_WERROR=ON
+        -DDOWNLOAD_CATCH=ON
+        -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+        "-DPYBIND11_TEST_OVERRIDE=test_call_policies.cpp;test_gil_scoped.cpp;test_thread.cpp"
+        -DPYTHON_EXECUTABLE=$(python3 -c "import sys; print(sys.executable)")
+
+    - name: Build with -DPYBIND11_TEST_OVERRIDE
+      if: matrix.clang == 16
+      run: cmake --build build_partial -j 2
+
+    - name: Python tests with -DPYBIND11_TEST_OVERRIDE
+      if: matrix.clang == 16
+      run: cmake --build build_partial --target pytest
 
   # Testing NVCC; forces sources to behave like .cu files
   cuda:
@@ -1109,8 +1124,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - python: '3.9'
-            std: 17
           - python: '3.13'
 
 
@@ -1207,73 +1220,6 @@ jobs:
     - name: Python tests
       run: cmake --build build --config Debug -t pytest
 
-
-  windows-2022:
-    if: github.event.pull_request.draft == false
-    strategy:
-      fail-fast: false
-      matrix:
-        python:
-        - 3.9
-
-    name: "🐍 ${{ matrix.python }} • windows-2022 • MSVC 2022 • C++20"
-    runs-on: windows-2022
-    timeout-minutes: 90
-
-    steps:
-    - uses: actions/checkout@v7
-
-    - name: Setup Python ${{ matrix.python }}
-      uses: actions/setup-python@v7
-      with:
-        python-version: ${{ matrix.python }}
-
-    - name: Prepare env
-      run: python3 -m pip install -r tests/requirements.txt
-
-    - name: Update CMake
-      uses: jwlawson/actions-setup-cmake@v2.2
-
-    - name: Configure C++20
-      run: >
-        cmake -S . -B build
-        -DPYBIND11_WERROR=ON
-        -DDOWNLOAD_CATCH=ON
-        -DDOWNLOAD_EIGEN=ON
-        -DPYBIND11_EIGEN_REPO=https://github.com/eigen-mirror/eigen.git
-        -DCMAKE_CXX_STANDARD=20
-
-    - name: Build C++20
-      run: cmake --build build -j 2
-
-    - name: Python tests
-      run: cmake --build build --target pytest
-
-    - name: C++20 tests
-      timeout-minutes: 3
-      run: cmake --build build --target cpptest -j 2
-
-    - name: Interface test C++20
-      run: cmake --build build --target test_cmake_build
-
-    - name: Visibility test
-      run: cmake --build build --target test_cross_module_rtti
-
-    - name: Configure C++20 - Exercise cmake -DPYBIND11_TEST_OVERRIDE
-      run: >
-        cmake -S . -B build_partial
-        -DPYBIND11_WERROR=ON
-        -DDOWNLOAD_CATCH=ON
-        -DDOWNLOAD_EIGEN=ON
-        -DPYBIND11_EIGEN_REPO=https://github.com/eigen-mirror/eigen.git
-        -DCMAKE_CXX_STANDARD=20
-        "-DPYBIND11_TEST_OVERRIDE=test_call_policies.cpp;test_gil_scoped.cpp;test_thread.cpp"
-
-    - name: Build C++20 - Exercise cmake -DPYBIND11_TEST_OVERRIDE
-      run: cmake --build build_partial -j 2
-
-    - name: Python tests - Exercise cmake -DPYBIND11_TEST_OVERRIDE
-      run: cmake --build build_partial --target pytest
 
   mingw:
     if: github.event.pull_request.draft == false
