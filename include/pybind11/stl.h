@@ -303,7 +303,12 @@ private:
             typename element_casters<Value>::slot vslot(value_casters);
             key_conv &kconv = kslot.caster;
             value_conv &vconv = vslot.caster;
-            if (!kconv.load(it.first.ptr(), convert) || !vconv.load(it.second.ptr(), convert)) {
+            // `py::dict` iteration yields borrowed references, and loading the key can run
+            // arbitrary Python code (`__index__`, `__float__`, `__eq__`, ...) that removes the
+            // item from the dict. Hold both alive while the casters are in use.
+            const object key = reinterpret_borrow<object>(it.first);
+            const object mapped = reinterpret_borrow<object>(it.second);
+            if (!kconv.load(key, convert) || !vconv.load(mapped, convert)) {
                 return false;
             }
             value.emplace(cast_op<Key &&>(std::move(kconv)), cast_op<Value &&>(std::move(vconv)));

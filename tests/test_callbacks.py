@@ -91,6 +91,35 @@ def test_keyword_args_and_generalized_unpacking():
 
 
 @pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+def test_dict_unpacking_item_life_support():
+    # py::dict iteration hands the argument collector borrowed references, and the key is
+    # turned into a str before the value is borrowed for the call, so a __str__ that clears
+    # the dict drops the only owner of the value while the collector still points at it.
+    destroyed = []
+
+    class TrackedStr(str):
+        def __del__(self):
+            destroyed.append(None)
+
+    value_was_alive = []
+
+    class ClearDictOnStr:
+        def __str__(self):
+            kwargs.clear()
+            pytest.gc_collect()
+            value_was_alive.append(not destroyed)
+            return "a"
+
+    def f(**kw):
+        return kw
+
+    kwargs = {ClearDictOnStr(): TrackedStr("value")}
+
+    assert m.test_dict_unpacking_of(f, kwargs) == {"a": "value"}
+    assert value_was_alive == [True]
+
+
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 def test_lambda_closure_cleanup():
     m.test_lambda_closure_cleanup()
     cstats = m.payload_cstats()

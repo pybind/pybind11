@@ -68,6 +68,9 @@ TEST_SUBMODULE(callbacks, m) {
         return f("positional", 1, **d1, **d2, **d3);
     });
 
+    m.def("test_dict_unpacking_of",
+          [](const py::function &f, const py::dict &d) { return f(**d); });
+
     m.def("test_keyword_args", [](const py::function &f) { return f("x"_a = 10, "y"_a = 20); });
 
     m.def("test_unpacking_and_keywords1", [](const py::function &f) {
