@@ -579,7 +579,7 @@ public:
                 // `ensure` does not copy an array of the correct type when `Array` has no layout
                 // flag (dynamic strides), so force a copy to get strides that Eigen can use.
                 copy = reinterpret_steal<Array>(
-                    npy_api::get().PyArray_NewCopy_(copy.ptr(), -1 /* any order */));
+                    npy_api::get().call_PyArray_NewCopy_(copy.ptr(), -1 /* any order */));
                 if (!copy) {
                     PyErr_Clear();
                     return false;

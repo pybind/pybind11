@@ -911,7 +911,7 @@ PYBIND11_INLINE void cpp_function::destruct(detail::function_record *rec, bool f
 
 PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                                                    PyObject *const *args_in_arr,
-                                                   size_t nargsf,
+                                                   Py_ssize_t nargs,
                                                    PyObject *kwnames_in) {
     using namespace detail;
     const function_record *overloads = function_record_ptr_from_dispatcher_self(self);
@@ -922,7 +922,7 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
 
     /* Need to know how many arguments + keyword arguments there are to pick the right
        overload */
-    const auto n_args_in = static_cast<size_t>(PyVectorcall_NARGS(nargsf));
+    const auto n_args_in = static_cast<size_t>(nargs);
 
     handle parent = n_args_in > 0 ? args_in_arr[0] : nullptr, result = PYBIND11_TRY_NEXT_OVERLOAD;
 
