@@ -170,3 +170,41 @@ def test_dispatch_does_not_need_internals_lock():
         f"Subprocess failed with exit code {proc.returncode}.\n"
         f"Output:\n{proc.stdout}\n{proc.stderr}"
     )
+
+
+@pytest.mark.skipif(
+    not hasattr(m, "try_enable_deferred_refcount"),
+    reason="Requires CPython 3.14+ free-threading without Py_LIMITED_API",
+)
+def test_deferred_refcount_enabled():
+    # Stored functions, instance method descriptors, their underlying C functions,
+    # and legacy-created types should already have deferred refcounting enabled
+    # (PyUnstable_Object_EnableDeferredRefcount returns 0 when already enabled).
+    assert not m.try_enable_deferred_refcount(m.dispatch_noop)
+    meth = m.SharedObjectClassic.__dict__["value"]
+    assert not m.try_enable_deferred_refcount(meth)
+    assert not m.try_enable_deferred_refcount(meth.__func__)
+    assert not m.try_enable_deferred_refcount(m.LegacyDeferredType)
+
+    assert not m.try_enable_deferred_refcount(
+        m.SharedObjectClassic.__dict__["static_noop"].__func__
+    )
+
+    # Positive control: unscoped lambdas must NOT enable deferred refcounting so
+    # closures keep immediate refcount-0 destruction.
+    unscoped = m.make_unscoped_function()
+    assert m.try_enable_deferred_refcount(unscoped)
+    assert not m.try_enable_deferred_refcount(unscoped)
+
+
+@pytest.mark.skipif(
+    not hasattr(m, "try_enable_deferred_refcount"),
+    reason="Requires CPython 3.14+ free-threading without Py_LIMITED_API",
+)
+def test_deferred_refcount_not_enabled_by_scope():
+    # A function that pybind11 does not store must keep refcount-0 destruction,
+    # so that its captures are released without a GC run.
+    assert m.try_enable_deferred_refcount(m.make_scoped_function())
+    meth = m.make_scoped_method()
+    assert m.try_enable_deferred_refcount(meth.__func__)
+    assert m.try_enable_deferred_refcount(meth)

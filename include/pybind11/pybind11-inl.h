@@ -261,6 +261,7 @@ PYBIND11_INLINE dict globals() {
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_function &cf) {
+    enable_deferred_refcount_function(cf.ptr());
     cls.attr(cf.name()) = cf;
     if (std::strcmp(name_, "__eq__") == 0 && !cls.attr("__dict__").contains("__hash__")) {
         cls.attr("__hash__") = none();
