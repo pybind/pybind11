@@ -305,7 +305,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     // throw must escape this callback so the standalone replay driver reports
     // it, instead of the handlers swallowing it and replay reporting success
     // against an uninitialized fixture.
-    FuzzEnv &env = FuzzEnv::get();
+    FuzzEnv::get();
 
     FuzzedDataProvider fdp(data, size);
     std::vector<py::object> live;
