@@ -782,3 +782,48 @@ TEST_CASE("Casting to a string_view outside a bound function") {
     REQUIRE(accepts_wide_views(unicode, unicode).cast<bool>());
 }
 #endif
+
+TEST_CASE("loader_life_support lazy keep_alive and nested frames") {
+    REQUIRE_FALSE(py::detail::loader_life_support::is_active());
+
+    py::list patient1;
+    py::list patient2;
+    const auto init1 = patient1.ref_count();
+    const auto init2 = patient2.ref_count();
+
+    REQUIRE_FALSE(py::detail::loader_life_support::try_add_patient(patient1));
+    REQUIRE(patient1.ref_count() == init1);
+
+    // Empty frame: never registers any patients.
+    {
+        py::detail::loader_life_support empty_frame;
+        REQUIRE(py::detail::loader_life_support::is_active());
+    }
+    REQUIRE_FALSE(py::detail::loader_life_support::is_active());
+
+    // Nested frames: outer stays empty while inner registers patients (including duplicates).
+    {
+        py::detail::loader_life_support outer;
+        REQUIRE(py::detail::loader_life_support::is_active());
+        {
+            py::detail::loader_life_support inner;
+            REQUIRE(py::detail::loader_life_support::try_add_patient(patient1));
+            REQUIRE(py::detail::loader_life_support::try_add_patient(patient1));
+            py::detail::loader_life_support::add_patient(patient2);
+            REQUIRE(py::detail::loader_life_support::try_add_patient(patient2));
+            REQUIRE(patient1.ref_count() == init1 + 1);
+            REQUIRE(patient2.ref_count() == init2 + 1);
+        }
+        // Inner patients are released when inner exits; outer frame remains active.
+        REQUIRE(py::detail::loader_life_support::is_active());
+        REQUIRE(patient1.ref_count() == init1);
+        REQUIRE(patient2.ref_count() == init2);
+
+        // Outer frame can still lazily allocate on its first patient.
+        py::detail::loader_life_support::add_patient(patient1);
+        REQUIRE(patient1.ref_count() == init1 + 1);
+    }
+    REQUIRE_FALSE(py::detail::loader_life_support::is_active());
+    REQUIRE(patient1.ref_count() == init1);
+    REQUIRE(patient2.ref_count() == init2);
+}
