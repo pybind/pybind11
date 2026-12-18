@@ -103,6 +103,45 @@ def test_vector_delitem_slice_step_zero():
     assert list(v) == list(range(8))
 
 
+class ClearOnIndex:
+    """Resizes the vector from __index__, i.e. while the slice is being unpacked."""
+
+    def __init__(self, v, index):
+        self.v = v
+        self.index = index
+
+    def __index__(self):
+        self.v.clear()
+        return self.index
+
+
+def test_vector_slice_bound_clears_vector():
+    v = m.VectorInt(range(8))
+    with pytest.raises(RuntimeError, match="resized"):
+        v[ClearOnIndex(v, 0) : 8]
+
+    v = m.VectorInt(range(8))
+    with pytest.raises(RuntimeError, match="resized"):
+        v[ClearOnIndex(v, 0) : 8] = m.VectorInt(range(8))
+
+    v = m.VectorInt(range(8))
+    with pytest.raises(RuntimeError, match="resized"):
+        del v[ClearOnIndex(v, 0) : 8]
+
+
+def test_vector_extend_iterable_clears_vector():
+    v = m.VectorInt(range(8))
+
+    def items():
+        yield 1
+        v.clear()
+        yield "not an int"
+
+    with pytest.raises(RuntimeError):
+        v.extend(items())
+    assert len(v) == 0
+
+
 # Older PyPy's failed here, related to the PyPy's buffer protocol.
 def test_vector_buffer():
     b = bytearray([1, 2, 3, 4])

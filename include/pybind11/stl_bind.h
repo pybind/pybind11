@@ -137,6 +137,31 @@ void vector_if_equal_operator(Class_ &cl) {
         "Return true the container contains ``x``");
 }
 
+// Resolve a slice against the current size of `v`.
+//
+// slice::compute() calls PySlice_GetIndicesEx(), which runs __index__ on the slice bounds.
+// That is arbitrary Python code, and it can resize `v` through the bindings below, so the
+// indices, which are derived from the size that had to be read before the call, can end up
+// addressing elements that no longer exist. CPython's own list avoids this by reading its
+// size only after unpacking the slice; py::slice::compute() takes the size as an argument,
+// so detect the resize instead. An unchanged size is sufficient, because every index
+// slice::compute() produces is below the size it was given.
+template <typename Vector, typename IndexType>
+void compute_slice_indices(const slice &sl,
+                           const Vector &v,
+                           IndexType *start,
+                           IndexType *stop,
+                           IndexType *step,
+                           IndexType *slicelength) {
+    const auto size_before = v.size();
+    if (!sl.compute(static_cast<IndexType>(size_before), start, stop, step, slicelength)) {
+        throw error_already_set();
+    }
+    if (v.size() != size_before) {
+        throw std::runtime_error("Container was resized during slice index computation");
+    }
+}
+
 // Vector modifiers -- requires a copyable vector_type:
 // (Technically, some of these (pop and __delitem__) don't actually require copyability, but it
 // seems silly to allow deletion but not insertion, so include them here too.)
@@ -190,8 +215,12 @@ void vector_modifiers(
                     v.push_back(h.cast<T>());
                 }
             } catch (const cast_error &) {
-                v.erase(v.begin() + static_cast<typename Vector::difference_type>(old_size),
-                        v.end());
+                // The iterable runs Python code too, so it can shrink v past old_size;
+                // erasing from a stale offset would be an invalid range.
+                if (v.size() > old_size) {
+                    v.erase(v.begin() + static_cast<typename Vector::difference_type>(old_size),
+                            v.end());
+                }
                 try {
                     v.shrink_to_fit();
                 } catch (const std::exception &) { // NOLINT(bugprone-empty-catch)
@@ -252,10 +281,7 @@ void vector_modifiers(
         "__getitem__",
         [](const Vector &v, const slice &slice) -> Vector * {
             size_t start = 0, stop = 0, step = 0, slicelength = 0;
-
-            if (!slice.compute(v.size(), &start, &stop, &step, &slicelength)) {
-                throw error_already_set();
-            }
+            compute_slice_indices(slice, v, &start, &stop, &step, &slicelength);
 
             auto *seq = new Vector();
             seq->reserve(slicelength);
@@ -273,9 +299,7 @@ void vector_modifiers(
         "__setitem__",
         [](Vector &v, const slice &slice, const Vector &value) {
             size_t start = 0, stop = 0, step = 0, slicelength = 0;
-            if (!slice.compute(v.size(), &start, &stop, &step, &slicelength)) {
-                throw error_already_set();
-            }
+            compute_slice_indices(slice, v, &start, &stop, &step, &slicelength);
 
             if (slicelength != value.size()) {
                 throw std::runtime_error(
@@ -301,11 +325,7 @@ void vector_modifiers(
         "__delitem__",
         [](Vector &v, const slice &slice) {
             ssize_t start = 0, stop = 0, step = 0, slicelength = 0;
-
-            if (!slice.compute(
-                    static_cast<ssize_t>(v.size()), &start, &stop, &step, &slicelength)) {
-                throw error_already_set();
-            }
+            compute_slice_indices(slice, v, &start, &stop, &step, &slicelength);
 
             if (step == 1) {
                 v.erase(v.begin() + (DiffType) start, v.begin() + DiffType(start + slicelength));
