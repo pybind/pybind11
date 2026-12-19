@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import faulthandler
 import multiprocessing
-import multiprocessing.connection
 import os
 import queue
 import sys
@@ -262,6 +261,8 @@ def _run_in_process(
 ):
     if env.ANDROID or env.IOS or sys.platform.startswith("emscripten"):
         pytest.skip("Requires subprocess support")
+
+    import multiprocessing.connection
 
     # Events allocate named semaphores whose delayed cleanup can fail on PyPy.
     status_reader, status_writer = multiprocessing.Pipe(duplex=False)
