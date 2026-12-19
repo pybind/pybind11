@@ -193,7 +193,7 @@ following checklist.
 Free-threading support
 ==================================================================
 
-pybind11 supports the experimental free-threaded builds of Python versions 3.13+.
+pybind11 supports free-threaded builds of CPython 3.14 and later.
 pybind11's internal data structures are thread safe. To enable your modules to be used with
 free-threading, pass the :class:`mod_gil_not_used` tag as the third argument to
 ``PYBIND11_MODULE``.
@@ -208,10 +208,9 @@ For example:
         // etc
     }
 
-Importantly, enabling your module to be used with free-threading is also your promise that
-your code is thread safe.  Modules must still be built against the Python free-threading branch to
-enable free-threading, even if they specify this tag.  Adding this tag does not break
-compatibility with non-free-threaded Python.
+Using this tag promises that your code is thread safe. To enable free-threading,
+build your module against headers from a free-threaded CPython build. The tag
+is also compatible with GIL-enabled Python.
 
 .. _misc_subinterp:
 
@@ -337,12 +336,7 @@ Python. You can have it lock one or two Python objects. You cannot nest it.
 
    When using a ``py::scoped_critical_section``, make sure it is not nested and
    that no other synchronization primitives (such as a ``std::mutex``) are
-   held, which could lead to deadlocks. In 3.13, taking the same lock causes it
-   to release then reacquire, which means you can't use it to, for example, read
-   and write to a dictionary, because the dictionary uses a critical section
-   internally in CPython. Use a ``std::mutex`` instead if you need this on
-   Python 3.13. In 3.14, taking a lock on a locked object no longer releases
-   and relocks as an optimization, which also fixes this case.
+   held, which could lead to deadlocks.
 
 .. code-block:: cpp
     :emphasize-lines: 1,4,8
