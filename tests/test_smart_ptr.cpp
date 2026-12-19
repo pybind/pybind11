@@ -318,13 +318,15 @@ template <typename T>
 class shared_ptr_with_base_element_type {
     std::shared_ptr<SftElemBase> ptr_;
 
+    friend class py::class_<T, shared_ptr_with_base_element_type<T>>;
+    explicit shared_ptr_with_base_element_type(std::shared_ptr<SftElemBase> ptr)
+        : ptr_(std::move(ptr)) {}
+
 public:
     using element_type = SftElemBase;
 
     shared_ptr_with_base_element_type() = default;
     explicit shared_ptr_with_base_element_type(T *ptr) : ptr_(ptr) {}
-    explicit shared_ptr_with_base_element_type(std::shared_ptr<SftElemBase> ptr)
-        : ptr_(std::move(ptr)) {}
     T *get() const { return static_cast<T *>(ptr_.get()); }
 };
 

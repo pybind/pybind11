@@ -341,8 +341,8 @@ def test_shared_ptr_gc():
         assert i == v.value()
 
 
-# Issue #3851: custom holder without element_type on an enable_shared_from_this type,
-# and a custom holder with an element_type that is a non-polymorphic base
+# Issue #3851: a holder without element_type, and a holder with a non-polymorphic
+# base element_type whose shared_ptr constructor is accessible through friendship.
 @pytest.mark.parametrize("cls", [m.SftCustomHolder, m.SftElemDerived])
 def test_shared_from_this_custom_holder(cls):
     assert cls() is not None

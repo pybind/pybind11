@@ -1733,7 +1733,7 @@ private:
     template <typename T,
               typename H = holder_type,
               typename E = typename shared_from_this_element<H>::type,
-              detail::enable_if_t<std::is_constructible<H, std::shared_ptr<E>>::value, int> = 0>
+              typename = decltype(H(std::declval<std::shared_ptr<E>>()))>
     static void init_holder(detail::instance *inst,
                             detail::value_and_holder &v_h,
                             const holder_type * /* unused */,
