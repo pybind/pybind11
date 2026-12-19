@@ -1307,16 +1307,24 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     object module_ = get_module_name_if_available(rec.scope);
     auto names = make_type_names(rec, module_);
 
-    char *tp_doc = nullptr;
+    // Owns the docstring until the type takes it; the deleter must match the allocator below.
+#    if PY_VERSION_HEX >= 0x030D0000
+    std::unique_ptr<char, decltype(&PyMem_Free)> tp_doc(nullptr, &PyMem_Free);
+#    else
+    std::unique_ptr<char, decltype(&PyObject_Free)> tp_doc(nullptr, &PyObject_Free);
+#    endif
     if (rec.doc && options::show_user_defined_docstrings()) {
         /* Allocate memory for docstring (Python will free this later on) */
         size_t size = std::strlen(rec.doc) + 1;
 #    if PY_VERSION_HEX >= 0x030D0000
-        tp_doc = static_cast<char *>(PyMem_MALLOC(size));
+        tp_doc.reset(static_cast<char *>(PyMem_MALLOC(size)));
 #    else
-        tp_doc = (char *) PyObject_MALLOC(size);
+        tp_doc.reset((char *) PyObject_MALLOC(size));
 #    endif
-        std::memcpy((void *) tp_doc, rec.doc, size);
+        if (!tp_doc) {
+            throw std::bad_alloc();
+        }
+        std::memcpy((void *) tp_doc.get(), rec.doc, size);
     }
 
     auto &internals = get_internals();
@@ -1338,7 +1346,7 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     set_type_names(heap_type, names);
 
     auto *type = &heap_type->ht_type;
-    type->tp_doc = tp_doc;
+    type->tp_doc = tp_doc.release();
     type->tp_base = type_incref(reinterpret_cast<PyTypeObject *>(base));
     type->tp_basicsize = static_cast<ssize_t>(sizeof(instance));
     if (!bases.empty()) {
