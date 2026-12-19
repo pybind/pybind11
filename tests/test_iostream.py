@@ -317,6 +317,43 @@ def test_redirect_out_of_order_exit(capfd):
     assert not stderr
 
 
+def test_redirect_out_of_order_exit_reentry(capfd):
+    # Re-entering the middle of three redirects releases its buffer from under the innermost
+    # one, so two live redirects end up recording the same displaced buffer. Unwinding in yet
+    # another order then left whichever of the two was not fixed up pointing at a destroyed
+    # ``pythonbuf``, which the next write to std::cout installed and used.
+    a = m.ostream_redirect(stdout=True, stderr=False)
+    b = m.ostream_redirect(stdout=True, stderr=False)
+    c = m.ostream_redirect(stdout=True, stderr=False)
+    a.__enter__()
+    b.__enter__()
+    c.__enter__()
+    b.__enter__()
+    a.__exit__()
+    c.__exit__()
+    b.__exit__()
+    m.raw_output("alive")
+    stdout, stderr = capfd.readouterr()
+    assert stdout == "alive"
+    assert not stderr
+
+
+def test_redirect_out_of_order_exit_both_streams(capfd):
+    # The same out-of-order teardown with both streams redirected: std::cout and std::cerr are
+    # tracked separately, so neither chain can hand a buffer to a redirect on the other stream.
+    outer = m.ostream_redirect(stdout=True, stderr=True)
+    inner = m.ostream_redirect(stdout=True, stderr=True)
+    outer.__enter__()
+    inner.__enter__()
+    outer.__exit__()
+    inner.__exit__()
+    m.raw_output("out_alive")
+    m.raw_err("err_alive")
+    stdout, stderr = capfd.readouterr()
+    assert stdout == "out_alive"
+    assert stderr == "err_alive"
+
+
 def test_move_redirect(capsys):
     m.move_redirect_output("before_move", "after_move")
     stdout, stderr = capsys.readouterr()
