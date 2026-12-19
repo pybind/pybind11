@@ -295,6 +295,10 @@ def test_class_names_with_frozen_metaclass():
         with pytest.raises(TypeError, match="class names are frozen after creation"):
             cls.__name__ = "Renamed"
 
+    assert m.Pet.__module__ == "pybind11_tests.class_"
+    assert m.Pet.__qualname__ == "Pet"
+    assert m.Pet.name.__qualname__ == "Pet.name"
+
 
 def test_inheritance(msg):
     roger = m.Rabbit("Rabbit")
