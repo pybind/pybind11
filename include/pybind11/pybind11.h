@@ -554,8 +554,10 @@ protected:
     static void destruct(detail::function_record *rec, bool free_strings = true);
 
     /// Main dispatch logic for calls to functions bound using pybind11
-    static PyObject *
-    dispatcher(PyObject *self, PyObject *const *args_in_arr, size_t nargsf, PyObject *kwnames_in);
+    static PyObject *dispatcher(PyObject *self,
+                                PyObject *const *args_in_arr,
+                                Py_ssize_t nargs,
+                                PyObject *kwnames_in);
 
     static ssize_t keyword_index(PyObject *haystack, char const *needle) {
         /* kwargs is usually very small (<= 5 entries).  The arg strings are typically interned.
