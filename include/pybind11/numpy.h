@@ -421,10 +421,20 @@ struct npy_api {
         _PyDataType_GET_ITEM_DATA_;
 #endif
     PyObject *(*PyArray_Resize_)(PyObject *, PyArray_Dims *, int, int);
+    // Unused. Not removed because that affects ABI of the class.
     PyObject *(*PyArray_Newshape_)(PyObject *, PyArray_Dims *, int);
     npy_api_fn<PyObject *(::tagPyArrayObject *, ::_PyArray_Descr *, PyTypeObject *),
                PyObject *(PyObject *, PyObject *, PyObject *)>
         PyArray_View_;
+
+    using PyArray_Reshape_t = npy_api_fn<PyObject *(::tagPyArrayObject *, PyObject *),
+                                         PyObject *(PyObject *, PyObject *)>;
+
+    // Stored separately from npy_api data members to preserve the ABI of the class.
+    static PyArray_Reshape_t get_PyArray_Reshape() {
+        PYBIND11_CONSTINIT static gil_safe_call_once_and_store<PyArray_Reshape_t> storage;
+        return storage.call_once_and_store_result(lookup_reshape).get_stored();
+    }
 
 private:
     enum functions {
@@ -444,6 +454,7 @@ private:
         API_PyArray_NewCopy = 85,
         API_PyArray_NewFromDescr = 94,
         API_PyArray_DescrNewFromType = 96,
+        API_PyArray_Reshape = 134,
         API_PyArray_Newshape = 135,
         API_PyArray_Squeeze = 136,
         API_PyArray_View = 137,
@@ -464,14 +475,26 @@ private:
         dst.fn = reinterpret_cast<Raw *>(src);
     }
 
-    static npy_api lookup() {
+    static void **lookup_array_api() {
         module_ m = detail::import_numpy_core_submodule("multiarray");
         auto c = m.attr("_ARRAY_API");
-        void **api_ptr = (void **) PyCapsule_GetPointer(c.ptr(), nullptr);
+        auto **api_ptr = static_cast<void **>(PyCapsule_GetPointer(c.ptr(), nullptr));
         if (api_ptr == nullptr) {
             raise_from(PyExc_SystemError, "FAILURE obtaining numpy _ARRAY_API pointer.");
             throw error_already_set();
         }
+        return api_ptr;
+    }
+
+    static PyArray_Reshape_t lookup_reshape() {
+        (void) get(); // Ensure NumPy runtime version checks have run.
+        PyArray_Reshape_t fn{};
+        assign_api(fn, lookup_array_api()[API_PyArray_Reshape]);
+        return fn;
+    }
+
+    static npy_api lookup() {
+        void **api_ptr = lookup_array_api();
         npy_api api;
 #define DECL_NPY_API(Func) assign_api(api.Func##_, api_ptr[API_##Func]);
         DECL_NPY_API(PyArray_GetNDArrayCFeatureVersion);
@@ -1447,10 +1470,17 @@ public:
 
     /// Optional `order` parameter omitted, to be added as needed.
     array reshape(ShapeContainer new_shape) {
-        detail::npy_api::PyArray_Dims d
-            = {reinterpret_cast<Py_intptr_t *>(new_shape->data()), int(new_shape->size())};
-        auto new_array
-            = reinterpret_steal<array>(detail::npy_api::get().PyArray_Newshape_(m_ptr, &d, 0));
+        tuple shape_tuple(new_shape->size());
+        ssize_t i = 0;
+        for (ssize_t dim : *new_shape) {
+            PyObject *item = PyLong_FromSsize_t(dim);
+            if (!item) {
+                throw error_already_set();
+            }
+            detail::tuple_set_item(shape_tuple.ptr(), i++, item);
+        }
+        auto new_array = reinterpret_steal<array>(
+            detail::npy_api::get_PyArray_Reshape()(m_ptr, shape_tuple.ptr()));
         if (!new_array) {
             throw error_already_set();
         }
