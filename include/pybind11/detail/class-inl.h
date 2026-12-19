@@ -399,26 +399,7 @@ PYBIND11_INLINE void traverse_offset_bases(void *valueptr,
 }
 
 #if defined(Py_GIL_DISABLED) && !defined(PYBIND11_OPAQUE_PYOBJECT)
-PYBIND11_INLINE void enable_try_inc_ref(PyObject *obj) {
-#    if PY_VERSION_HEX >= 0x030E00A4
-    PyUnstable_EnableTryIncRef(obj);
-#    else
-    if (_Py_IsImmortal(obj)) {
-        return;
-    }
-    for (;;) {
-        Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&obj->ob_ref_shared);
-        if ((shared & _Py_REF_SHARED_FLAG_MASK) != 0) {
-            // Nothing to do if it's in WEAKREFS, QUEUED, or MERGED states.
-            return;
-        }
-        if (_Py_atomic_compare_exchange_ssize(
-                &obj->ob_ref_shared, &shared, shared | _Py_REF_MAYBE_WEAKREF)) {
-            return;
-        }
-    }
-#    endif
-}
+PYBIND11_INLINE void enable_try_inc_ref(PyObject *obj) { PyUnstable_EnableTryIncRef(obj); }
 
 #endif
 PYBIND11_INLINE bool register_instance_impl(void *ptr, instance *self) {
