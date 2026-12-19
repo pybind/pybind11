@@ -390,6 +390,7 @@ struct npy_api {
     npy_api_fn<::_PyArray_Descr *(int), PyObject *(int)> PyArray_DescrNewFromType_;
     npy_api_fn<int(::tagPyArrayObject *, ::tagPyArrayObject *), int(PyObject *, PyObject *)>
         PyArray_CopyInto_;
+    // Unused. Not removed because that affects ABI of the class.
     PyObject *(*PyArray_NewCopy_)(PyObject *, int);
     PyTypeObject *PyArray_Type_;
     PyTypeObject *PyVoidArrType_Type_;
@@ -708,6 +709,37 @@ inline const PyArrayDescr2_Proxy *array_descriptor2_proxy(const PyObject *ptr) {
 
 inline bool check_flags(const void *ptr, int flag) {
     return (flag == (array_proxy(ptr)->flags & flag));
+}
+
+// Equivalent to PyArray_NewCopy(obj, NPY_ANYORDER), avoiding the PyArray_NewCopy_
+// slot whose real parameter type is the unnamed NPY_ORDER enum.
+inline PyObject *array_new_copy_any_order(PyObject *obj) {
+    auto &api = npy_api::get();
+    const PyArray_Proxy *proxy = array_proxy(obj);
+    const int is_fortran = (check_flags(obj, npy_api::NPY_ARRAY_F_CONTIGUOUS_)
+                            && !check_flags(obj, npy_api::NPY_ARRAY_C_CONTIGUOUS_))
+                               ? 1
+                               : 0;
+    PyObject *descr = proxy->descr;
+    Py_INCREF(descr);
+    PyObject *ret = api.PyArray_NewFromDescr_(
+        Py_TYPE(obj),
+        descr,
+        proxy->nd,
+        // Use reinterpret_cast for PyPy on Windows (remove if fixed, checked on 7.3.1)
+        reinterpret_cast<const Py_intptr_t *>(proxy->dimensions),
+        nullptr,
+        nullptr,
+        is_fortran,
+        obj);
+    if (ret == nullptr) {
+        return nullptr;
+    }
+    if (api.PyArray_CopyInto_(ret, obj) < 0) {
+        Py_DECREF(ret);
+        return nullptr;
+    }
+    return ret;
 }
 
 template <typename T>
@@ -1237,8 +1269,7 @@ public:
             if (base) {
                 api.PyArray_SetBaseObject_(tmp.ptr(), base.inc_ref().ptr());
             } else {
-                tmp = reinterpret_steal<object>(
-                    api.PyArray_NewCopy_(tmp.ptr(), -1 /* any order */));
+                tmp = reinterpret_steal<object>(detail::array_new_copy_any_order(tmp.ptr()));
             }
         }
         m_ptr = tmp.release().ptr();
