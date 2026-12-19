@@ -2419,7 +2419,7 @@ private:
             // `py::dict` iteration yields borrowed references, and `str()` of a non-string key
             // can run arbitrary Python code (`__str__`) that removes the item from the dict.
             // Hold the value alive until it has been borrowed for the call.
-            const object value = reinterpret_borrow<object>(k.second);
+            const auto value = reinterpret_borrow<object>(k.second);
             auto name = str(k.first);
             if (names_list.contains(name)) {
 #if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)

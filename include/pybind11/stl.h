@@ -306,8 +306,8 @@ private:
             // `py::dict` iteration yields borrowed references, and loading the key can run
             // arbitrary Python code (`__index__`, `__float__`, `__eq__`, ...) that removes the
             // item from the dict. Hold both alive while the casters are in use.
-            const object key = reinterpret_borrow<object>(it.first);
-            const object mapped = reinterpret_borrow<object>(it.second);
+            const auto key = reinterpret_borrow<object>(it.first);
+            const auto mapped = reinterpret_borrow<object>(it.second);
             if (!kconv.load(key, convert) || !vconv.load(mapped, convert)) {
                 return false;
             }
