@@ -30,7 +30,7 @@ Python
      - 3.9
      -
    * - CPython, free-threaded
-     - 3.13t
+     - 3.14t
      - 3.14t
      - See :ref:`misc_free_threading`.
    * - CPython, stable ABI (``abi3``)
@@ -49,8 +49,6 @@ Python
      - 25.0
      - 25.0
      - CI tested 24.x before pybind11 3.1. It can work, but we do not test it.
-
-We plan to drop 3.13t support soon, as it was experimental. Use 3.14t or newer.
 
 C++ standard and compilers
 ==========================
