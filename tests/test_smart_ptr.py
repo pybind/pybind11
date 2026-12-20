@@ -342,7 +342,7 @@ def test_shared_ptr_gc():
 
 
 # Issue #3851: a holder without element_type, and a holder with a non-polymorphic
-# base element_type whose shared_ptr constructor is accessible through friendship.
+# base element_type.
 @pytest.mark.parametrize("cls", [m.SftCustomHolder, m.SftElemDerived])
 def test_shared_from_this_custom_holder(cls):
     assert cls() is not None
@@ -352,6 +352,10 @@ def test_shared_from_this_custom_holder(cls):
     del obj
     pytest.gc_collect()
     assert cls.existing_use_count() == 1
+
+
+def test_shared_from_this_unique_ptr_holder():
+    assert m.SftUniqueHolder() is not None
 
 
 def test_private_esft_tolerance():

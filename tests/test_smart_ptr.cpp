@@ -318,6 +318,7 @@ template <typename T>
 class shared_ptr_with_base_element_type {
     std::shared_ptr<SftElemBase> ptr_;
 
+    // Keep the shared_ptr constructor private to exercise access through class_.
     friend class py::class_<T, shared_ptr_with_base_element_type<T>>;
     explicit shared_ptr_with_base_element_type(std::shared_ptr<SftElemBase> ptr)
         : ptr_(std::move(ptr)) {}
@@ -329,6 +330,8 @@ public:
     explicit shared_ptr_with_base_element_type(T *ptr) : ptr_(ptr) {}
     T *get() const { return static_cast<T *>(ptr_.get()); }
 };
+
+struct SftUniqueHolder : std::enable_shared_from_this<SftUniqueHolder> {};
 
 // Issue #5989: static_pointer_cast where dynamic_pointer_cast is needed
 // (virtual inheritance with shared_ptr holder)
@@ -644,6 +647,9 @@ TEST_SUBMODULE(smart_ptr, m) {
         .def(py::init<>())
         .def_static("get_existing", []() { return SftElemDerived::existing().get(); })
         .def_static("existing_use_count", []() { return SftElemDerived::existing().use_count(); });
+
+    // test_shared_from_this_unique_ptr_holder
+    py::class_<SftUniqueHolder>(m, "SftUniqueHolder").def(py::init<>());
 
     // test_shared_ptr_and_references
     using A = SharedPtrRef::A;
