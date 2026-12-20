@@ -331,9 +331,10 @@ public:
     T *get() const { return static_cast<T *>(ptr_.get()); }
 };
 
-struct SftVirtualNoElement : virtual SftElemBase {
-    static std::shared_ptr<SftVirtualNoElement> &existing() {
-        static auto *sp = new std::shared_ptr<SftVirtualNoElement>(new SftVirtualNoElement());
+struct SftWithNonPolymorphicVirtualBase : virtual SftElemBase {
+    static std::shared_ptr<SftWithNonPolymorphicVirtualBase> &existing() {
+        static auto *sp = new std::shared_ptr<SftWithNonPolymorphicVirtualBase>(
+            new SftWithNonPolymorphicVirtualBase());
         return *sp;
     }
 };
@@ -656,13 +657,15 @@ TEST_SUBMODULE(smart_ptr, m) {
         .def_static("existing_use_count", []() { return SftElemDerived::existing().use_count(); });
 
     // test_shared_from_this_nonpolymorphic_virtual_base
-    using VirtualHolder = shared_ptr_without_element_type<SftVirtualNoElement>;
-    py::class_<SftVirtualNoElement, VirtualHolder>(m, "SftVirtualNoElement")
-        .def_static("get_existing", []() { return SftVirtualNoElement::existing().get(); })
+    using VirtualHolder = shared_ptr_without_element_type<SftWithNonPolymorphicVirtualBase>;
+    py::class_<SftWithNonPolymorphicVirtualBase, VirtualHolder>(m,
+                                                                "SftWithNonPolymorphicVirtualBase")
+        .def_static("get_existing",
+                    []() { return SftWithNonPolymorphicVirtualBase::existing().get(); })
         .def_static("existing_use_count",
-                    []() { return SftVirtualNoElement::existing().use_count(); })
+                    []() { return SftWithNonPolymorphicVirtualBase::existing().use_count(); })
         .def_static("holder_points_to_existing", [](const VirtualHolder &holder) {
-            return holder.get() == SftVirtualNoElement::existing().get();
+            return holder.get() == SftWithNonPolymorphicVirtualBase::existing().get();
         });
 
     // test_shared_from_this_unique_ptr_holder

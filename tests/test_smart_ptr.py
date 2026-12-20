@@ -355,7 +355,7 @@ def test_shared_from_this_custom_holder(cls):
 
 
 def test_shared_from_this_nonpolymorphic_virtual_base():
-    cls = m.SftVirtualNoElement
+    cls = m.SftWithNonPolymorphicVirtualBase
     assert cls.existing_use_count() == 1
     obj = cls.get_existing()
     assert cls.existing_use_count() == 2
