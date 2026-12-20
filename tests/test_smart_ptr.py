@@ -354,6 +354,17 @@ def test_shared_from_this_custom_holder(cls):
     assert cls.existing_use_count() == 1
 
 
+def test_shared_from_this_nonpolymorphic_virtual_base():
+    cls = m.SftVirtualNoElement
+    assert cls.existing_use_count() == 1
+    obj = cls.get_existing()
+    assert cls.existing_use_count() == 2
+    assert cls.holder_points_to_existing(obj)
+    del obj
+    pytest.gc_collect()
+    assert cls.existing_use_count() == 1
+
+
 def test_shared_from_this_unique_ptr_holder():
     assert m.SftUniqueHolder() is not None
 

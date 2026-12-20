@@ -331,6 +331,13 @@ public:
     T *get() const { return static_cast<T *>(ptr_.get()); }
 };
 
+struct SftVirtualNoElement : virtual SftElemBase {
+    static std::shared_ptr<SftVirtualNoElement> &existing() {
+        static auto *sp = new std::shared_ptr<SftVirtualNoElement>(new SftVirtualNoElement());
+        return *sp;
+    }
+};
+
 struct SftUniqueHolder : std::enable_shared_from_this<SftUniqueHolder> {};
 
 // Issue #5989: static_pointer_cast where dynamic_pointer_cast is needed
@@ -647,6 +654,16 @@ TEST_SUBMODULE(smart_ptr, m) {
         .def(py::init<>())
         .def_static("get_existing", []() { return SftElemDerived::existing().get(); })
         .def_static("existing_use_count", []() { return SftElemDerived::existing().use_count(); });
+
+    // test_shared_from_this_nonpolymorphic_virtual_base
+    using VirtualHolder = shared_ptr_without_element_type<SftVirtualNoElement>;
+    py::class_<SftVirtualNoElement, VirtualHolder>(m, "SftVirtualNoElement")
+        .def_static("get_existing", []() { return SftVirtualNoElement::existing().get(); })
+        .def_static("existing_use_count",
+                    []() { return SftVirtualNoElement::existing().use_count(); })
+        .def_static("holder_points_to_existing", [](const VirtualHolder &holder) {
+            return holder.get() == SftVirtualNoElement::existing().get();
+        });
 
     // test_shared_from_this_unique_ptr_holder
     py::class_<SftUniqueHolder>(m, "SftUniqueHolder").def(py::init<>());
