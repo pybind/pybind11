@@ -36,6 +36,10 @@ template <typename T>
 struct path_caster {
 
 private:
+    using char_type = typename T::value_type;
+    static_assert(std::is_same_v<char_type, char> || std::is_same_v<char_type, wchar_t>,
+                  "Unsupported filesystem path character type");
+
     static PyObject *unicode_from_fs_native(const std::string &w) {
 #    if !defined(PYPY_VERSION)
         return PyUnicode_DecodeFSDefaultAndSize(w.c_str(), ssize_t(w.size()));
@@ -69,7 +73,7 @@ public:
             return false;
         }
         PyObject *native_ptr = nullptr;
-        if constexpr (std::is_same_v<typename T::value_type, char>) {
+        if constexpr (std::is_same_v<char_type, char>) {
             if (PyUnicode_FSConverter(buf.ptr(),
                                       PYBIND11_REINTERPRET_CAST_VOID_PTR_IF_NOT_PYPY(&native_ptr))
                 != 0) {
@@ -80,7 +84,7 @@ public:
                     value = c_str;
                 }
             }
-        } else if constexpr (std::is_same_v<typename T::value_type, wchar_t>) {
+        } else {
             if (PyUnicode_FSDecoder(buf.ptr(),
                                     PYBIND11_REINTERPRET_CAST_VOID_PTR_IF_NOT_PYPY(&native_ptr))
                 != 0) {
