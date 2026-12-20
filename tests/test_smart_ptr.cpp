@@ -331,6 +331,10 @@ public:
     T *get() const { return static_cast<T *>(ptr_.get()); }
 };
 
+// Using virtual inheritance here makes the test stronger: it rules out a
+// static downcast as a fallback when the non-polymorphic base prevents a
+// dynamic downcast. The test checks that the holder shares the existing
+// ownership and stores the correctly adjusted pointer to the derived object.
 struct SftWithNonPolymorphicVirtualBase : virtual SftElemBase {
     static std::shared_ptr<SftWithNonPolymorphicVirtualBase> &existing() {
         static auto *sp = new std::shared_ptr<SftWithNonPolymorphicVirtualBase>(
