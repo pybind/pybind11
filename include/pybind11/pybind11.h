@@ -1729,7 +1729,8 @@ private:
     };
 
     /// Initialize holder object, variant 1: object derives from enable_shared_from_this and the
-    /// holder can be constructed from a std::shared_ptr
+    /// holder can be constructed from a std::shared_ptr. Check construction in class_
+    /// so private constructors accessible through friendship are considered.
     template <typename T,
               typename H = holder_type,
               typename E = typename shared_from_this_element<H>::type,
