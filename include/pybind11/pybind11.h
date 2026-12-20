@@ -1739,6 +1739,8 @@ private:
     template <typename E, typename T, detail::enable_if_t<std::is_same<E, type_>::value, int> = 0>
     static std::shared_ptr<E>
     cast_shared_owner(type_ *value, const std::shared_ptr<T> &owner, ...) {
+        // Aliasing an empty owner can still yield a non-null pointer. Return
+        // an empty shared_ptr so init_holder decides whether to take ownership.
         return owner ? std::shared_ptr<E>(owner, value) : std::shared_ptr<E>();
     }
 
