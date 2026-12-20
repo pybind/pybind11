@@ -267,6 +267,53 @@ PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_
     }
 }
 
+PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
+    if (cl.attr("__dict__").contains("__reduce_ex__")) {
+        return;
+    }
+    // This is a plain function without a scope, so a later user `__reduce_ex__` replaces it
+    // and does not join its overload chain. A saved reducer can outlive its declaring class.
+    weakref owner(cl);
+    cpp_function func(
+        [owner](const object &self, int protocol) -> object {
+            object cls = owner();
+            if (cls.is_none()) {
+                throw type_error("The declaring class of this __reduce_ex__ no longer exists");
+            }
+            if (protocol < 2) {
+                // Only object's default reduction needs a newer protocol. In protocols 0 and 1 it
+                // does not use __new__ and __setstate__, which py::pickle() needs.
+                handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
+                handle next = object_type;
+                bool after_cls = false;
+                for (handle base : type::handle_of(self).attr("__mro__")) {
+                    if (after_cls && base.attr("__dict__").contains("__reduce_ex__")) {
+                        next = base;
+                        break;
+                    }
+                    after_cls = after_cls || base.is(cls);
+                }
+                if (next.is(object_type)) {
+                    protocol = 2;
+                }
+            }
+            // `super()` keeps the descriptor binding (for example a classmethod).
+            // PyPy on Windows does not export `PySuper_Type`.
+            object super_type = module_::import("builtins").attr("super");
+            return super_type(cls, self).attr("__reduce_ex__")(protocol);
+        },
+        name("__reduce_ex__"),
+        arg("self"),
+        arg("protocol"),
+        pos_only());
+    auto descriptor
+        = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr(), cl.ptr()));
+    if (!descriptor) {
+        throw error_already_set();
+    }
+    cl.attr("__reduce_ex__") = descriptor;
+}
+
 PYBIND11_INLINE str enum_name(handle arg) {
     dict entries = type::handle_of(arg).attr("__entries");
     for (auto kv : entries) {
@@ -335,6 +382,35 @@ keep_alive_impl(size_t Nurse, size_t Patient, function_call &call, handle ret) {
 
 PYBIND11_INLINE std::pair<decltype(internals::registered_types_py)::iterator, bool>
 all_type_info_get_cache(PyTypeObject *type) {
+    auto found = with_internals([type](internals &internals) {
+        auto &cache = internals.registered_types_py;
+        auto it = cache.find(type);
+        return std::make_pair(it, it != cache.end());
+    });
+    if (found.second) {
+        return {found.first, false};
+    }
+
+    // Make the weak reference that removes the cache entry when the type is destroyed. Do this
+    // before the entry is added: a failure here must not leave an entry that is never removed.
+    weakref wr(reinterpret_cast<PyObject *>(type), cpp_function([type](handle wr) {
+                   with_internals([type](internals &internals) {
+                       internals.registered_types_py.erase(type);
+
+                       // TODO consolidate the erasure code in pybind11_meta_dealloc() in class.h
+                       auto &cache = internals.inactive_override_cache;
+                       for (auto it = cache.begin(), last = cache.end(); it != last;) {
+                           if (it->first == reinterpret_cast<PyObject *>(type)) {
+                               it = cache.erase(it);
+                           } else {
+                               ++it;
+                           }
+                       }
+                   });
+
+                   wr.dec_ref();
+               }));
+
     auto res = with_internals([type](internals &internals) {
         auto ins = internals
                        .registered_types_py
@@ -347,31 +423,19 @@ all_type_info_get_cache(PyTypeObject *type) {
             // For free-threading mode, this call must be under
             // the with_internals() mutex lock, to avoid that other threads
             // continue running with the empty ins.first->second.
-            all_type_info_populate(type, ins.first->second);
+            try {
+                all_type_info_populate(type, ins.first->second);
+            } catch (...) {
+                internals.registered_types_py.erase(ins.first);
+                throw;
+            }
         }
         return ins;
     });
     if (res.second) {
-        // New cache entry created; set up a weak reference to automatically remove it if the type
-        // gets destroyed:
-        weakref(reinterpret_cast<PyObject *>(type), cpp_function([type](handle wr) {
-                    with_internals([type](internals &internals) {
-                        internals.registered_types_py.erase(type);
-
-                        // TODO consolidate the erasure code in pybind11_meta_dealloc() in class.h
-                        auto &cache = internals.inactive_override_cache;
-                        for (auto it = cache.begin(), last = cache.end(); it != last;) {
-                            if (it->first == reinterpret_cast<PyObject *>(type)) {
-                                it = cache.erase(it);
-                            } else {
-                                ++it;
-                            }
-                        }
-                    });
-
-                    wr.dec_ref();
-                }))
-            .release();
+        // The callback releases this reference. If a different thread added the entry first,
+        // its weak reference does the cleanup and this one is dropped.
+        wr.release();
     }
 
     return res;

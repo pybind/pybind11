@@ -1718,14 +1718,29 @@ public:
     }
 
 private:
-    /// Initialize holder object, variant 1: object derives from enable_shared_from_this
-    template <typename T>
+    // The holder's element_type if it has one, otherwise the bound type
+    template <typename H, typename = void>
+    struct shared_from_this_element {
+        using type = type_;
+    };
+    template <typename H>
+    struct shared_from_this_element<H, detail::void_t<typename H::element_type>> {
+        using type = typename H::element_type;
+    };
+
+    /// Initialize holder object, variant 1: object derives from enable_shared_from_this and the
+    /// holder can be constructed from a std::shared_ptr. Check construction in class_
+    /// so private constructors accessible through friendship are considered.
+    template <typename T,
+              typename H = holder_type,
+              typename E = typename shared_from_this_element<H>::type,
+              typename = decltype(H(std::declval<std::shared_ptr<E>>()))>
     static void init_holder(detail::instance *inst,
                             detail::value_and_holder &v_h,
                             const holder_type * /* unused */,
                             const std::enable_shared_from_this<T> * /* dummy */) {
 
-        auto sh = std::dynamic_pointer_cast<typename holder_type::element_type>(
+        auto sh = std::dynamic_pointer_cast<E>(
             detail::try_get_shared_from_this(v_h.value_ptr<type>()));
         if (sh) {
             new (std::addressof(v_h.holder<holder_type>())) holder_type(std::move(sh));
@@ -1957,6 +1972,8 @@ Ret init(CFunc &&c, AFunc &&a) {
 
 /// Binds pickling functions `__getstate__` and `__setstate__` and ensures that the type
 /// returned by `__getstate__` is the same as the argument accepted by `__setstate__`.
+/// Also binds a `__reduce_ex__` that makes protocols 0 and 1 use the protocol 2 reduction,
+/// unless the class binds its own `__reduce_ex__`.
 template <typename GetState, typename SetState>
 detail::initimpl::pickle_factory<GetState, SetState> pickle(GetState &&g, SetState &&s) {
     return {std::forward<GetState>(g), std::forward<SetState>(s)};
@@ -2127,6 +2144,7 @@ public:
             is_method(*this),
             arg("state"),
             pos_only());
+        detail::add_pickle_reduce_ex(handle(this->ptr()));
     }
 
     template <typename Func, typename... Extra>
@@ -2241,11 +2259,7 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
     using state = detail::iterator_state<Access, Policy, Iterator, Sentinel, ValueType, Extra...>;
     // TODO: state captures only the types of Extra, not the values
 
-    // For Python < 3.14.0rc1, pycritical_section uses direct mutex locking (same as a unique
-    // lock), which may deadlock during type registration. See detail/internals.h for details.
-#if PY_VERSION_HEX >= 0x030E00C1 // 3.14.0rc1
     PYBIND11_LOCK_INTERNALS(get_internals());
-#endif
     if (!detail::get_type_info(typeid(state), false)) {
         class_<state>(handle(), "iterator", pybind11::module_local())
             .def(
