@@ -730,15 +730,9 @@ struct ItemsViewImpl : public detail::items_view {
 // because the loop body can run Python code that changes the map.
 
 inline bool view_is_abc_set(handle obj) {
-    return isinstance(obj, module_::import("collections.abc").attr("Set"));
-}
-
-inline bool view_contains(handle container, handle item) {
-    int result = PySequence_Contains(container.ptr(), item.ptr());
-    if (result < 0) {
-        throw error_already_set();
-    }
-    return result == 1;
+    // The exact check skips the import for the common case.
+    return PyAnySet_Check(obj.ptr()) != 0
+           || isinstance(obj, module_::import("collections.abc").attr("Set"));
 }
 
 inline void view_add(set &result, handle item) {
@@ -751,16 +745,17 @@ inline void view_add(set &result, handle item) {
 inline set view_filter(const object &iterable, handle container, bool present) {
     set result;
     for (handle item : list(iterable)) {
-        if (view_contains(container, item) == present) {
+        if (container.contains(item) == present) {
             view_add(result, item);
         }
     }
     return result;
 }
 
-inline bool view_is_subset(const object &subset, handle superset) {
-    for (handle item : list(subset)) {
-        if (!view_contains(superset, item)) {
+// True if the membership test in `container` gives `present` for each item of `iterable`.
+inline bool view_all(const object &iterable, handle container, bool present) {
+    for (handle item : list(iterable)) {
+        if (container.contains(item) != present) {
             return false;
         }
     }
@@ -771,41 +766,17 @@ inline object view_compare(const object &view, const object &other, int op) {
     if (!view_is_abc_set(other)) {
         return reinterpret_borrow<object>(Py_NotImplemented);
     }
-    size_t a = len(view);
-    size_t b = len(other);
-    bool result = false;
-    switch (op) {
-        case Py_EQ:
-            result = a == b && view_is_subset(view, other);
-            break;
-        case Py_NE:
-            result = !(a == b && view_is_subset(view, other));
-            break;
-        case Py_LT:
-            result = a < b && view_is_subset(view, other);
-            break;
-        case Py_LE:
-            result = a <= b && view_is_subset(view, other);
-            break;
-        case Py_GT:
-            result = a > b && view_is_subset(other, view);
-            break;
-        default: // Py_GE
-            result = a >= b && view_is_subset(other, view);
-            break;
-    }
-    return bool_(result);
+    bool swap = op == Py_GT || op == Py_GE;
+    const object &subset = swap ? other : view;
+    const object &superset = swap ? view : other;
+    size_t a = len(subset);
+    size_t b = len(superset);
+    bool sizes_ok = op == Py_EQ ? a == b : (op == Py_LE || op == Py_GE) ? a <= b : a < b;
+    return bool_(sizes_ok && view_all(subset, superset, true));
 }
 
 inline set view_union(const object &view, const object &other) {
-    set result;
-    for (handle item : list(view)) {
-        view_add(result, item);
-    }
-    for (handle item : list(other)) {
-        view_add(result, item);
-    }
-    return result;
+    return set(list(view) + list(other));
 }
 
 // An iterable that is not a set has no usable membership test (it can be an iterator).
@@ -817,7 +788,7 @@ inline set view_symmetric_difference(const object &view, const object &other) {
     object rhs = view_as_set(other);
     set result = view_filter(view, rhs, false);
     for (handle item : list(rhs)) {
-        if (!view_contains(view, item)) {
+        if (!view.contains(item)) {
             view_add(result, item);
         }
     }
@@ -830,27 +801,19 @@ void add_view_set_operations(class_<View> &cl) {
     using O = const object &;
     cl.def("__and__", [](O view, O other) { return view_filter(other, view, true); });
     cl.def("__rand__", [](O view, O other) { return view_filter(other, view, true); });
-    cl.def("__or__", [](O view, O other) { return view_union(view, other); });
-    cl.def("__ror__", [](O view, O other) { return view_union(view, other); });
+    cl.def("__or__", &view_union);
+    cl.def("__ror__", &view_union);
     cl.def("__sub__",
            [](O view, O other) { return view_filter(view, view_as_set(other), false); });
     cl.def("__rsub__", [](O view, O other) { return view_filter(other, view, false); });
-    cl.def("__xor__", [](O view, O other) { return view_symmetric_difference(view, other); });
-    cl.def("__rxor__", [](O view, O other) { return view_symmetric_difference(view, other); });
+    cl.def("__xor__", &view_symmetric_difference);
+    cl.def("__rxor__", &view_symmetric_difference);
     cl.def("__eq__", [](O view, O other) { return view_compare(view, other, Py_EQ); });
-    cl.def("__ne__", [](O view, O other) { return view_compare(view, other, Py_NE); });
     cl.def("__lt__", [](O view, O other) { return view_compare(view, other, Py_LT); });
     cl.def("__le__", [](O view, O other) { return view_compare(view, other, Py_LE); });
     cl.def("__gt__", [](O view, O other) { return view_compare(view, other, Py_GT); });
     cl.def("__ge__", [](O view, O other) { return view_compare(view, other, Py_GE); });
-    cl.def("isdisjoint", [](O view, O other) -> bool {
-        for (handle item : list(other)) {
-            if (view_contains(view, item)) {
-                return false;
-            }
-        }
-        return true;
-    });
+    cl.def("isdisjoint", [](O view, O other) { return view_all(other, view, false); });
 }
 
 inline str format_message_key_error_key_object(handle py_key) {
