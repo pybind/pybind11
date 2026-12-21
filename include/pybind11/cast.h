@@ -2416,7 +2416,12 @@ private:
         }
         assert(names_list);
         for (auto &&k : reinterpret_borrow<dict>(kp)) {
-            auto name = str(k.first);
+            // `py::dict` iteration yields borrowed references. Calling `str()` on the key can
+            // remove the entry, so retain the key through conversion and the value until m_args
+            // takes its own reference.
+            const auto key = reinterpret_borrow<object>(k.first);
+            const auto value = reinterpret_borrow<object>(k.second);
+            auto name = str(handle(key)); // Call __str__ even for a str subclass.
             if (names_list.contains(name)) {
 #if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)
                 multiple_values_error();
@@ -2425,7 +2430,7 @@ private:
 #endif
             }
             names_list.append(std::move(name));
-            m_args.push_back_borrow(k.second.ptr());
+            m_args.push_back_borrow(value.ptr());
         }
     }
 

@@ -68,6 +68,30 @@ TEST_SUBMODULE(callbacks, m) {
         return f("positional", 1, **d1, **d2, **d3);
     });
 
+    m.def("test_dict_unpacking_of",
+          [](const py::function &f, const py::dict &d) { return f(**d); });
+
+#if defined(PYBIND11_HAS_DIRECT_STRUCT_ACCESS) && !defined(GRAALVM_PYTHON)
+    // A native tp_str receives a borrowed self.
+    struct NativeStrKey {
+        explicit NativeStrKey(py::function func) : callback(std::move(func)) {}
+        py::function callback;
+    };
+    const auto native_str_setup = py::custom_type_setup([](PyHeapTypeObject *type) {
+        type->ht_type.tp_str = [](PyObject *self) -> PyObject * {
+            try {
+                // Copy the callable because running it can destroy self.
+                const auto callback = py::cast<NativeStrKey &>(py::handle(self)).callback;
+                return callback().release().ptr();
+            } catch (...) {
+                py::detail::try_translate_exceptions();
+                return nullptr;
+            }
+        };
+    });
+    py::class_<NativeStrKey>(m, "NativeStrKey", native_str_setup).def(py::init<py::function>());
+#endif
+
     m.def("test_keyword_args", [](const py::function &f) { return f("x"_a = 10, "y"_a = 20); });
 
     m.def("test_unpacking_and_keywords1", [](const py::function &f) {

@@ -341,6 +341,37 @@ private:
 } // namespace detail
 } // namespace PYBIND11_NAMESPACE
 
+// test_map_caster_item_life_support
+struct MapValueWithCasterCallback {
+    int value = 0;
+};
+
+static thread_local const py::function *map_value_caster_callback = nullptr;
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<MapValueWithCasterCallback> {
+    PYBIND11_TYPE_CASTER(MapValueWithCasterCallback, const_name("int"));
+
+    type_caster() {
+        if (map_value_caster_callback != nullptr) {
+            (*map_value_caster_callback)();
+        }
+    }
+
+    bool load(handle src, bool convert) {
+        make_caster<int> caster;
+        if (!caster.load(src, convert)) {
+            return false;
+        }
+        value.value = cast_op<int>(caster);
+        return true;
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
 template <typename Container>
 py::list copy_strings(const Container &c) {
     py::list out;
@@ -984,6 +1015,14 @@ TEST_SUBMODULE(stl, m) {
             zum += p.first * 1000 + p.second;
         }
         return zum;
+    });
+    m.def("load_map_with_caster_callback", [](const py::dict &d, const py::function &callback) {
+        struct CallbackGuard {
+            const py::function *previous;
+            ~CallbackGuard() { map_value_caster_callback = previous; }
+        } guard{map_value_caster_callback};
+        map_value_caster_callback = &callback;
+        return d.cast<std::map<int, MapValueWithCasterCallback>>().at(1).value;
     });
     m.def("roundtrip_std_vector_int", [](const std::vector<int> &v) { return v; });
     m.def("roundtrip_std_map_str_int", [](const std::map<std::string, int> &m) { return m; });

@@ -902,6 +902,41 @@ def test_pass_std_map_int():
         fn(FakePyMappingItemsWithArg())
 
 
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize("when", ["key_conversion", "value_caster_construction"])
+def test_map_caster_item_life_support(when):
+    # Design background: PR #6096, "Why these lifetime tests are deliberately
+    # implementation-aware".
+    # Clearing the dict drops its reference to the mapped value. Assert before
+    # conversion resumes so a regression fails before a dangling pointer is used.
+    destroyed = []
+
+    class TrackedInt(int):
+        def __del__(self):
+            destroyed.append(None)
+
+    def clear_dict():
+        d.clear()
+        pytest.gc_collect()
+        assert not destroyed
+
+    class ClearDictOnIndex:
+        def __index__(self):
+            clear_dict()
+            return 1
+
+    if when == "key_conversion":
+        d = {ClearDictOnIndex(): TrackedInt(2)}
+        assert m.pass_std_map_int(d) == 1502
+    else:
+        d = {1: TrackedInt(2)}
+        assert m.load_map_with_caster_callback(d, clear_dict) == 2
+
+    assert d == {}
+    pytest.gc_collect()
+    assert destroyed == [None]
+
+
 @pytest.mark.parametrize(
     ("items", "expected_exception"),
     [
