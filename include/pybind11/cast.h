@@ -2303,11 +2303,16 @@ public:
         if (args_has_keyword_or_ds<Ts...>()) {
             list names_list;
 
-            // collect_arguments guarantees this can't be constructed with kwargs before the last
-            // positional so we don't need to worry about Ts... being in anything but normal python
-            // order.
+            // collect_arguments guarantees that plain positional arguments precede keywords, but
+            // * unpacking can follow a keyword. Vectorcall needs all positional arguments first,
+            // so collect in two passes. Each value is forwarded twice, but only one pass uses it.
             using expander = int[];
-            (void) expander{0, (process(names_list, std::forward<Ts>(values)), 0)...};
+            (void) expander{
+                0,
+                (process_if(negation<is_kw<Ts>>(), names_list, std::forward<Ts>(values)), 0)...};
+            (void) expander{0,
+                            // NOLINTNEXTLINE(bugprone-use-after-move)
+                            (process_if(is_kw<Ts>(), names_list, std::forward<Ts>(values)), 0)...};
 
             m_names = reinterpret_steal<tuple>(PyList_AsTuple(names_list.ptr()));
         } else {
@@ -2358,6 +2363,16 @@ public:
     }
 
 private:
+    template <typename T>
+    using is_kw = is_keyword_or_ds<remove_cvref_t<T>>;
+
+    template <typename T>
+    void process_if(std::true_type, list &names_list, T &&x) {
+        process(names_list, std::forward<T>(x));
+    }
+    template <typename T>
+    void process_if(std::false_type, list & /*names_list*/, T && /*x*/) {}
+
     // normal argument, possibly needing conversion
     template <typename T>
     void process(list & /*names_list*/, T &&x) {

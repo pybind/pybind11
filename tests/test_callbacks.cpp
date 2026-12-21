@@ -118,6 +118,11 @@ TEST_SUBMODULE(callbacks, m) {
                  "e"_a = 5);
     });
 
+    m.def("test_unpacking_after_keyword", [](const py::function &f) {
+        auto kwargs = py::dict("z"_a = 5);
+        return f(0, "x"_a = 1, *py::make_tuple(2, 3), "y"_a = 4, *py::make_tuple(6), **kwargs);
+    });
+
     m.def("test_unpacking_error1", [](const py::function &f) {
         auto kwargs = py::dict("x"_a = 3);
         return f("x"_a = 1, "y"_a = 2, **kwargs); // duplicate ** after keyword
