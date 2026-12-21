@@ -2394,6 +2394,16 @@ private:
             }
             return;
         }
+#else
+        // Function calls, but cheaper than the iterator protocol.
+        if (PyTuple_CheckExact(ap.ptr())) {
+            const ssize_t n = PyTuple_Size(ap.ptr());
+            m_args.reserve(m_args.size() + static_cast<size_t>(n));
+            for (ssize_t i = 0; i < n; ++i) {
+                m_args.push_back_borrow(PyTuple_GetItem(ap.ptr(), i));
+            }
+            return;
+        }
 #endif
         for (auto a : ap) {
             m_args.push_back_borrow(a.ptr());
