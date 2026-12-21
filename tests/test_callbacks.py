@@ -91,7 +91,6 @@ def test_keyword_args_and_generalized_unpacking():
     )
 
 
-@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 def test_args_unpacking_of():
     def f(*args):
         return args
@@ -120,6 +119,7 @@ def test_args_unpacking_of():
         m.test_args_unpacking_of(f, 1)
 
 
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 def test_dict_unpacking_item_life_support():
     # py::dict iteration hands the argument collector borrowed references, and the key is
     # turned into a str before the value is borrowed for the call, so a __str__ that clears

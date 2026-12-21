@@ -2378,22 +2378,19 @@ private:
         if (!ap) {
             return;
         }
+#if defined(PYBIND11_HAS_DIRECT_STRUCT_ACCESS)
         // Exact types only: a subclass can override __iter__.
-        if (PyTuple_CheckExact(ap.ptr())) {
-            const auto n = static_cast<size_t>(PyTuple_GET_SIZE(ap.ptr()));
+        bool fast = PyTuple_CheckExact(ap.ptr());
+#    if !defined(Py_GIL_DISABLED)
+        // No Python code runs in the loop below, so the list cannot change under the GIL.
+        fast = fast || PyList_CheckExact(ap.ptr());
+#    endif
+        if (fast) {
+            const auto n = static_cast<size_t>(PySequence_Fast_GET_SIZE(ap.ptr()));
+            PyObject **items = PySequence_Fast_ITEMS(ap.ptr());
             m_args.reserve(m_args.size() + n);
             for (size_t i = 0; i < n; ++i) {
-                m_args.push_back_borrow(PyTuple_GET_ITEM(ap.ptr(), static_cast<ssize_t>(i)));
-            }
-            return;
-        }
-#if !defined(Py_GIL_DISABLED)
-        // No Python code runs in this loop, so the list cannot change under the GIL.
-        if (PyList_CheckExact(ap.ptr())) {
-            const auto n = static_cast<size_t>(PyList_GET_SIZE(ap.ptr()));
-            m_args.reserve(m_args.size() + n);
-            for (size_t i = 0; i < n; ++i) {
-                m_args.push_back_borrow(PyList_GET_ITEM(ap.ptr(), static_cast<ssize_t>(i)));
+                m_args.push_back_borrow(items[i]);
             }
             return;
         }
