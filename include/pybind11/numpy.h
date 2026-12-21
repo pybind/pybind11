@@ -411,6 +411,8 @@ struct npy_api {
     npy_api_fn<int(::tagPyArrayObject *, PyObject *), int(PyObject *, PyObject *)>
         PyArray_SetBaseObject_;
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
+    // NumPy compiles these functions with the full CPython C API. Its abi3t
+    // headers expose different struct tags to callers.
     npy_api_fn<::tagPyArrayObject_fields *(const ::tagPyArrayObject *),
                PyArray_Proxy *(const PyObject *)>
         _PyArray_GET_ITEM_DATA_;
