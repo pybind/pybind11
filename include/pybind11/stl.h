@@ -299,15 +299,14 @@ private:
         value_casters.clear();
         reserve_maybe(d, &value);
         for (const auto &it : d) {
+            // `py::dict` iteration yields borrowed references. Retain both before
+            // constructing or using a caster, which can run Python code that removes the item.
+            const auto key = reinterpret_borrow<object>(it.first);
+            const auto mapped = reinterpret_borrow<object>(it.second);
             typename element_casters<Key>::slot kslot(key_casters);
             typename element_casters<Value>::slot vslot(value_casters);
             key_conv &kconv = kslot.caster;
             value_conv &vconv = vslot.caster;
-            // `py::dict` iteration yields borrowed references, and loading the key can run
-            // arbitrary Python code (`__index__`, `__float__`, `__eq__`, ...) that removes the
-            // item from the dict. Hold both alive while the casters are in use.
-            const auto key = reinterpret_borrow<object>(it.first);
-            const auto mapped = reinterpret_borrow<object>(it.second);
             if (!kconv.load(key, convert) || !vconv.load(mapped, convert)) {
                 return false;
             }
