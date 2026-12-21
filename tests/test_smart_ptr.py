@@ -341,9 +341,9 @@ def test_shared_ptr_gc():
         assert i == v.value()
 
 
-# Issue #3851: a holder without element_type, and a holder with a non-polymorphic
-# base element_type.
-@pytest.mark.parametrize("cls", [m.SftCustomHolder, m.SftElemDerived])
+# Issue #3851: a holder without element_type, and holders with a non-polymorphic
+# base or intermediate element_type.
+@pytest.mark.parametrize("cls", [m.SftCustomHolder, m.SftElemDerived, m.SftElemLeaf])
 def test_shared_from_this_custom_holder(cls):
     assert cls() is not None
     assert cls.existing_use_count() == 1

@@ -1735,8 +1735,10 @@ private:
     }
 
     // A non-polymorphic base can make the dynamic cast ill-formed. When the holder
-    // wants the bound type, the registered pointer already has the right adjustment.
-    template <typename E, typename T, detail::enable_if_t<std::is_same<E, type_>::value, int> = 0>
+    // wants the bound type or one of its bases, the registered pointer converts to it.
+    template <typename E,
+              typename T,
+              detail::enable_if_t<std::is_convertible<type_ *, E *>::value, int> = 0>
     static std::shared_ptr<E>
     cast_shared_owner(type_ *value, const std::shared_ptr<T> &owner, ...) {
         // Aliasing an empty owner can still yield a non-null pointer. Return

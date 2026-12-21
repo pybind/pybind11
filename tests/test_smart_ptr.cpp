@@ -314,22 +314,34 @@ struct SftElemDerived : SftElemBase {
     }
 };
 
-template <typename T>
+// The element_type is an intermediate class: not the bound type, and not the
+// enable_shared_from_this base.
+struct SftElemMid : SftElemBase {};
+struct SftElemLeaf : SftElemMid {
+    static std::shared_ptr<SftElemLeaf> &existing() {
+        static auto *sp = new std::shared_ptr<SftElemLeaf>(new SftElemLeaf());
+        return *sp;
+    }
+};
+
+template <typename T, typename E = SftElemBase>
 class shared_ptr_with_base_element_type {
-    std::shared_ptr<SftElemBase> ptr_;
+    std::shared_ptr<E> ptr_;
 
     // Keep the shared_ptr constructor private to exercise access through class_.
-    friend class py::class_<T, shared_ptr_with_base_element_type<T>>;
-    explicit shared_ptr_with_base_element_type(std::shared_ptr<SftElemBase> ptr)
-        : ptr_(std::move(ptr)) {}
+    friend class py::class_<T, shared_ptr_with_base_element_type<T, E>>;
+    explicit shared_ptr_with_base_element_type(std::shared_ptr<E> ptr) : ptr_(std::move(ptr)) {}
 
 public:
-    using element_type = SftElemBase;
+    using element_type = E;
 
     shared_ptr_with_base_element_type() = default;
     explicit shared_ptr_with_base_element_type(T *ptr) : ptr_(ptr) {}
     T *get() const { return static_cast<T *>(ptr_.get()); }
 };
+
+template <typename T>
+using shared_ptr_with_mid_element_type = shared_ptr_with_base_element_type<T, SftElemMid>;
 
 // Using virtual inheritance here makes the test stronger: it rules out a
 // static downcast as a fallback when the non-polymorphic base prevents a
@@ -481,6 +493,7 @@ PYBIND11_DECLARE_HOLDER_TYPE(T, const_only_shared_ptr<T>, true)
 PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_as_custom_holder<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_without_element_type<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_with_base_element_type<T>, )
+PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_with_mid_element_type<T>, )
 // The following is not required anymore for std::shared_ptr, but it should compile without error:
 PYBIND11_DECLARE_HOLDER_TYPE(T, std::shared_ptr<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, huge_unique_ptr<T>, )
@@ -659,6 +672,11 @@ TEST_SUBMODULE(smart_ptr, m) {
         .def(py::init<>())
         .def_static("get_existing", []() { return SftElemDerived::existing().get(); })
         .def_static("existing_use_count", []() { return SftElemDerived::existing().use_count(); });
+
+    py::class_<SftElemLeaf, shared_ptr_with_mid_element_type<SftElemLeaf>>(m, "SftElemLeaf")
+        .def(py::init<>())
+        .def_static("get_existing", []() { return SftElemLeaf::existing().get(); })
+        .def_static("existing_use_count", []() { return SftElemLeaf::existing().use_count(); });
 
     // test_shared_from_this_nonpolymorphic_virtual_base
     using VirtualHolder = shared_ptr_without_element_type<SftWithNonPolymorphicVirtualBase>;
