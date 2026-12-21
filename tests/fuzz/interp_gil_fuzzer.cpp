@@ -30,11 +30,11 @@
 // (one byte each, first op = last byte); strings from the FRONT
 // (ConsumeRandomLengthString(64)).
 
-#include <pybind11/pybind11.h>
 #include <pybind11/embed.h>
 #include <pybind11/eval.h>
 #include <pybind11/gil.h>
 #include <pybind11/iostream.h>
+#include <pybind11/pybind11.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -191,8 +191,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                             // Wrong sum for a fixed program: interpreter/eval
                             // fixture problem. Fail replay so the offending
                             // input is identified.
-                            std::fprintf(stderr,
-                                "interp_gil_fuzzer: eval arithmetic mismatch\n");
+                            std::fprintf(stderr, "interp_gil_fuzzer: eval arithmetic mismatch\n");
                             abort();
                         }
                         break;
@@ -206,7 +205,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         py::object lo = py::dict();
                         lo[py::str("fza")] = a;
                         lo[py::str("fzb")] = s;
-                        (void) py::eval<py::eval_statements>(py::str("fzc = fza\nfzd = fzb"), glo, lo);
+                        (void) py::eval<py::eval_statements>(
+                            py::str("fzc = fza\nfzd = fzb"), glo, lo);
                         break;
                     }
                     case kEvalSingleStatement: {
@@ -215,7 +215,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         py::object glo = py::dict(); // fresh namespace
                         py::object lo = py::dict();
                         lo[py::str("fza")] = a;
-                        (void) py::eval<py::eval_single_statement>(py::str("fzc = fza * 2"), glo, lo);
+                        (void) py::eval<py::eval_single_statement>(
+                            py::str("fzc = fza * 2"), glo, lo);
                         break;
                     }
                     case kExecLocals: {
@@ -225,7 +226,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         py::dict locs;
                         locs[py::str("fzv")] = fzv;
                         locs[py::str("fzs")] = py::str(fzs);
-                        (void) py::exec(py::str("fz_r = fzv + len(fzs)"), py::dict(), locs); // fresh namespace
+                        (void) py::exec(
+                            py::str("fz_r = fzv + len(fzs)"), py::dict(), locs); // fresh namespace
                         break;
                     }
                     case kEvalFile: {
@@ -233,8 +235,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         // private per-process temp file (parallel workers
                         // must not share a fixed name).
                         const int a = next_int(fdp);
-                        const std::string code =
-                            "fz_a = " + std::to_string(a) + "\nfz_b = fz_a * 2\n";
+                        const std::string code
+                            = "fz_a = " + std::to_string(a) + "\nfz_b = fz_a * 2\n";
                         std::string path = eval_file_path("fuzz");
                         {
                             std::ofstream f(path, std::ios::binary | std::ios::trunc);
@@ -256,10 +258,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                         // redirect's Python-side text layer. Decoding with
                         // "replace" yields valid UTF-8, so the write below
                         // and the comparison are exact.
-                        const std::string text
-                            = py::bytes(next_str(fdp))
-                                  .attr("decode")("utf-8", "replace")
-                                  .cast<std::string>();
+                        const std::string text = py::bytes(next_str(fdp))
+                                                     .attr("decode")("utf-8", "replace")
+                                                     .cast<std::string>();
                         // Fresh Python-side capture buffer: the estream
                         // redirect forwards the redirected C++ writes into
                         // it, so its contents prove the chain works.
@@ -273,8 +274,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                             // A broken redirect chain drops or mangles the
                             // redirected writes: fail replay so the offending
                             // input is identified.
-                            std::fprintf(stderr,
-                                "interp_gil_fuzzer: captured output mismatch\n");
+                            std::fprintf(stderr, "interp_gil_fuzzer: captured output mismatch\n");
                             abort();
                         }
                         break;
