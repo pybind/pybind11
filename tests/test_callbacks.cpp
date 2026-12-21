@@ -14,6 +14,30 @@
 
 #include <thread>
 
+#if !defined(PYBIND11_DETAILED_ERROR_MESSAGES) // the detailed messages need typeid
+// Compile-only check: a call argument can be a reference to a type that is never complete.
+namespace test_callbacks {
+struct IncompleteArg;
+} // namespace test_callbacks
+
+namespace pybind11 {
+namespace detail {
+template <>
+struct type_caster<test_callbacks::IncompleteArg> {
+    static handle cast(const test_callbacks::IncompleteArg &, return_value_policy, handle) {
+        return none().release();
+    }
+};
+} // namespace detail
+} // namespace pybind11
+
+namespace test_callbacks {
+inline py::object call_with_incomplete_arg(const py::function &f, IncompleteArg &x) {
+    return f(x);
+}
+} // namespace test_callbacks
+#endif
+
 namespace test_callbacks {
 namespace boost_histogram { // See PR #5580
 
