@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections.abc
 import sys
 
 import pytest
@@ -322,6 +323,66 @@ def test_map_items_view_unhashable_values():
         _ = items | [(2, 3)]
     with pytest.raises(TypeError):
         _ = items < [(1, [])]
+
+    # Only the items in the result are hashed
+    assert items ^ mm.items() == set()
+    assert items - mm.items() == set()
+    with pytest.raises(TypeError):
+        _ = items & mm.items()
+    mm[2] = []
+    with pytest.raises(TypeError):
+        _ = items & mm.items()
+
+
+def test_map_view_abc():
+    mm = m.MapIntObject()
+    mm[1] = "a"
+    assert isinstance(mm.keys(), collections.abc.KeysView)
+    assert isinstance(mm.values(), collections.abc.ValuesView)
+    assert isinstance(mm.items(), collections.abc.ItemsView)
+
+    items = mm.items()
+    assert (1, "a") in items
+    assert (1, "b") not in items
+    assert (2, "a") not in items
+    assert ("x", "a") not in items
+    assert (1,) not in items
+    assert 1 not in items
+
+
+def test_map_view_mutation_during_set_operations():
+    mm = m.MapIntObject()
+
+    class Eraser:
+        def __eq__(self, other):
+            for k in list(mm):
+                del mm[k]
+            return True
+
+        def __hash__(self):
+            for k in list(mm):
+                del mm[k]
+            return 0
+
+    def fill():
+        for i in range(50):
+            mm[i] = Eraser()
+        return dict.fromkeys(range(50), 0).items()
+
+    for op in (
+        lambda a, b: a == b,
+        lambda a, b: b == a,
+        lambda a, b: a <= b,
+        lambda a, b: a >= b,
+        lambda a, b: a.isdisjoint(b),
+        lambda a, b: a & b,
+        lambda a, b: a | b,
+        lambda a, b: a - b,
+        lambda a, b: a ^ b,
+        lambda a, _: a ^ mm.items(),
+    ):
+        # Must not crash; the result is not specified
+        op(mm.items(), fill())
 
 
 def test_map_string_double_const():
