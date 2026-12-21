@@ -19,6 +19,7 @@
 #include <pybind11/typing.h>
 
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -349,6 +350,15 @@ py::list copy_strings(const Container &c) {
     return out;
 }
 
+#ifdef PYBIND11_HAS_FILESYSTEM
+template <typename Char>
+struct ThrowingPath {
+    using value_type = Char;
+
+    void operator=(const Char *) { throw std::runtime_error("path assignment failed"); }
+};
+#endif
+
 TEST_SUBMODULE(stl, m) {
     // test_vector
     m.def("cast_vector", []() { return std::vector<int>{1}; });
@@ -628,6 +638,10 @@ TEST_SUBMODULE(stl, m) {
 #ifdef PYBIND11_HAS_FILESYSTEM
     // test_fs_path
     m.attr("has_filesystem") = true;
+    m.def("throw_in_path_assignment", [](py::handle path, bool wide) {
+        return wide ? py::detail::path_caster<ThrowingPath<wchar_t>>{}.load(path, true)
+                    : py::detail::path_caster<ThrowingPath<char>>{}.load(path, true);
+    });
     m.def("parent_path", [](const std::filesystem::path &path) { return path.parent_path(); });
     m.def("parent_paths", [](const std::vector<std::filesystem::path> &paths) {
         std::vector<std::filesystem::path> result;
