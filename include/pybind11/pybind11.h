@@ -1730,6 +1730,24 @@ private:
         using type = typename H::element_type;
     };
 
+    template <typename E, typename T>
+    static auto cast_shared_owner(type_ *, const std::shared_ptr<T> &owner, int)
+        -> decltype(dynamic_cast<E *>(std::declval<T *>()), std::shared_ptr<E>()) {
+        return std::dynamic_pointer_cast<E>(owner);
+    }
+
+    // A non-polymorphic base can make the dynamic cast ill-formed. When the holder
+    // wants the bound type or one of its bases, the registered pointer converts to it.
+    template <typename E,
+              typename T,
+              detail::enable_if_t<std::is_convertible<type_ *, E *>::value, int> = 0>
+    static std::shared_ptr<E>
+    cast_shared_owner(type_ *value, const std::shared_ptr<T> &owner, ...) {
+        // Aliasing an empty owner can still yield a non-null pointer. Return
+        // an empty shared_ptr so init_holder decides whether to take ownership.
+        return owner ? std::shared_ptr<E>(owner, value) : std::shared_ptr<E>();
+    }
+
     /// Initialize holder object, variant 1: object derives from enable_shared_from_this and the
     /// holder can be constructed from a std::shared_ptr. Check construction in class_
     /// so private constructors accessible through friendship are considered.
@@ -1742,8 +1760,8 @@ private:
                             const holder_type * /* unused */,
                             const std::enable_shared_from_this<T> * /* dummy */) {
 
-        auto sh = std::dynamic_pointer_cast<E>(
-            detail::try_get_shared_from_this(v_h.value_ptr<type>()));
+        auto *value = v_h.value_ptr<type>();
+        auto sh = cast_shared_owner<E>(value, detail::try_get_shared_from_this(value), 0);
         if (sh) {
             new (std::addressof(v_h.holder<holder_type>())) holder_type(std::move(sh));
             v_h.set_holder_constructed();
