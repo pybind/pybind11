@@ -470,6 +470,31 @@ def test_fs_path():
 
 
 @pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize(
+    ("path_value", "wide"),
+    [(b"foo/bar", False), ("foo/bar", True)],
+    ids=["narrow", "wide"],
+)
+def test_fs_path_releases_references_when_assignment_throws(path_value, wide):
+    destroyed = []
+
+    class TrackedPath(type(path_value)):
+        def __del__(self):
+            destroyed.append(None)
+
+    class PathLike:
+        def __fspath__(self):
+            return TrackedPath(path_value)
+
+    with pytest.raises(RuntimeError, match="^path assignment failed$"):
+        m.throw_in_path_assignment(PathLike(), wide)
+
+    pytest.gc_collect()
+    assert destroyed == [None]
+
+
+@pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
 def test_path_typing(doc):
     # Single argument
     assert (
