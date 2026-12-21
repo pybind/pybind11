@@ -6,6 +6,10 @@ on:
     - cron: "47 6 * * 3,5"
   workflow_dispatch:
   pull_request:
+    paths-ignore:
+    - "docs/**"
+    - "**.md"
+    - "README.rst"
     branches:
     - master
     - stable
@@ -25,7 +29,7 @@ jobs:
         submodules: true
         fetch-depth: 0
 
-    - uses: pypa/cibuildwheel@v4.3.5
+    - uses: pypa/cibuildwheel@v4.4.0
       env:
         PYODIDE_BUILD_EXPORTS: whole_archive
       with:
@@ -33,7 +37,7 @@ jobs:
         only: cp314-pyodide_wasm32
 
   build-ios:
-    name: iOS wheel ${{ matrix.runs-on }}
+    name: iOS wheel • ${{ matrix.runs-on }}
     runs-on: ${{ matrix.runs-on }}
     strategy:
       fail-fast: false
@@ -51,10 +55,7 @@ jobs:
         submodules: true
         fetch-depth: 0
 
-    # We have to uninstall first because GH is now using a local tap to build cmake<4, iOS needs cmake>=4
-    - run: brew uninstall cmake && brew install cmake
-
-    - uses: pypa/cibuildwheel@v4.3.5
+    - uses: pypa/cibuildwheel@v4.4.0
       env:
         CIBW_PLATFORM: ios
         CIBW_BUILD: ${{ matrix.build }}
@@ -63,19 +64,19 @@ jobs:
         package-dir: tests
 
   build-android:
-    name: Android wheel ${{ matrix.runs-on }}
+    name: Android wheel • ${{ matrix.runs-on }}
     runs-on: ${{ matrix.runs-on }}
     strategy:
       fail-fast: false
       matrix:
         include:
-        # macOS can only build, so one Python version each is enough there
-        - runs-on: macos-latest
-          build: cp314-*
+        # macOS can only build, so one Python version is enough there
         - runs-on: macos-15-intel
           build: cp313-*
         - runs-on: ubuntu-latest
-          build: "*"
+          # Cross-build the CPython 3.14 ARM64 wheel on the existing runner.
+          build: "*-android_x86_64 cp314-android_arm64_v8a"
+          archs: "x86_64 arm64_v8a"
     steps:
     - uses: actions/checkout@v7
       with:
@@ -87,9 +88,10 @@ jobs:
       if: contains(matrix.runs-on, 'macos')
       run: echo "CIBW_TEST_COMMAND=" >> "$GITHUB_ENV"
 
-    - uses: pypa/cibuildwheel@v4.3.5
+    - uses: pypa/cibuildwheel@v4.4.0
       env:
         CIBW_PLATFORM: android
+        CIBW_ARCHS_ANDROID: ${{ matrix.archs || 'auto' }}
         CIBW_BUILD: ${{ matrix.build }}
       with:
         package-dir: tests

@@ -82,20 +82,18 @@ def test_local_bindings():
     assert cm.local_value(i1) == 5
 
 
-def test_cross_module_legacy_handle_base():
+def test_cross_module_handle_base():
     """A zero-offset handle-bound child keeps loading across extension modules."""
     import pybind11_cross_module_tests as cm
 
-    # The second extension supplies the registration metadata of a legacy handle
-    # binding. The conversion itself runs in the main extension.
-    legacy = cm.LegacyHandleChild()
-    assert m.load_legacy_handle_base(legacy) == 42
+    child = cm.CrossModuleHandleChild()
+    assert m.load_cross_module_handle_base(child) == 42
 
     # Register a typed polymorphic sibling with the same base. This test only
     # exercises the effect of that registration on the original child's load.
     m.register_polymorphic_sibling()
-    assert m.PolymorphicSibling.__base__ is cm.LegacyHandleBase
-    assert m.load_legacy_handle_base(legacy) == 42
+    assert m.PolymorphicSibling.__base__ is cm.CrossModuleHandleBase
+    assert m.load_cross_module_handle_base(child) == 42
 
 
 def test_nonlocal_failure():

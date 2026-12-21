@@ -415,6 +415,17 @@ TEST_SUBMODULE(pytypes, m) {
         return capsule;
     });
 
+    m.def("capsule_get_pointer_function_type", []() {
+        // get_pointer<T>() must accept a function type T, e.g. a function pointer
+        // stored in a capsule by Cython's __pyx_capi__ (#5116).
+        using fn_t = int(int);
+        fn_t *fn_in = [](int x) { return x + 1; };
+        py::capsule capsule(reinterpret_cast<void *>(fn_in));
+        fn_t *fn_out = capsule.get_pointer<fn_t>();
+        fn_t *fn_implicit = capsule; // operator T *()
+        return std::make_pair(fn_out(41), fn_implicit(41));
+    });
+
     m.def("return_capsule_with_explicit_nullptr_dtor", []() {
         py::print("creating capsule with explicit nullptr dtor");
         return py::capsule(reinterpret_cast<void *>(1234),

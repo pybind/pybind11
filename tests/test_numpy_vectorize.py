@@ -317,3 +317,14 @@ def test_vectorized_noreturn():
     assert x.value == 11
     m.add_to(x, [[1, 1], [2, 3]])
     assert x.value == 18
+
+
+def test_const_ref_passthrough():
+    x = m.NonPODClass(1)
+    assert m.add_const_ref(x, 1) == 2
+    assert m.add_const_ref(x, [1, 2]).tolist() == [2, 3]
+
+
+def test_function_ref_passthrough():
+    assert m.apply_function_ref(4) == 5
+    assert m.apply_function_ref([1, 2]).tolist() == [2, 3]

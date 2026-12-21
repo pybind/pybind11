@@ -14,6 +14,10 @@
 #    error "PYTHON < 3.9 IS UNSUPPORTED. pybind11 v3.0 was the last to support Python 3.8."
 #endif
 
+#if defined(Py_GIL_DISABLED) && PY_VERSION_HEX < 0x030E00C1
+#    error "FREE-THREADED PYTHON < 3.14.0rc1 IS UNSUPPORTED. Use pybind11 v3.1 for Python 3.13t."
+#endif
+
 // Python stable ABI (PEP 384) support. Requires CPython 3.12+ (PyType_FromMetaclass) and a
 // matching Py_LIMITED_API value. See docs/advanced/stable_abi.rst for the feature matrix.
 #if defined(Py_LIMITED_API)
@@ -846,9 +850,12 @@ struct instance {
     PyObject *dict;
 #endif
 
+    /// Allocates the non-simple storage for `tinfo`. The result is null for the simple layout.
+    static nonsimple_values_and_holders allocate_layout(const std::vector<type_info *> &tinfo);
+
     /// Initializes all of the above type/values/holders data (but not the instance values
-    /// themselves)
-    void allocate_layout();
+    /// themselves) and takes ownership of `storage` from allocate_layout()
+    void init_layout(const nonsimple_values_and_holders &storage) noexcept;
 
     /// Destroys/deallocates all of the above
     void deallocate_layout();
@@ -867,16 +874,20 @@ struct instance {
 static_assert(std::is_standard_layout<instance>::value,
               "Internal error: `pybind11::detail::instance` is not standard layout!");
 
+inline instance *get_instance(PyObject *obj, Py_ssize_t offset) noexcept {
+    return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + offset);
+}
+
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
 /// Offset of the `instance` data (PEP 697 type data) from the start of the Python object.
 Py_ssize_t instance_data_offset();
-inline instance *get_instance(PyObject *obj) {
-    return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + instance_data_offset());
-}
+inline instance *get_instance(PyObject *obj) { return get_instance(obj, instance_data_offset()); }
 inline PyObject *instance_object(instance *inst) {
     return reinterpret_cast<PyObject *>(reinterpret_cast<char *>(inst) - instance_data_offset());
 }
 #else
+// make_object_base_type() gives the instance a layout starting with PyObject_HEAD.
+constexpr Py_ssize_t instance_data_offset() noexcept { return 0; }
 inline instance *get_instance(PyObject *obj) { return reinterpret_cast<instance *>(obj); }
 inline PyObject *instance_object(instance *inst) { return reinterpret_cast<PyObject *>(inst); }
 #endif
@@ -1370,8 +1381,8 @@ struct format_descriptor<
 PYBIND11_NAMESPACE_BEGIN(detail)
 // Returns the index of the given type in the type char array below, and in the list in numpy.h
 // The order here is: bool; 8 ints ((signed,unsigned)x(8,16,32,64)bits); float,double,long double;
-// complex float,double,long double.  Note that the long double types only participate when long
-// double is actually longer than double (it isn't under MSVC).
+// complex float,double,long double.  The indices for double and long double are distinct
+// even when the two types have the same size (as on MSVC).
 // NB: not only the string below but also complex.h and numpy.h rely on this order.
 template <typename T, typename SFINAE = void>
 struct is_fmt_numeric {

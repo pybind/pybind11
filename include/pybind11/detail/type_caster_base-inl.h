@@ -243,40 +243,8 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle get_type_handle(const std::type_in
 #if !defined(PYBIND11_OPAQUE_PYOBJECT) // the registry goes through PyWeakref_GetRef() instead
 PYBIND11_INLINE bool try_incref(PyObject *obj) {
     // Tries to increment the reference count of an object if it's not zero.
-#    if defined(Py_GIL_DISABLED) && PY_VERSION_HEX >= 0x030E00A4
+#    if defined(Py_GIL_DISABLED)
     return PyUnstable_TryIncRef(obj);
-#    elif defined(Py_GIL_DISABLED)
-    // See
-    // https://github.com/python/cpython/blob/d05140f9f77d7dfc753dd1e5ac3a5962aaa03eff/Include/internal/pycore_object.h#L761
-    uint32_t local = _Py_atomic_load_uint32_relaxed(&obj->ob_ref_local);
-    local += 1;
-    if (local == 0) {
-        // immortal
-        return true;
-    }
-    if (_Py_IsOwnedByCurrentThread(obj)) {
-        _Py_atomic_store_uint32_relaxed(&obj->ob_ref_local, local);
-#        ifdef Py_REF_DEBUG
-        _Py_INCREF_IncRefTotal();
-#        endif
-        return true;
-    }
-    Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&obj->ob_ref_shared);
-    for (;;) {
-        // If the shared refcount is zero and the object is either merged
-        // or may not have weak references, then we cannot incref it.
-        if (shared == 0 || shared == _Py_REF_MERGED) {
-            return false;
-        }
-
-        if (_Py_atomic_compare_exchange_ssize(
-                &obj->ob_ref_shared, &shared, shared + (1 << _Py_REF_SHARED_SHIFT))) {
-#        ifdef Py_REF_DEBUG
-            _Py_INCREF_IncRefTotal();
-#        endif
-            return true;
-        }
-    }
 #    else
     assert(Py_REFCNT(obj) > 0);
     Py_INCREF(obj);
@@ -364,9 +332,8 @@ instance::get_value_and_holder(const type_info *find_type /*= nullptr default in
 #endif
 }
 
-PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void instance::allocate_layout() {
-    const auto &tinfo = all_type_info(Py_TYPE(instance_object(this)));
-
+PYBIND11_NOINLINE_ATTR PYBIND11_INLINE nonsimple_values_and_holders
+instance::allocate_layout(const std::vector<type_info *> &tinfo) {
     const size_t n_types = tinfo.size();
 
     if (n_types == 0) {
@@ -374,40 +341,46 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void instance::allocate_layout() {
             "instance allocation failed: new instance has no pybind11-registered base types");
     }
 
-    simple_layout
-        = n_types == 1 && tinfo.front()->holder_size_in_ptrs <= instance_simple_holder_in_ptrs();
-
     // Simple path: no python-side multiple inheritance, and a small-enough holder
+    if (n_types == 1 && tinfo.front()->holder_size_in_ptrs <= instance_simple_holder_in_ptrs()) {
+        return {nullptr, nullptr};
+    }
+
+    // multiple base types or a too-large holder
+    // Allocate space to hold: [v1*][h1][v2*][h2]...[bb...] where [vN*] is a value pointer,
+    // [hN] is the (uninitialized) holder instance for value N, and [bb...] is a set of bool
+    // values that tracks whether each associated holder has been initialized.  Each [block] is
+    // padded, if necessary, to an integer multiple of sizeof(void *).
+    size_t space = 0;
+    for (auto *t : tinfo) {
+        space += 1;                      // value pointer
+        space += t->holder_size_in_ptrs; // holder instance
+    }
+    size_t flags_at = space;
+    space += size_in_ptrs(n_types); // status bytes (holder_constructed and
+                                    // instance_registered)
+
+    // Allocate space for flags, values, and holders, and initialize it to 0 (flags and values,
+    // in particular, need to be 0).  Use Python's memory allocation
+    // functions: Python is using pymalloc, which is designed to be
+    // efficient for small allocations like the one we're doing here;
+    // for larger allocations they are just wrappers around malloc.
+    // TODO: is this still true for pure Python 3.6?
+    auto **values_and_holders = static_cast<void **>(PyMem_Calloc(space, sizeof(void *)));
+    if (!values_and_holders) {
+        throw std::bad_alloc();
+    }
+    return {values_and_holders, reinterpret_cast<std::uint8_t *>(&values_and_holders[flags_at])};
+}
+
+PYBIND11_INLINE void instance::init_layout(const nonsimple_values_and_holders &storage) noexcept {
+    simple_layout = storage.values_and_holders == nullptr;
     if (simple_layout) {
         simple_value_holder[0] = nullptr;
         simple_holder_constructed = false;
         simple_instance_registered = false;
-    } else { // multiple base types or a too-large holder
-        // Allocate space to hold: [v1*][h1][v2*][h2]...[bb...] where [vN*] is a value pointer,
-        // [hN] is the (uninitialized) holder instance for value N, and [bb...] is a set of bool
-        // values that tracks whether each associated holder has been initialized.  Each [block] is
-        // padded, if necessary, to an integer multiple of sizeof(void *).
-        size_t space = 0;
-        for (auto *t : tinfo) {
-            space += 1;                      // value pointer
-            space += t->holder_size_in_ptrs; // holder instance
-        }
-        size_t flags_at = space;
-        space += size_in_ptrs(n_types); // status bytes (holder_constructed and
-                                        // instance_registered)
-
-        // Allocate space for flags, values, and holders, and initialize it to 0 (flags and values,
-        // in particular, need to be 0).  Use Python's memory allocation
-        // functions: Python is using pymalloc, which is designed to be
-        // efficient for small allocations like the one we're doing here;
-        // for larger allocations they are just wrappers around malloc.
-        // TODO: is this still true for pure Python 3.6?
-        nonsimple.values_and_holders = static_cast<void **>(PyMem_Calloc(space, sizeof(void *)));
-        if (!nonsimple.values_and_holders) {
-            throw std::bad_alloc();
-        }
-        nonsimple.status
-            = reinterpret_cast<std::uint8_t *>(&nonsimple.values_and_holders[flags_at]);
+    } else {
+        nonsimple = storage;
     }
     owned = true;
     old_style_init_active = false;

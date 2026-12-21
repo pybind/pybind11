@@ -51,14 +51,15 @@ jobs:
         id: boost
         background: true
         shell: bash
+        # Homebrew has no Intel bottles, so it builds from source there
         run: |
-          case "$RUNNER_OS" in
-            Linux) sudo apt-get update && sudo apt-get install -y libboost-dev ;;
-            macOS) brew install boost ;;
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-*) sudo apt-get update && sudo apt-get install -y libboost-dev ;;
+            macOS-ARM64) brew install boost ;;
           esac
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 

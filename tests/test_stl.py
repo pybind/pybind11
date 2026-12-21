@@ -470,6 +470,31 @@ def test_fs_path():
 
 
 @pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize(
+    ("path_value", "wide"),
+    [(b"foo/bar", False), ("foo/bar", True)],
+    ids=["narrow", "wide"],
+)
+def test_fs_path_releases_references_when_assignment_throws(path_value, wide):
+    destroyed = []
+
+    class TrackedPath(type(path_value)):
+        def __del__(self):
+            destroyed.append(None)
+
+    class PathLike:
+        def __fspath__(self):
+            return TrackedPath(path_value)
+
+    with pytest.raises(RuntimeError, match="^path assignment failed$"):
+        m.throw_in_path_assignment(PathLike(), wide)
+
+    pytest.gc_collect()
+    assert destroyed == [None]
+
+
+@pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
 def test_path_typing(doc):
     # Single argument
     assert (
@@ -535,6 +560,50 @@ def test_variant_monostate(doc):
         doc(m.load_monostate_variant)
         == "load_monostate_variant(arg0: None | typing.SupportsInt | typing.SupportsIndex | str) -> str"
     )
+
+
+@pytest.mark.skipif(not hasattr(m, "load_assign_only_variant"), reason="no <variant>")
+def test_variant_assign_only():
+    """Custom variants can accept an alternative by assignment only"""
+    assert m.load_assign_only_variant(1) == "int"
+    assert m.load_assign_only_variant(1.5) == "double"
+    assert m.cast_assign_only_variant() == 2.5
+    # A derived caster can write `value` as the variant type.
+    assert m.load_direct_variant(1) == "int"
+    assert m.load_direct_variant(1.5) == "double"
+
+
+@pytest.mark.skipif(not hasattr(m, "load_no_default_variant"), reason="no <variant>")
+def test_variant_no_default_ctor():
+    obj = m.make_no_default_variant(7)
+    assert obj.val == 7
+    for f in (
+        m.load_no_default_variant,
+        m.load_no_default_variant_ref,
+        m.load_no_default_variant_rref,
+        m.load_no_default_variant_ptr,
+    ):
+        assert f(obj) == "NoDefaultCtor"
+        assert f("x") == "std::string"
+    with pytest.raises(TypeError):
+        m.load_no_default_variant(1)
+
+
+@pytest.mark.skipif(not hasattr(m, "VariantSource"), reason="no <variant>")
+def test_variant_no_default_ctor_self_alias():
+    class Source(m.VariantSource):
+        def __init__(self):
+            super().__init__()
+            self.obj = m.TrackedAlternative(3)
+
+        def get(self):
+            return self.obj
+
+    source = Source()
+    # The object now refers to the alternative in the override caster.
+    source.obj = m.variant_source_alternative(source)
+    assert m.variant_source_alternative(source).val == 3
+    assert m.tracked_dead_copies() == 0
 
 
 def test_vec_of_reference_wrapper():

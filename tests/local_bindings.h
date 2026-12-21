@@ -84,7 +84,7 @@ public:
 } // namespace pets
 
 // A non-polymorphic base shared across extensions by the handle-bound child and its sibling.
-struct LegacyHandleBase {
+struct CrossModuleHandleBase {
     int value = 42;
 };
 

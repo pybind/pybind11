@@ -554,8 +554,10 @@ protected:
     static void destruct(detail::function_record *rec, bool free_strings = true);
 
     /// Main dispatch logic for calls to functions bound using pybind11
-    static PyObject *
-    dispatcher(PyObject *self, PyObject *const *args_in_arr, size_t nargsf, PyObject *kwnames_in);
+    static PyObject *dispatcher(PyObject *self,
+                                PyObject *const *args_in_arr,
+                                Py_ssize_t nargs,
+                                PyObject *kwnames_in);
 
     static ssize_t keyword_index(PyObject *haystack, char const *needle) {
         /* kwargs is usually very small (<= 5 entries).  The arg strings are typically interned.
@@ -1718,15 +1720,48 @@ public:
     }
 
 private:
-    /// Initialize holder object, variant 1: object derives from enable_shared_from_this
-    template <typename T>
+    // The holder's element_type if it has one, otherwise the bound type
+    template <typename H, typename = void>
+    struct shared_from_this_element {
+        using type = type_;
+    };
+    template <typename H>
+    struct shared_from_this_element<H, detail::void_t<typename H::element_type>> {
+        using type = typename H::element_type;
+    };
+
+    template <typename E, typename T>
+    static auto cast_shared_owner(type_ *, const std::shared_ptr<T> &owner, int)
+        -> decltype(dynamic_cast<E *>(std::declval<T *>()), std::shared_ptr<E>()) {
+        return std::dynamic_pointer_cast<E>(owner);
+    }
+
+    // A non-polymorphic base can make the dynamic cast ill-formed. When the holder
+    // wants the bound type or one of its bases, the registered pointer converts to it.
+    template <typename E,
+              typename T,
+              detail::enable_if_t<std::is_convertible<type_ *, E *>::value, int> = 0>
+    static std::shared_ptr<E>
+    cast_shared_owner(type_ *value, const std::shared_ptr<T> &owner, ...) {
+        // Aliasing an empty owner can still yield a non-null pointer. Return
+        // an empty shared_ptr so init_holder decides whether to take ownership.
+        return owner ? std::shared_ptr<E>(owner, value) : std::shared_ptr<E>();
+    }
+
+    /// Initialize holder object, variant 1: object derives from enable_shared_from_this and the
+    /// holder can be constructed from a std::shared_ptr. Check construction in class_
+    /// so private constructors accessible through friendship are considered.
+    template <typename T,
+              typename H = holder_type,
+              typename E = typename shared_from_this_element<H>::type,
+              typename = decltype(H(std::declval<std::shared_ptr<E>>()))>
     static void init_holder(detail::instance *inst,
                             detail::value_and_holder &v_h,
                             const holder_type * /* unused */,
                             const std::enable_shared_from_this<T> * /* dummy */) {
 
-        auto sh = std::dynamic_pointer_cast<typename holder_type::element_type>(
-            detail::try_get_shared_from_this(v_h.value_ptr<type>()));
+        auto *value = v_h.value_ptr<type>();
+        auto sh = cast_shared_owner<E>(value, detail::try_get_shared_from_this(value), 0);
         if (sh) {
             new (std::addressof(v_h.holder<holder_type>())) holder_type(std::move(sh));
             v_h.set_holder_constructed();
@@ -1957,6 +1992,8 @@ Ret init(CFunc &&c, AFunc &&a) {
 
 /// Binds pickling functions `__getstate__` and `__setstate__` and ensures that the type
 /// returned by `__getstate__` is the same as the argument accepted by `__setstate__`.
+/// Also binds a `__reduce_ex__` that makes protocols 0 and 1 use the protocol 2 reduction,
+/// unless the class binds its own `__reduce_ex__`.
 template <typename GetState, typename SetState>
 detail::initimpl::pickle_factory<GetState, SetState> pickle(GetState &&g, SetState &&s) {
     return {std::forward<GetState>(g), std::forward<SetState>(s)};
@@ -2127,6 +2164,7 @@ public:
             is_method(*this),
             arg("state"),
             pos_only());
+        detail::add_pickle_reduce_ex(handle(this->ptr()));
     }
 
     template <typename Func, typename... Extra>
@@ -2241,11 +2279,7 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
     using state = detail::iterator_state<Access, Policy, Iterator, Sentinel, ValueType, Extra...>;
     // TODO: state captures only the types of Extra, not the values
 
-    // For Python < 3.14.0rc1, pycritical_section uses direct mutex locking (same as a unique
-    // lock), which may deadlock during type registration. See detail/internals.h for details.
-#if PY_VERSION_HEX >= 0x030E00C1 // 3.14.0rc1
     PYBIND11_LOCK_INTERNALS(get_internals());
-#endif
     if (!detail::get_type_info(typeid(state), false)) {
         class_<state>(handle(), "iterator", pybind11::module_local())
             .def(

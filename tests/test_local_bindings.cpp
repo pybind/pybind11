@@ -55,18 +55,18 @@ TEST_SUBMODULE(local_bindings, m) {
 
     m.def("local_value", [](LocalType &l) { return l.i; });
 
-    // test_cross_module_legacy_handle_base
-    struct PolymorphicSibling : LegacyHandleBase {
+    // test_cross_module_handle_base
+    struct PolymorphicSibling : CrossModuleHandleBase {
         virtual ~PolymorphicSibling() = default;
     };
-    // Defer the typed registration so Python can test the handle-bound child before
-    // and after the new sibling changes the shared base's registration metadata.
-    m.def("register_polymorphic_sibling",
-          [m]() { py::class_<PolymorphicSibling, LegacyHandleBase>(m, "PolymorphicSibling"); });
+    // Defer the typed sibling's registration so Python can test the child before and after.
+    m.def("register_polymorphic_sibling", [m]() {
+        py::class_<PolymorphicSibling, CrossModuleHandleBase>(m, "PolymorphicSibling");
+    });
     // Exercise the native subtype load directly, with conversion fallbacks disabled.
     m.def(
-        "load_legacy_handle_base",
-        [](const LegacyHandleBase &base) { return base.value; },
+        "load_cross_module_handle_base",
+        [](const CrossModuleHandleBase &base) { return base.value; },
         py::arg("base").noconvert());
 
     // test_nonlocal_failure

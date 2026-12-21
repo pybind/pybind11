@@ -1749,7 +1749,7 @@ public:
 };
 
 struct field_descriptor {
-    const char *name;
+    std::string name;
     ssize_t offset;
     ssize_t size;
     std::string format;
@@ -1894,6 +1894,20 @@ private:
     }
 };
 
+PYBIND11_NAMESPACE_END(detail)
+
+/// One field of a structured dtype; make it with ``PYBIND11_FIELD_DESCRIPTOR[_EX]``.
+using numpy_field_descriptor = detail::field_descriptor;
+
+/// Register a structured dtype for ``T`` from a list of field descriptors. The fields can
+/// come from a different type; the caller must make sure that the layout matches ``T``.
+template <typename T>
+void register_numpy_dtype(detail::any_container<numpy_field_descriptor> fields) {
+    detail::npy_format_descriptor<T>::register_dtype(std::move(fields));
+}
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
 #ifdef __CLION_IDE__ // replace heavy macro with dummy code for the IDE (doesn't affect code)
 #    define PYBIND11_NUMPY_DTYPE(Type, ...) ((void) 0)
 #    define PYBIND11_NUMPY_DTYPE_EX(Type, ...) ((void) 0)
@@ -1905,7 +1919,7 @@ private:
 
 #    define PYBIND11_FIELD_DESCRIPTOR_EX_IMPL(T, Field, Name)                                     \
         ::pybind11::detail::field_descriptor {                                                    \
-            Name, offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                                      \
+            ::std::string(Name), offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                       \
                 sizeof(decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)),                 \
                 ::pybind11::format_descriptor<                                                    \
                     decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)>::format(),          \
@@ -2293,7 +2307,9 @@ private:
         // Pointers to values the function was called with; the vectorized ones set here will start
         // out as array_t<T> pointers, but they will be changed them to T pointers before we make
         // call the wrapped function.  Non-vectorized pointers are left as-is.
-        std::array<void *, N> params{{reinterpret_cast<void *>(&args)...}};
+        // const is restored by the cast to param_n_t at the call.
+        std::array<void *, N> params{
+            {const_cast<void *>(reinterpret_cast<const void *>(&args))...}};
 
         // The array of `buffer_info`s of vectorized arguments:
         std::array<buffer_info, NVectorized> buffers{

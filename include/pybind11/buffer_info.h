@@ -185,11 +185,49 @@ private:
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 
+// Whether a buffer format (PEP 3118) matches an expected format such as
+// `format_descriptor<T>::format()`, taking an optional byte-order prefix
+// into account: "@" and "=" denote native byte order, "<" little-endian,
+// and ">" and "!" big-endian. A prefix denoting the host byte order (as
+// reported e.g. by ctypes, "<i" on little-endian hosts) is equivalent to
+// no prefix; a prefix denoting the opposite byte order is not, except for
+// single-byte items, where byte order is irrelevant.
+inline bool
+buffer_format_matches(const std::string &format, const std::string &expected, ssize_t itemsize) {
+    if (format == expected) {
+        return true;
+    }
+    if (expected.empty() || format.size() != expected.size() + 1
+        || format.compare(1, std::string::npos, expected) != 0) {
+        return false;
+    }
+    switch (format[0]) {
+        case '@':
+        case '=':
+            return true;
+        case '<':
+        case '>':
+        case '!':
+            break;
+        default:
+            return false;
+    }
+    if (itemsize == 1) {
+        return true;
+    }
+    const unsigned int one = 1;
+    unsigned char first_byte = 0;
+    std::memcpy(&first_byte, &one, sizeof(first_byte));
+    const bool host_is_little_endian = first_byte == 1;
+    return format[0] == '<' ? host_is_little_endian : !host_is_little_endian;
+}
+
 template <typename T, typename SFINAE>
 struct compare_buffer_info {
     static bool compare(const buffer_info &b) {
         // NOLINTNEXTLINE(bugprone-sizeof-expression) Needed for `PyObject *`
-        return b.format == format_descriptor<T>::format() && b.itemsize == (ssize_t) sizeof(T);
+        return b.itemsize == (ssize_t) sizeof(T)
+               && buffer_format_matches(b.format, format_descriptor<T>::format(), b.itemsize);
     }
 };
 
@@ -197,11 +235,13 @@ template <typename T>
 struct compare_buffer_info<T, detail::enable_if_t<std::is_integral<T>::value>> {
     static bool compare(const buffer_info &b) {
         return static_cast<size_t>(b.itemsize) == sizeof(T)
-               && (b.format == format_descriptor<T>::value
+               && (buffer_format_matches(b.format, format_descriptor<T>::value, b.itemsize)
                    || ((sizeof(T) == sizeof(long))
-                       && b.format == (std::is_unsigned<T>::value ? "L" : "l"))
+                       && buffer_format_matches(
+                           b.format, std::is_unsigned<T>::value ? "L" : "l", b.itemsize))
                    || ((sizeof(T) == sizeof(size_t))
-                       && b.format == (std::is_unsigned<T>::value ? "N" : "n")));
+                       && buffer_format_matches(
+                           b.format, std::is_unsigned<T>::value ? "N" : "n", b.itemsize)));
     }
 };
 

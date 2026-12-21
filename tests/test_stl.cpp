@@ -18,6 +18,8 @@
 
 #include <pybind11/typing.h>
 
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -39,6 +41,113 @@ struct type_caster<boost::none_t> : void_caster<boost::none_t> {};
 #if defined(PYBIND11_HAS_VARIANT)
 using std::variant;
 #    define PYBIND11_TEST_VARIANT 1
+
+namespace assign_only {
+// Variant-like type that accepts an alternative by assignment only (no converting constructor).
+template <typename... Ts>
+struct variant {
+    variant() = default;
+    template <typename T, std::enable_if_t<(std::is_same_v<std::decay_t<T>, Ts> || ...), int> = 0>
+    variant &operator=(T &&v) {
+        impl = std::forward<T>(v);
+        return *this;
+    }
+    std::variant<Ts...> impl;
+};
+
+template <typename Visitor, typename... Ts>
+decltype(auto) visit(Visitor &&vis, const variant<Ts...> &v) {
+    return std::visit(std::forward<Visitor>(vis), v.impl);
+}
+
+// A custom variant can grant its caster access to a private default constructor.
+template <typename... Ts>
+struct direct_variant : variant<Ts...> {
+    using variant<Ts...>::operator=;
+
+private:
+    direct_variant() = default;
+    friend struct py::detail::variant_caster<direct_variant<Ts...>>;
+};
+} // namespace assign_only
+
+namespace variant_name_adl {
+struct Alternative {};
+
+constexpr auto union_concat(const py::detail::descr<1, Alternative> &) {
+    return py::detail::const_name("unexpected");
+}
+
+static_assert(py::detail::make_caster<std::variant<Alternative>>::name.text[0]
+                  == py::detail::make_caster<Alternative>::name.text[0],
+              "Variant names must use pybind11's union_concat");
+} // namespace variant_name_adl
+
+#    if defined(PYBIND11_HAS_OPTIONAL)
+namespace variant_alias {
+// Counts copies from an object that is already destroyed.
+struct Tracked {
+    explicit Tracked(int v) : val(v) { live().insert(this); }
+    Tracked(const Tracked &o) : val(live().count(&o) != 0 ? o.val : -1) {
+        if (val == -1) {
+            ++dead_copies();
+        }
+        live().insert(this);
+    }
+    // The caster must not move the alternative or the variant.
+    Tracked(Tracked &&) = delete;
+    Tracked &operator=(const Tracked &) = default;
+    ~Tracked() { live().erase(this); }
+
+    static std::set<const Tracked *> &live() {
+        static std::set<const Tracked *> instances;
+        return instances;
+    }
+    static int &dead_copies() {
+        static int count = 0;
+        return count;
+    }
+
+    int val;
+};
+
+struct Owner {};
+
+// Not copyable and not movable.
+using V = std::variant<Tracked, std::unique_ptr<Owner>>;
+
+struct Source {
+    virtual ~Source() = default;
+    virtual const V &get() = 0;
+};
+
+struct PySource : Source {
+    // A reference return type keeps one static caster for all calls.
+    const V &get() override { PYBIND11_OVERRIDE_PURE(const V &, Source, get, ); }
+};
+} // namespace variant_alias
+#    endif
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <typename... Ts>
+struct type_caster<assign_only::variant<Ts...>> : variant_caster<assign_only::variant<Ts...>> {};
+
+template <typename... Ts>
+struct type_caster<assign_only::direct_variant<Ts...>>
+    : variant_caster<assign_only::direct_variant<Ts...>> {
+    using Base = variant_caster<assign_only::direct_variant<Ts...>>;
+
+    bool load(handle src, bool convert) {
+        if (!isinstance<int_>(src)) {
+            return Base::load(src, convert);
+        }
+        this->value = src.cast<int>();
+        return true;
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
 #elif defined(PYBIND11_TEST_BOOST)
 #    include <boost/variant.hpp>
 #    define PYBIND11_TEST_VARIANT 1
@@ -240,6 +349,15 @@ py::list copy_strings(const Container &c) {
     }
     return out;
 }
+
+#ifdef PYBIND11_HAS_FILESYSTEM
+template <typename Char>
+struct ThrowingPath {
+    using value_type = Char;
+
+    void operator=(const Char *) { throw std::runtime_error("path assignment failed"); }
+};
+#endif
 
 TEST_SUBMODULE(stl, m) {
     // test_vector
@@ -520,6 +638,10 @@ TEST_SUBMODULE(stl, m) {
 #ifdef PYBIND11_HAS_FILESYSTEM
     // test_fs_path
     m.attr("has_filesystem") = true;
+    m.def("throw_in_path_assignment", [](py::handle path, bool wide) {
+        return wide ? py::detail::path_caster<ThrowingPath<wchar_t>>{}.load(path, true)
+                    : py::detail::path_caster<ThrowingPath<char>>{}.load(path, true);
+    });
     m.def("parent_path", [](const std::filesystem::path &path) { return path.parent_path(); });
     m.def("parent_paths", [](const std::vector<std::filesystem::path> &paths) {
         std::vector<std::filesystem::path> result;
@@ -584,6 +706,7 @@ TEST_SUBMODULE(stl, m) {
         result_type operator()(const std::string &) { return "std::string"; }
         result_type operator()(double) { return "double"; }
         result_type operator()(std::nullptr_t) { return "std::nullptr_t"; }
+        result_type operator()(const NoDefaultCtor &) { return "NoDefaultCtor"; }
 #    if defined(PYBIND11_HAS_VARIANT)
         result_type operator()(std::monostate) { return "std::monostate"; }
 #    endif
@@ -611,6 +734,47 @@ TEST_SUBMODULE(stl, m) {
         using V = variant<std::monostate, int, std::string>;
         return py::make_tuple(V{}, V(5), V("Hello"));
     });
+    m.def("load_assign_only_variant",
+          [](const assign_only::variant<int, double> &v) { return visit(visitor(), v); });
+    m.def("cast_assign_only_variant", []() {
+        assign_only::variant<int, double> v;
+        v = 2.5;
+        return v;
+    });
+    m.def("load_direct_variant",
+          [](const assign_only::direct_variant<double, int> &v) { return visit(visitor(), v); });
+#    endif
+#    if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
+    // #4108: no alternative is default constructible.
+    using no_default_variant = variant<NoDefaultCtor, std::string>;
+    m.def("load_no_default_variant", [](no_default_variant v) {
+        return py::detail::visit_helper<variant>::call(visitor(), v);
+    });
+    m.def("load_no_default_variant_ref", [](no_default_variant &v) {
+        return py::detail::visit_helper<variant>::call(visitor(), v);
+    });
+    m.def("load_no_default_variant_rref", [](no_default_variant &&v) {
+        no_default_variant moved = std::move(v);
+        return py::detail::visit_helper<variant>::call(visitor(), moved);
+    });
+    m.def("load_no_default_variant_ptr", [](no_default_variant *v) {
+        return py::detail::visit_helper<variant>::call(visitor(), *v);
+    });
+    m.def("make_no_default_variant", [](int i) { return no_default_variant(NoDefaultCtor(i)); });
+
+    // The loaded alternative can refer to the previous value of a reused caster.
+    using variant_alias::Tracked;
+    py::class_<Tracked>(m, "TrackedAlternative")
+        .def(py::init<int>())
+        .def_readonly("val", &Tracked::val);
+    py::class_<variant_alias::Owner>(m, "VariantOwner");
+    py::class_<variant_alias::Source, variant_alias::PySource>(m, "VariantSource")
+        .def(py::init<>());
+    m.def(
+        "variant_source_alternative",
+        [](variant_alias::Source &s) -> const Tracked & { return std::get<Tracked>(s.get()); },
+        py::return_value_policy::reference);
+    m.def("tracked_dead_copies", []() { return Tracked::dead_copies(); });
 #    endif
 #endif
 
