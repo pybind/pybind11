@@ -136,6 +136,25 @@ def test_args_unpacking_of():
         m.test_args_unpacking_of(f, 1)
 
 
+def test_range_unpacking():
+    def f(*args, **kwargs):
+        return args, kwargs
+
+    assert m.test_range_unpacking(f, 0) == (("x", None, 7, 8, 9), {"k": 1})
+    assert m.test_range_unpacking(f, 2) == (
+        (0.0, 1.0, "x", "1", "0", None, 7, 8, 9),
+        {"k": 1},
+    )
+    # More than the inline argument capacity
+    args, kwargs = m.test_range_unpacking(f, 20)
+    assert args[:20] == tuple(float(i) for i in range(20))
+    assert args[20:] == ("x", *(str(i) for i in reversed(range(20))), None, 7, 8, 9)
+    assert kwargs == {"k": 1}
+
+    with pytest.raises(RuntimeError, match="Unable to convert call argument"):
+        m.test_range_unpacking_error(f)
+
+
 @pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 def test_dict_unpacking_item_life_support():
     # py::dict iteration hands the argument collector borrowed references, and the key is

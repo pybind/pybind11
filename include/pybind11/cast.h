@@ -2286,6 +2286,27 @@ using call_arg_is_keyword_or_ds
 template <typename T>
 using call_arg_is_positional = none_of<call_arg_is_keyword_or_ds<T>, call_arg_is_s_unpacking<T>>;
 
+/// Marks a C++ range for element-wise expansion in a Python call. See `unpack`.
+template <typename Range>
+struct unpack_proxy {
+    Range &&range;
+};
+
+PYBIND11_NAMESPACE_END(detail)
+
+/** \rst
+    Pass each element of a C++ range as one positional argument of a Python call:
+    ``f(py::unpack(vec))`` gives the same result as ``f(vec[0], vec[1], ...)``. No
+    intermediate ``tuple`` is made. Use the result only as a direct call argument,
+    because it refers to ``range``.
+\endrst */
+template <typename Range>
+detail::unpack_proxy<Range> unpack(Range &&range) {
+    return {std::forward<Range>(range)};
+}
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
 // [workaround(intel)] Separate function required here
 // We need to put this into a separate function because the Intel compiler
 // fails to compile enable_if_t<!all_of<is_positional<Args>...>::value>
@@ -2402,6 +2423,22 @@ private:
         }
         m_args.push_back_steal(h.ptr()); // cast returns a new reference
     }
+
+    // py::unpack: each element is a normal argument
+    template <typename Range>
+    void process(list &names_list, detail::unpack_proxy<Range> up) {
+        reserve_for(up.range, 0);
+        for (auto &&value : up.range) {
+            process(names_list, value);
+        }
+    }
+
+    template <typename Range>
+    auto reserve_for(const Range &range, int) -> decltype(void(range.size())) {
+        m_args.reserve(m_args.size() + static_cast<size_t>(range.size()));
+    }
+    template <typename Range>
+    void reserve_for(const Range &, long) {}
 
     // * unpacking
     void process(list & /*names_list*/, detail::args_proxy ap) {

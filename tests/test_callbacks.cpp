@@ -12,7 +12,10 @@
 #include "constructor_stats.h"
 #include "pybind11_tests.h"
 
+#include <forward_list>
+#include <string>
 #include <thread>
+#include <vector>
 
 #if !defined(PYBIND11_DETAILED_ERROR_MESSAGES) // the detailed messages need typeid
 // Compile-only check: a call argument can be a reference to a type that is never complete.
@@ -112,6 +115,28 @@ TEST_SUBMODULE(callbacks, m) {
 
     m.def("test_args_unpacking_of",
           [](const py::function &f, const py::object &a) { return f(0, *a, *a); });
+
+    m.def("test_range_unpacking", [](const py::function &f, int n) {
+        std::vector<double> vec;
+        std::forward_list<std::string> no_size; // no size(), so no reserve
+        for (int i = 0; i < n; ++i) {
+            vec.push_back(i);
+            no_size.push_front(std::to_string(i));
+        }
+        const int arr[] = {7, 8};
+        return f(py::unpack(vec),
+                 "x",
+                 py::unpack(no_size),
+                 *py::make_tuple(py::none()),
+                 py::unpack(arr),
+                 py::unpack(std::vector<int>{9}), // a temporary lives until the call returns
+                 "k"_a = 1);
+    });
+
+    m.def("test_range_unpacking_error", [](const py::function &f) {
+        const std::vector<UnregisteredType> vec(2);
+        return f(1, py::unpack(vec));
+    });
 
     m.def("test_dict_unpacking_of",
           [](const py::function &f, const py::dict &d) { return f(**d); });
