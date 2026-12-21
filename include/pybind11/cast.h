@@ -2416,11 +2416,12 @@ private:
         }
         assert(names_list);
         for (auto &&k : reinterpret_borrow<dict>(kp)) {
-            // `py::dict` iteration yields borrowed references, and `str()` of a non-string key
-            // can run arbitrary Python code (`__str__`) that removes the item from the dict.
-            // Hold the value alive until it has been borrowed for the call.
+            // `py::dict` iteration yields borrowed references. Calling `str()` on the key can
+            // remove the entry, so retain the key through conversion and the value until m_args
+            // takes its own reference.
+            const auto key = reinterpret_borrow<object>(k.first);
             const auto value = reinterpret_borrow<object>(k.second);
-            auto name = str(k.first);
+            auto name = str(handle(key)); // Call __str__ even for a str subclass.
             if (names_list.contains(name)) {
 #if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)
                 multiple_values_error();
