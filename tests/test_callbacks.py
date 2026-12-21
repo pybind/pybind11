@@ -92,6 +92,34 @@ def test_keyword_args_and_generalized_unpacking():
 
 
 @pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+def test_args_unpacking_of():
+    def f(*args):
+        return args
+
+    class Tup(tuple):
+        __slots__ = ()
+
+        def __iter__(self):
+            return iter((7,))
+
+    class Lst(list):
+        def __iter__(self):
+            return iter((8,))
+
+    big = tuple(range(20))  # more than the inline argument capacity
+    assert m.test_args_unpacking_of(f, ()) == (0,)
+    assert m.test_args_unpacking_of(f, []) == (0,)
+    assert m.test_args_unpacking_of(f, (1, 2)) == (0, 1, 2, 1, 2)
+    assert m.test_args_unpacking_of(f, [1, 2]) == (0, 1, 2, 1, 2)
+    assert m.test_args_unpacking_of(f, big) == (0, *big, *big)
+    assert m.test_args_unpacking_of(f, list(big)) == (0, *big, *big)
+    assert m.test_args_unpacking_of(f, range(2)) == (0, 0, 1, 0, 1)
+    assert m.test_args_unpacking_of(f, Tup((1, 2))) == (0, 7, 7)
+    assert m.test_args_unpacking_of(f, Lst((1, 2))) == (0, 8, 8)
+    with pytest.raises(TypeError):
+        m.test_args_unpacking_of(f, 1)
+
+
 def test_dict_unpacking_item_life_support():
     # py::dict iteration hands the argument collector borrowed references, and the key is
     # turned into a str before the value is borrowed for the call, so a __str__ that clears

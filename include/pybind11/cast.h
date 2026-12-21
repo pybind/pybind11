@@ -2378,6 +2378,26 @@ private:
         if (!ap) {
             return;
         }
+        // Exact types only: a subclass can override __iter__.
+        if (PyTuple_CheckExact(ap.ptr())) {
+            const auto n = static_cast<size_t>(PyTuple_GET_SIZE(ap.ptr()));
+            m_args.reserve(m_args.size() + n);
+            for (size_t i = 0; i < n; ++i) {
+                m_args.push_back_borrow(PyTuple_GET_ITEM(ap.ptr(), static_cast<ssize_t>(i)));
+            }
+            return;
+        }
+#if !defined(Py_GIL_DISABLED)
+        // No Python code runs in this loop, so the list cannot change under the GIL.
+        if (PyList_CheckExact(ap.ptr())) {
+            const auto n = static_cast<size_t>(PyList_GET_SIZE(ap.ptr()));
+            m_args.reserve(m_args.size() + n);
+            for (size_t i = 0; i < n; ++i) {
+                m_args.push_back_borrow(PyList_GET_ITEM(ap.ptr(), static_cast<ssize_t>(i)));
+            }
+            return;
+        }
+#endif
         for (auto a : ap) {
             m_args.push_back_borrow(a.ptr());
         }
