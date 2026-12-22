@@ -1542,10 +1542,13 @@ PYBIND11_INLINE void generic_type::def_property_static_impl(const char *name,
                          && pybind11::options::show_user_defined_docstrings();
     auto property = handle(reinterpret_cast<PyObject *>(
         is_static ? get_internals().static_property_type : &PyProperty_Type));
-    attr(name) = property(fget.ptr() ? fget : none(),
-                          fset.ptr() ? fset : none(),
-                          /*deleter*/ none(),
-                          pybind11::str(has_doc ? rec_func->doc : ""));
+    object prop = property(fget.ptr() ? fget : none(),
+                           fset.ptr() ? fset : none(),
+                           /*deleter*/ none(),
+                           pybind11::str(has_doc ? rec_func->doc : ""));
+    // An attribute read takes a reference to the property object, not to fget or fset.
+    detail::enable_deferred_refcount(prop.ptr());
+    attr(name) = std::move(prop);
 }
 
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void enum_base::init(bool is_arithmetic,
