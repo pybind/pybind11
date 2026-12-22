@@ -13,6 +13,8 @@
 #include "pybind11_tests.h"
 
 #include <forward_list>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -45,6 +47,18 @@ namespace test_callbacks {
 // Not a keyword: the generic caster sends it as a positional argument.
 struct DerivedArgV : py::arg_v {
     DerivedArgV() : py::arg_v("unused", 0) {}
+};
+
+struct MoveOnlyElement {
+    int value;
+};
+
+// A range whose iterator gives rvalue references to move-only elements.
+struct MovingRange {
+    using iterator = std::move_iterator<std::vector<std::unique_ptr<MoveOnlyElement>>::iterator>;
+    std::vector<std::unique_ptr<MoveOnlyElement>> items;
+    iterator begin() { return iterator(items.begin()); }
+    iterator end() { return iterator(items.end()); }
 };
 } // namespace test_callbacks
 
@@ -131,6 +145,17 @@ TEST_SUBMODULE(callbacks, m) {
                  py::unpack(arr),
                  py::unpack(std::vector<int>{9}), // a temporary lives until the call returns
                  "k"_a = 1);
+    });
+
+    py::class_<test_callbacks::MoveOnlyElement>(m, "MoveOnlyElement")
+        .def_readonly("value", &test_callbacks::MoveOnlyElement::value);
+
+    m.def("test_range_unpacking_move_only", [](const py::function &f) {
+        test_callbacks::MovingRange range;
+        for (int i = 0; i < 2; ++i) {
+            range.items.emplace_back(new test_callbacks::MoveOnlyElement{i});
+        }
+        return f(py::unpack(range));
     });
 
     m.def("test_range_unpacking_error", [](const py::function &f) {

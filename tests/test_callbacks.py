@@ -156,6 +156,10 @@ def test_range_unpacking():
     assert args[20:] == ("x", *(str(i) for i in reversed(range(20))), None, 7, 8, 9)
     assert kwargs == {"k": 1}
 
+    # Rvalue elements keep their value category, so move-only elements work
+    args, kwargs = m.test_range_unpacking_move_only(f)
+    assert [a.value for a in args] == [0, 1]
+
     with pytest.raises(RuntimeError, match="Unable to convert call argument"):
         m.test_range_unpacking_error(f)
 
