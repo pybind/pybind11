@@ -220,8 +220,8 @@ It converts the elements directly, so it is faster than a conversion to a
     f(1234, py::unpack(values), "say"_a="hello");
 
 Use the result of ``py::unpack`` only as a direct call argument, because it
-refers to the range. As with other positional arguments, it must come before
-keyword arguments and ``**`` unpacking.
+refers to the range. As with ``*`` unpacking, it can follow keyword arguments
+but must come before ``**`` unpacking.
 
 .. seealso::
 

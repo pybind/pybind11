@@ -190,6 +190,13 @@ TEST_SUBMODULE(callbacks, m) {
         return f(0, "x"_a = 1, *py::make_tuple(2, 3), "y"_a = 4, *py::make_tuple(6), **kwargs);
     });
 
+    m.def("test_range_unpacking_after_keyword", [](const py::function &f) {
+        std::vector<int> vec{2, 3};
+        const auto saved = py::unpack(vec);
+        return py::make_tuple(f(0, "x"_a = 1, py::unpack(vec), "y"_a = 4),
+                              f("x"_a = 1, saved, *py::make_tuple(6)));
+    });
+
     m.def("test_unpacking_saved_arguments", [](const py::function &f) {
         const auto x = "x"_a = 1;
         const auto tup = py::make_tuple(2, 3);

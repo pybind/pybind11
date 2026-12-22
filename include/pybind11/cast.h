@@ -2272,12 +2272,19 @@ private:
     std::tuple<make_caster<Args>...> argcasters;
 };
 
+/// Marks a C++ range for element-wise expansion in a Python call. See `unpack`.
+template <typename Range>
+struct unpack_proxy {
+    Range &&range;
+};
+
 // Call argument categories, which must match the unpacking_collector::process overloads. Unlike
 // is_keyword and the related traits in pytypes.h, these ignore cv and reference qualifiers, so an
 // lvalue (for example a saved `"x"_a = 1`) keeps its category. Exact matches also permit an
 // argument that is a reference to an incomplete type.
 template <typename T>
-using call_arg_is_s_unpacking = std::is_same<args_proxy, remove_cvref_t<T>>;
+using call_arg_is_s_unpacking = any_of<std::is_same<args_proxy, remove_cvref_t<T>>,
+                                       is_instantiation<unpack_proxy, remove_cvref_t<T>>>;
 template <typename T>
 using call_arg_is_ds_unpacking = std::is_same<kwargs_proxy, remove_cvref_t<T>>;
 template <typename T>
@@ -2285,12 +2292,6 @@ using call_arg_is_keyword_or_ds
     = any_of<std::is_same<arg_v, remove_cvref_t<T>>, call_arg_is_ds_unpacking<T>>;
 template <typename T>
 using call_arg_is_positional = none_of<call_arg_is_keyword_or_ds<T>, call_arg_is_s_unpacking<T>>;
-
-/// Marks a C++ range for element-wise expansion in a Python call. See `unpack`.
-template <typename Range>
-struct unpack_proxy {
-    Range &&range;
-};
 
 PYBIND11_NAMESPACE_END(detail)
 

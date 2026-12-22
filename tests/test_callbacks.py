@@ -71,6 +71,11 @@ def test_keyword_args_and_generalized_unpacking():
         {"x": 1, "y": 4, "z": 5},
     )
 
+    assert m.test_range_unpacking_after_keyword(f) == (
+        ((0, 2, 3), {"x": 1, "y": 4}),
+        ((2, 3, 6), {"x": 1}),
+    )
+
     # Keyword and unpacking arguments that are lvalues
     assert m.test_unpacking_saved_arguments(f) == (
         ((), {"x": 1}),
