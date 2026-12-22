@@ -26,7 +26,7 @@ inline void ensure_builtins_in_globals(object &global) {
     // was missing from PyPy3.8 7.3.7, and PyEval_EvalCode (the stable-ABI path
     // below) does not do it either.
     if (!global.contains("__builtins__"))
-        global["__builtins__"] = module_::import(PYBIND11_BUILTINS_MODULE);
+        global["__builtins__"] = module_::import("builtins");
 #else
     (void) global;
 #endif

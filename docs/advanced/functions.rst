@@ -419,10 +419,8 @@ included to be explicit about this, but is not required.
 Positional-only arguments
 =========================
 
-Python 3.8 introduced a new positional-only argument syntax, using ``/`` in the
-function definition (note that this has been a convention for CPython
-positional arguments, such as in ``pow()``, since Python 2). You can
-do the same thing in any version of Python using ``py::pos_only()``:
+Python uses ``/`` in a function definition to mark positional-only arguments.
+In a binding, use ``py::pos_only()``:
 
 .. code-block:: cpp
 

@@ -114,8 +114,6 @@ TEST_SUBMODULE(builtin_casters, m) {
                            "def");
     });
     m.def("bad_utf16_string", [=]() { return std::u16string({b16, char16_t(0xd800), z16}); });
-    // Under Python 2.7, invalid unicode UTF-32 characters didn't appear to trigger
-    // UnicodeDecodeError
     m.def("bad_utf32_string", [=]() { return std::u32string({a32, char32_t(0xd800), z32}); });
     if (sizeof(wchar_t) == 2) {
         m.def("bad_wchar_string",
@@ -412,7 +410,7 @@ TEST_SUBMODULE(builtin_casters, m) {
     m.def("overload_resolution_complex", [](float x) { return "float: " + std::to_string(x); });
     m.def("overload_resolution_complex", [](int x) { return "int: " + std::to_string(x); });
 
-    // test int vs. long (Python 2)
+    // Test conversion of C++ integer types to Python int.
     m.def("int_cast", []() { return 42; });
     m.def("long_cast", []() { return (long) 42; });
     m.def("longlong_cast", []() { return ULLONG_MAX; });

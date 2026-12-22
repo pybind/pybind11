@@ -744,9 +744,8 @@ Advanced: NOPYTHON mode
 -----------------------
 
 If you want complete control, you can set ``PYBIND11_NOPYTHON`` to completely
-disable Python integration (this also happens if you run ``FindPython2`` and
-``FindPython3`` without running ``FindPython``). This gives you complete
-freedom to integrate into an existing system (like `Scikit-Build's
+disable Python integration. This gives you complete freedom to integrate into
+an existing system (like `Scikit-Build's
 <https://scikit-build.readthedocs.io>`_ ``PythonExtensions``).
 ``pybind11_add_module`` and ``pybind11_extension`` will be unavailable, and the
 targets will be missing any Python specific behavior.

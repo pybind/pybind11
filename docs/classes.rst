@@ -397,22 +397,17 @@ The overload signatures are also visible in the method's docstring:
 
 .. code-block:: pycon
 
-    >>> help(example.Pet)
+    >>> print(example.Pet.set.__doc__)
+    set(*args, **kwargs)
+    Overloaded function.
 
-    class Pet(__builtin__.object)
-     |  Methods defined here:
-     |
-     |  __init__(...)
-     |      Signature : (Pet, str, int) -> NoneType
-     |
-     |  set(...)
-     |      1. Signature : (Pet, int) -> NoneType
-     |
-     |      Set the pet's age
-     |
-     |      2. Signature : (Pet, str) -> NoneType
-     |
-     |      Set the pet's name
+    1. set(self: example.Pet, arg0: typing.SupportsInt | typing.SupportsIndex) -> None
+
+    Set the pet's age
+
+    2. set(self: example.Pet, arg0: str) -> None
+
+    Set the pet's name
 
 If you have a C++14 compatible compiler [#cpp14]_, you can use an alternative
 syntax to cast the overloaded function:

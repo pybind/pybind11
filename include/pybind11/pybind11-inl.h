@@ -306,8 +306,7 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
         arg("self"),
         arg("protocol"),
         pos_only());
-    auto descriptor
-        = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr(), cl.ptr()));
+    auto descriptor = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr()));
     if (!descriptor) {
         throw error_already_set();
     }
@@ -855,7 +854,7 @@ PYBIND11_INLINE void cpp_function::initialize_generic(unique_function_record &&u
 
     if (rec->is_method) {
         PyObject *cfunc = m_ptr;
-        m_ptr = PYBIND11_INSTANCE_METHOD_NEW(m_ptr, rec->scope.ptr());
+        m_ptr = PYBIND11_INSTANCE_METHOD_NEW(m_ptr);
         if (!m_ptr) {
             pybind11_fail(
                 "cpp_function::cpp_function(): Could not allocate instance method object");
@@ -1721,9 +1720,8 @@ PYBIND11_INLINE module_ module_::create_extension_module(const char *name,
         PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
 #    endif
     }
-    // TODO: Should be reinterpret_steal for Python 3, but Python also steals it again when
+    // TODO: Should be reinterpret_steal, but Python also steals it again when
     //       returned from PyInit_...
-    //       For Python 2, reinterpret_borrow was correct.
     return reinterpret_borrow<module_>(m);
 }
 #endif

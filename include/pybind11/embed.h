@@ -67,7 +67,7 @@ PYBIND11_WARNING_POP
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)
 
-/// Python 2.7/3.x compatible version of `PyImport_AppendInittab` and error checks.
+/// Register a built-in module before interpreter initialization.
 struct embedded_module {
     using init_t = PyObject *(*)();
     embedded_module(const char *name, init_t init) {
