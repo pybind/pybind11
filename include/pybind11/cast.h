@@ -2272,16 +2272,17 @@ private:
     std::tuple<make_caster<Args>...> argcasters;
 };
 
-// Call argument categories. Unlike is_keyword and the related traits in pytypes.h, these ignore
-// cv and reference qualifiers, so an lvalue (for example a saved `"x"_a = 1`) keeps its category.
-// is_same_or_base_of permits an argument that is a reference to an incomplete type.
+// Call argument categories, which must match the unpacking_collector::process overloads. Unlike
+// is_keyword and the related traits in pytypes.h, these ignore cv and reference qualifiers, so an
+// lvalue (for example a saved `"x"_a = 1`) keeps its category. Exact matches also permit an
+// argument that is a reference to an incomplete type.
 template <typename T>
 using call_arg_is_s_unpacking = std::is_same<args_proxy, remove_cvref_t<T>>;
 template <typename T>
 using call_arg_is_ds_unpacking = std::is_same<kwargs_proxy, remove_cvref_t<T>>;
 template <typename T>
 using call_arg_is_keyword_or_ds
-    = any_of<is_same_or_base_of<arg, remove_cvref_t<T>>, call_arg_is_ds_unpacking<T>>;
+    = any_of<std::is_same<arg_v, remove_cvref_t<T>>, call_arg_is_ds_unpacking<T>>;
 template <typename T>
 using call_arg_is_positional = none_of<call_arg_is_keyword_or_ds<T>, call_arg_is_s_unpacking<T>>;
 

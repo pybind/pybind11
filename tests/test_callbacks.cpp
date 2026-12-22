@@ -39,6 +39,24 @@ inline py::object call_with_incomplete_arg(const py::function &f, IncompleteArg 
 #endif
 
 namespace test_callbacks {
+// Not a keyword: the generic caster sends it as a positional argument.
+struct DerivedArgV : py::arg_v {
+    DerivedArgV() : py::arg_v("unused", 0) {}
+};
+} // namespace test_callbacks
+
+namespace pybind11 {
+namespace detail {
+template <>
+struct type_caster<test_callbacks::DerivedArgV> {
+    static handle cast(const test_callbacks::DerivedArgV &, return_value_policy, handle) {
+        return int_(9).release();
+    }
+};
+} // namespace detail
+} // namespace pybind11
+
+namespace test_callbacks {
 namespace boost_histogram { // See PR #5580
 
 double custom_transform_double(double value) { return value * 3; }
@@ -154,6 +172,10 @@ TEST_SUBMODULE(callbacks, m) {
         const auto args = *tup; // the proxies do not own a reference
         const auto kwargs = **dct;
         return py::make_tuple(f(x), f(args), f(kwargs), f(x, args, "y"_a = 4, kwargs));
+    });
+
+    m.def("test_unpacking_derived_arg_v", [](const py::function &f) {
+        return f(test_callbacks::DerivedArgV(), *py::make_tuple(2, 3), "y"_a = 4);
     });
 
     m.def("test_unpacking_error1", [](const py::function &f) {

@@ -79,6 +79,9 @@ def test_keyword_args_and_generalized_unpacking():
         ((2, 3), {"x": 1, "y": 4, "z": 5}),
     )
 
+    # A subclass of py::arg_v with its own caster is positional
+    assert m.test_unpacking_derived_arg_v(f) == ((9, 2, 3), {"y": 4})
+
     with pytest.raises(TypeError) as excinfo:
         m.test_unpacking_error1(f)
     assert "Got multiple values for keyword argument" in str(excinfo.value)
