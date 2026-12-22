@@ -65,6 +65,23 @@ def test_keyword_args_and_generalized_unpacking():
         {"key": "value", "a": 1, "b": 2, "c": 3, "d": 4, "e": 5},
     )
 
+    # * unpacking after a keyword is still positional
+    assert m.test_unpacking_after_keyword(f) == (
+        (0, 2, 3, 6),
+        {"x": 1, "y": 4, "z": 5},
+    )
+
+    # Keyword and unpacking arguments that are lvalues
+    assert m.test_unpacking_saved_arguments(f) == (
+        ((), {"x": 1}),
+        ((2, 3), {}),
+        ((), {"z": 5}),
+        ((2, 3), {"x": 1, "y": 4, "z": 5}),
+    )
+
+    # A subclass of py::arg_v with its own caster is positional
+    assert m.test_unpacking_derived_arg_v(f) == ((9, 2, 3), {"y": 4})
+
     with pytest.raises(TypeError) as excinfo:
         m.test_unpacking_error1(f)
     assert "Got multiple values for keyword argument" in str(excinfo.value)
