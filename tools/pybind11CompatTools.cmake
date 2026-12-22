@@ -37,8 +37,8 @@ elseif(
   AND NOT Python_EXECUTABLE
   AND EXISTS "${PYTHON_EXECUTABLE}"
   AND "${PYBIND11_PYTHON_VERSION}" STREQUAL "${_PYBIND11_COMPAT_VERSION_LAST}")
-  # Keep the interpreter from the previous run. A new search can reject it (free-threaded or
-  # GraalPy) and select a different one.
+  # Keep the interpreter from the previous run. A new search can reject it (for example, if
+  # it is free-threaded) and select a different one.
   set(Python_EXECUTABLE "${PYTHON_EXECUTABLE}")
 endif()
 set(_PYBIND11_COMPAT_VERSION_LAST

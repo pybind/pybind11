@@ -22,6 +22,12 @@ endif()
 file(REMOVE_RECURSE "${WORK_DIR}")
 
 function(run_configure label name)
+  # GraalPy has no libpython. On a reconfigure, FindPython can find the library of a different
+  # Python and then fail (in all modes, not only COMPAT).
+  if(implementation MATCHES "^graalpy" AND EXISTS "${WORK_DIR}/${name}/CMakeCache.txt")
+    message(STATUS "${label}: skipped on GraalPy")
+    return()
+  endif()
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/compat_variables" -B
             "${WORK_DIR}/${name}" ${configure_args} ${ARGN}
@@ -54,10 +60,11 @@ foreach(name IN ITEMS venv other_venv)
   endif()
 endforeach()
 
+# Windows does not always have sys.abiflags, so also check for a free-threaded build.
 execute_process(
   COMMAND
     "${PYTHON}" -c
-    "import sys; print('%d.%d' % sys.version_info[:2]); print(sys.implementation.name + getattr(sys, 'abiflags', ''))"
+    "import sys, sysconfig; print('%d.%d' % sys.version_info[:2]); print(sys.implementation.name + (getattr(sys, 'abiflags', '') or ('t' if sysconfig.get_config_var('Py_GIL_DISABLED') else '')))"
   OUTPUT_VARIABLE python_info
   OUTPUT_STRIP_TRAILING_WHITESPACE)
 string(REGEX REPLACE "[\r\n]+" ";" python_info "${python_info}")
