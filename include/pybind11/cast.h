@@ -2378,6 +2378,34 @@ private:
         if (!ap) {
             return;
         }
+        // GraalPy always uses the iterator: PySequence_Fast_ITEMS can return null there.
+#if defined(PYBIND11_HAS_DIRECT_STRUCT_ACCESS) && !defined(GRAALVM_PYTHON)
+        // Exact types only: a subclass can override __iter__.
+        bool fast = PyTuple_CheckExact(ap.ptr());
+#    if !defined(Py_GIL_DISABLED)
+        // No Python code runs in the loop below, so the list cannot change under the GIL.
+        fast = fast || PyList_CheckExact(ap.ptr());
+#    endif
+        if (fast) {
+            const auto n = static_cast<size_t>(PySequence_Fast_GET_SIZE(ap.ptr()));
+            PyObject **items = PySequence_Fast_ITEMS(ap.ptr());
+            m_args.reserve(m_args.size() + n);
+            for (size_t i = 0; i < n; ++i) {
+                m_args.push_back_borrow(items[i]);
+            }
+            return;
+        }
+#elif !defined(GRAALVM_PYTHON)
+        // Function calls, but cheaper than the iterator protocol.
+        if (PyTuple_CheckExact(ap.ptr())) {
+            const ssize_t n = PyTuple_Size(ap.ptr());
+            m_args.reserve(m_args.size() + static_cast<size_t>(n));
+            for (ssize_t i = 0; i < n; ++i) {
+                m_args.push_back_borrow(PyTuple_GetItem(ap.ptr(), i));
+            }
+            return;
+        }
+#endif
         for (auto a : ap) {
             m_args.push_back_borrow(a.ptr());
         }
