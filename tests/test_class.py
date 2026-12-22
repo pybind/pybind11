@@ -565,6 +565,15 @@ def test_opt_in_to_leaf_first_holder_migration():
     assert derived.value() == m.read_migration_base(derived) == 42
 
 
+def test_mismatched_holder_python_base():
+    with pytest.raises(
+        RuntimeError,
+        match='generic_type: type "MismatchDerivedHandle" uses std::unique_ptr '
+        'as its holder type while its base ".*MismatchBaseHandle" uses std::shared_ptr',
+    ):
+        m.mismatched_holder_python_base()
+
+
 def test_override_static():
     """#511: problem with inheritance + overwritten def_static"""
     b = m.MyBase.make()

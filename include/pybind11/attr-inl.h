@@ -91,5 +91,14 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void type_record::add_base(const std::typ
     }
 }
 
+PYBIND11_INLINE void type_record::add_base(handle base) {
+    if (base && PyType_Check(base.ptr())) {
+        if (auto *base_info = get_type_info(reinterpret_cast<PyTypeObject *>(base.ptr()))) {
+            check_holder_compat(*base_info);
+        }
+    }
+    bases.append(base);
+}
+
 PYBIND11_NAMESPACE_END(detail)
 PYBIND11_NAMESPACE_END(PYBIND11_NAMESPACE)
