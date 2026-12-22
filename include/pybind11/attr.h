@@ -355,6 +355,8 @@ struct type_record {
 
     holder_enum_t holder_enum_v = holder_enum_t::undefined;
 
+    void check_holder_compat(const type_info &base_info) const;
+
     void add_base(const std::type_info &base, void *(*caster)(void *) );
 };
 

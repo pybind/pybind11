@@ -380,6 +380,27 @@ TEST_SUBMODULE(class_, m) {
             mod, "MismatchDerived2");
     });
 
+    // test_mismatched_smart_holder
+    struct MismatchBaseShared {};
+    struct MismatchDerivedSmart : MismatchBaseShared {};
+    struct MismatchBaseSmart {};
+    struct MismatchDerivedShared : MismatchBaseSmart {};
+
+    m.def("mismatched_holder_shared_base_smart_derived", []() {
+        auto mod = py::module_::import("__main__");
+        py::class_<MismatchBaseShared, std::shared_ptr<MismatchBaseShared>>(mod,
+                                                                            "MismatchBaseShared");
+        py::class_<MismatchDerivedSmart, py::smart_holder, MismatchBaseShared>(
+            mod, "MismatchDerivedSmart");
+    });
+    m.def("mismatched_holder_smart_base_shared_derived", []() {
+        auto mod = py::module_::import("__main__");
+        py::class_<MismatchBaseSmart, py::smart_holder>(mod, "MismatchBaseSmart");
+        py::class_<MismatchDerivedShared,
+                   std::shared_ptr<MismatchDerivedShared>,
+                   MismatchBaseSmart>(mod, "MismatchDerivedShared");
+    });
+
     // test_cast_unregistered_type
     struct Unregistered {};
     m.def("cast_unregistered_type", []() { py::cast(Unregistered{}); });
