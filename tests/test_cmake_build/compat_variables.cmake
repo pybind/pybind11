@@ -46,8 +46,12 @@ foreach(name IN ITEMS venv other_venv)
   if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not make a virtual environment")
   endif()
-  file(GLOB ${name}_python "${WORK_DIR}/${name}/bin/python"
+  # MSYS2 uses bin/python.exe
+  file(GLOB ${name}_python "${WORK_DIR}/${name}/bin/python" "${WORK_DIR}/${name}/bin/python.exe"
        "${WORK_DIR}/${name}/Scripts/python.exe")
+  if(NOT ${name}_python)
+    message(FATAL_ERROR "No Python in the virtual environment ${WORK_DIR}/${name}")
+  endif()
 endforeach()
 
 execute_process(

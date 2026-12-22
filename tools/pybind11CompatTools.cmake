@@ -31,7 +31,19 @@ if(PYTHON_EXECUTABLE
   if(NOT Python_EXECUTABLE)
     set(Python_EXECUTABLE "${_pybind11_compat_input}")
   endif()
+elseif(
+  PYTHON_EXECUTABLE
+  AND NOT _PYBIND11_CROSSCOMPILING
+  AND NOT Python_EXECUTABLE
+  AND EXISTS "${PYTHON_EXECUTABLE}"
+  AND "${PYBIND11_PYTHON_VERSION}" STREQUAL "${_PYBIND11_COMPAT_VERSION_LAST}")
+  # Keep the interpreter from the previous run. A new search can reject it (free-threaded or
+  # GraalPy) and select a different one.
+  set(Python_EXECUTABLE "${PYTHON_EXECUTABLE}")
 endif()
+set(_PYBIND11_COMPAT_VERSION_LAST
+    "${PYBIND11_PYTHON_VERSION}"
+    CACHE INTERNAL "PYBIND11_PYTHON_VERSION during the last CMake run")
 
 # Classic mode prefers this version, but also accepts a newer one
 set(_pybind11_preferred_version "${PYBIND11_PYTHON_VERSION}")
@@ -66,13 +78,14 @@ if(_pybind11_compat_input)
 endif()
 
 # These are cached in classic mode too, so that the whole project can use them. Without FORCE, an
-# untyped value from the command line is kept.
-macro(_pybind11_compat_export NAME VALUE)
-  unset(${NAME})
+# untyped value from the command line is kept. This is not a macro, since a macro would parse the
+# backslashes in Windows paths as escapes.
+function(_pybind11_compat_export NAME VALUE)
+  unset(${NAME} PARENT_SCOPE)
   set(${NAME}
       "${VALUE}"
       CACHE INTERNAL "" FORCE)
-endmacro()
+endfunction()
 
 _pybind11_compat_export(PYTHON_INCLUDE_DIRS "${Python_INCLUDE_DIRS}")
 _pybind11_compat_export(PYTHON_LIBRARIES "${Python_LIBRARIES}")
