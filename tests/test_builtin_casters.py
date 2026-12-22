@@ -240,6 +240,30 @@ def test_string_view_bytearray_locked():
     assert m.string_view_call_then_copy(buf, lambda: None) == bytes(buf)
 
 
+@pytest.mark.skipif(not hasattr(m, "has_string_view"), reason="no <string_view>")
+@pytest.mark.skipif(
+    env.PYPY or env.GRAALPY or sys.version_info < (3, 12),
+    reason="needs CPython 3.12+ for __buffer__",
+)
+@pytest.mark.parametrize("raises", [False, True])
+def test_string_view_bytearray_subclass_locked(raises):
+    """The bytearray storage is locked even if a subclass overrides __buffer__"""
+
+    class CustomBuffer(bytearray):
+        def __buffer__(self, flags):
+            if raises:
+                raise RuntimeError("no buffer")
+            return memoryview(b"other")
+
+    buf = CustomBuffer(b"x" * 64)
+    assert m.string_view_call_then_copy(buf, lambda: None) == b"x" * 64
+    with pytest.raises(BufferError):
+        m.string_view_call_then_copy(buf, lambda: buf.extend(b"y" * 1_000_000))
+    # The export is released once the call returns
+    buf.extend(b"y")
+    assert len(buf) == 65
+
+
 def test_integer_casting():
     """Issue #929 - out-of-range integer values shouldn't be accepted"""
     assert m.i32_str(-1) == "-1"
