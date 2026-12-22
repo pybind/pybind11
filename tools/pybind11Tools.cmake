@@ -171,11 +171,7 @@ function(pybind11_add_module target_name)
 
   _pybind11_maybe_precompile(${target_name} "${ARG_PRECOMPILE}" "${ARG_NO_PRECOMPILE}" OFF)
 
-  get_property(_pybind11_use_system_headers GLOBAL PROPERTY PYBIND11_USE_SYSTEM_HEADERS)
-  if(NOT _pybind11_use_system_headers)
-    set_property(TARGET pybind11_headers PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "")
-    target_include_directories(${target_name} BEFORE PRIVATE "${pybind11_INCLUDE_DIR}")
-  endif()
+  _pybind11_prefer_subdirectory_headers(${target_name})
 
   if(ARG_SYSTEM)
     message(

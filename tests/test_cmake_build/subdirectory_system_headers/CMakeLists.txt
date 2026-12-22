@@ -17,6 +17,9 @@ add_subdirectory("${pybind11_SOURCE_DIR}" pybind11)
 pybind11_add_module(test_subdirectory_system_headers NO_EXTRAS ../main.cpp)
 set_target_properties(test_subdirectory_system_headers PROPERTIES OUTPUT_NAME test_cmake_build)
 
+# The precompiled library must also use the subdirectory headers.
+pybind11_add_module(test_subdirectory_system_headers_precompile NO_EXTRAS PRECOMPILE ../main.cpp)
+
 if(DEFINED Python_EXECUTABLE)
   set(_Python_EXECUTABLE "${Python_EXECUTABLE}")
 elseif(DEFINED PYTHON_EXECUTABLE)
@@ -34,4 +37,4 @@ add_custom_target(
   ${_Python_EXECUTABLE}
   ${PROJECT_SOURCE_DIR}/../test.py
   ${PROJECT_NAME}
-  DEPENDS test_subdirectory_system_headers)
+  DEPENDS test_subdirectory_system_headers test_subdirectory_system_headers_precompile)

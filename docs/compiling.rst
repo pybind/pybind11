@@ -647,7 +647,8 @@ When adding pybind11 as a subdirectory, its headers are marked as system headers
 by default. If a parent project globally adds a prefix containing another
 pybind11 installation, add ``set(PYBIND11_USE_SYSTEM_HEADERS OFF)`` before
 ``add_subdirectory(pybind11)``. ``pybind11_add_module()`` then prioritizes the
-subdirectory's headers over the parent include path.
+subdirectory's headers over the parent include path. Targets that link to
+``pybind11::module`` or ``pybind11::headers`` directly do not get this priority.
 
 .. warning::
 

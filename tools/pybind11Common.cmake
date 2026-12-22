@@ -490,6 +490,15 @@ endfunction()
 
 # --------------------- pybind11_precompile -------------------------
 
+# With PYBIND11_USE_SYSTEM_HEADERS=OFF, search the add_subdirectory headers before the include
+# directories of the parent project. An installed pybind11 has no pybind11_headers target.
+function(_pybind11_prefer_subdirectory_headers target_name)
+  get_property(_use_system_headers GLOBAL PROPERTY PYBIND11_USE_SYSTEM_HEADERS)
+  if(TARGET pybind11_headers AND NOT _use_system_headers)
+    target_include_directories(${target_name} BEFORE PRIVATE "${pybind11_INCLUDE_DIR}")
+  endif()
+endfunction()
+
 # Create the pybind11::precompiled static library (once per build tree). It is
 # built from the consumer's project with the consumer's flags; each extension
 # module links its own copy, preserving pybind11's per-module state. Modules
@@ -561,6 +570,7 @@ function(pybind11_precompile)
       PUBLIC pybind11::headers
       PRIVATE pybind11::module)
   endif()
+  _pybind11_prefer_subdirectory_headers(pybind11_precompiled)
   set_target_properties(pybind11_precompiled PROPERTIES POSITION_INDEPENDENT_CODE ON)
   _pybind11_default_hidden_visibility(pybind11_precompiled)
   if(NOT DEFINED CMAKE_VISIBILITY_INLINES_HIDDEN)
