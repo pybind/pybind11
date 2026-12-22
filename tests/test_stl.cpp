@@ -573,37 +573,6 @@ TEST_SUBMODULE(stl, m) {
         .def_property_readonly("access_by_copy", &opt_props::access_by_copy);
 #endif
 
-#ifdef PYBIND11_HAS_EXP_OPTIONAL
-    // test_exp_optional
-    m.attr("has_exp_optional") = true;
-
-    using exp_opt_int = std::experimental::optional<int>;
-    using exp_opt_no_assign = std::experimental::optional<NoAssign>;
-    m.def("double_or_zero_exp", [](const exp_opt_int &x) -> int { return x.value_or(0) * 2; });
-    m.def("half_or_none_exp",
-          [](int x) -> exp_opt_int { return x ? exp_opt_int(x / 2) : exp_opt_int(); });
-    m.def(
-        "test_nullopt_exp",
-        [](exp_opt_int x) { return x.value_or(42); },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-    m.def(
-        "test_no_assign_exp",
-        [](const exp_opt_no_assign &x) { return x ? x->value : 42; },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-
-    using opt_exp_holder = OptionalHolder<std::experimental::optional, MoveOutDetector>;
-    py::class_<opt_exp_holder>(m, "OptionalExpHolder", "Class with optional member")
-        .def(py::init<>())
-        .def_readonly("member", &opt_exp_holder::member)
-        .def("member_initialized", &opt_exp_holder::member_initialized);
-
-    using opt_exp_props = OptionalProperties<std::experimental::optional>;
-    pybind11::class_<opt_exp_props>(m, "OptionalExpProperties")
-        .def(pybind11::init<>())
-        .def_property_readonly("access_by_ref", &opt_exp_props::access_by_ref)
-        .def_property_readonly("access_by_copy", &opt_exp_props::access_by_copy);
-#endif
-
 #if defined(PYBIND11_TEST_BOOST)
     // test_boost_optional
     m.attr("has_boost_optional") = true;
@@ -816,9 +785,6 @@ TEST_SUBMODULE(stl, m) {
     m.def("tpl_ctor_set", [](std::unordered_set<TplCtorClass> &) {});
 #if defined(PYBIND11_HAS_OPTIONAL)
     m.def("tpl_constr_optional", [](std::optional<TplCtorClass> &) {});
-#endif
-#if defined(PYBIND11_HAS_EXP_OPTIONAL)
-    m.def("tpl_constr_optional_exp", [](std::experimental::optional<TplCtorClass> &) {});
 #endif
 #if defined(PYBIND11_TEST_BOOST)
     m.def("tpl_constr_optional_boost", [](boost::optional<TplCtorClass> &) {});
