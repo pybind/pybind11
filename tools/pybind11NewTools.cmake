@@ -46,28 +46,28 @@ if(NOT Python_FOUND AND NOT Python3_FOUND)
                                 Development.SABIModule)
   endif()
 
-  # Set by pybind11CompatTools.cmake. FindPython takes any newer version, so look for an exact
-  # match first.
-  set(_pybind11_python_version 3.9)
-  if(_pybind11_preferred_version)
-    if(_pybind11_preferred_version VERSION_GREATER 3.9)
-      set(_pybind11_python_version "${_pybind11_preferred_version}")
-    endif()
-    if(_pybind11_interp_component AND NOT Python_EXECUTABLE)
-      find_package(Python ${_pybind11_preferred_version} EXACT QUIET COMPONENTS Interpreter)
-      if(NOT Python_Interpreter_FOUND)
-        unset(Python_EXECUTABLE)
-      endif()
-      unset(Python_FOUND)
-    endif()
-  endif()
-
   # Callers need to be able to access Python_EXECUTABLE
   set(_pybind11_global_keyword "")
   if(NOT is_config AND NOT DEFINED Python_ARTIFACTS_INTERACTIVE)
     set(Python_ARTIFACTS_INTERACTIVE TRUE)
     if(NOT CMAKE_VERSION VERSION_LESS 3.24)
       set(_pybind11_global_keyword "GLOBAL")
+    endif()
+  endif()
+
+  # Set by pybind11CompatTools.cmake. FindPython takes any newer version, so look for an exact
+  # match first. This creates Python::Interpreter, so it must be global here too.
+  set(_pybind11_python_version 3.9)
+  if(_pybind11_preferred_version AND NOT _pybind11_preferred_version VERSION_LESS 3.9)
+    set(_pybind11_python_version "${_pybind11_preferred_version}")
+    if(_pybind11_interp_component AND NOT Python_EXECUTABLE)
+      find_package(Python ${_pybind11_preferred_version} EXACT QUIET
+                   COMPONENTS Interpreter ${_pybind11_global_keyword})
+      if(NOT Python_Interpreter_FOUND)
+        unset(Python_EXECUTABLE)
+        unset(Python_EXECUTABLE CACHE)
+      endif()
+      unset(Python_FOUND)
     endif()
   endif()
 

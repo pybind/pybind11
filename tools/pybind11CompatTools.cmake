@@ -19,10 +19,11 @@ if(PYTHON_EXECUTABLE
   # FindPython ignores a relative path or a bare name
   if(NOT IS_ABSOLUTE "${_pybind11_compat_input}")
     find_program(_pybind11_compat_program NAMES "${PYTHON_EXECUTABLE}")
-    if(NOT _pybind11_compat_program)
+    if(_pybind11_compat_program)
+      set(_pybind11_compat_input "${_pybind11_compat_program}")
+    elseif(NOT Python_EXECUTABLE)
       message(FATAL_ERROR "PYTHON_EXECUTABLE not found: ${PYTHON_EXECUTABLE}")
     endif()
-    set(_pybind11_compat_input "${_pybind11_compat_program}")
     unset(_pybind11_compat_program CACHE)
   endif()
 
@@ -39,9 +40,23 @@ unset(_pybind11_preferred_version)
 
 # --------------------- Outputs -------------------------
 
+# Virtual environments can be symlinks to the same interpreter, so include the environment.
+function(_pybind11_compat_python_id out_var executable)
+  get_filename_component(id "${executable}" REALPATH)
+  get_filename_component(prefix "${executable}" DIRECTORY)
+  get_filename_component(prefix "${prefix}" DIRECTORY)
+  if(EXISTS "${prefix}/pyvenv.cfg")
+    get_filename_component(prefix "${prefix}" REALPATH)
+    set(id "${id} (${prefix})")
+  endif()
+  set(${out_var}
+      "${id}"
+      PARENT_SCOPE)
+endfunction()
+
 if(_pybind11_compat_input)
-  get_filename_component(_pybind11_compat_requested "${_pybind11_compat_input}" REALPATH)
-  get_filename_component(_pybind11_compat_used "${Python_EXECUTABLE}" REALPATH)
+  _pybind11_compat_python_id(_pybind11_compat_requested "${_pybind11_compat_input}")
+  _pybind11_compat_python_id(_pybind11_compat_used "${Python_EXECUTABLE}")
   if(NOT _pybind11_compat_requested STREQUAL _pybind11_compat_used)
     message(WARNING "PYTHON_EXECUTABLE (${PYTHON_EXECUTABLE}) is ignored, since Python_EXECUTABLE "
                     "is already set to ${Python_EXECUTABLE}. Use a new build directory to change "

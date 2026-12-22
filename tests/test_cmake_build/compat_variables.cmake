@@ -30,16 +30,24 @@ function(run_configure label name)
   if(NOT result EQUAL 0)
     message(FATAL_ERROR "${label} failed:\n${output}")
   endif()
+  if(expect_warning AND NOT output MATCHES "is[ \r\n]+ignored")
+    message(FATAL_ERROR "${label} did not warn:\n${output}")
+  elseif(NOT expect_warning AND output MATCHES "is[ \r\n]+ignored")
+    message(FATAL_ERROR "${label} has an unexpected warning:\n${output}")
+  endif()
   message(STATUS "${label}: OK")
 endfunction()
 
 # FindPython does not find an inactive virtual environment unless it gets the path.
-execute_process(COMMAND "${PYTHON}" -m venv --without-pip "${WORK_DIR}/venv"
-                RESULT_VARIABLE result)
-if(NOT result EQUAL 0)
-  message(FATAL_ERROR "Could not make a virtual environment")
-endif()
-file(GLOB venv_python "${WORK_DIR}/venv/bin/python" "${WORK_DIR}/venv/Scripts/python.exe")
+foreach(name IN ITEMS venv other_venv)
+  execute_process(COMMAND "${PYTHON}" -m venv --without-pip "${WORK_DIR}/${name}"
+                  RESULT_VARIABLE result)
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Could not make a virtual environment")
+  endif()
+  file(GLOB ${name}_python "${WORK_DIR}/${name}/bin/python"
+       "${WORK_DIR}/${name}/Scripts/python.exe")
+endforeach()
 
 execute_process(
   COMMAND
@@ -73,10 +81,15 @@ foreach(mode IN LISTS modes)
   run_configure("${mode} Python_EXECUTABLE (changed)" ${mode}_new
                 "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
 
-  # Python_EXECUTABLE has priority, and PYTHON_EXECUTABLE must report it.
-  run_configure(
-    "${mode} both executables" ${mode}_both ${mode_args} "-DPYTHON_EXECUTABLE=${PYTHON}"
-    "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
+  # Python_EXECUTABLE has priority, and PYTHON_EXECUTABLE must report it. The environments can
+  # be symlinks to the same interpreter.
+  set(both_args "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
+  set(expect_warning ON)
+  run_configure("${mode} both executables" ${mode}_both ${mode_args} ${both_args}
+                "-DPYTHON_EXECUTABLE=${other_venv_python}")
+  run_configure("${mode} missing PYTHON_EXECUTABLE" ${mode}_both ${both_args}
+                -DPYTHON_EXECUTABLE=python-does-not-exist)
+  set(expect_warning OFF)
 
   # The search by version only looks for the default ABI of CPython.
   if(implementation STREQUAL "cpython")
@@ -88,7 +101,16 @@ foreach(mode IN LISTS modes)
     endif()
     run_configure("${mode} PYBIND11_PYTHON_VERSION" ${mode}_version ${mode_args}
                   "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
-    # As in classic mode, this is a minimum if there is no exact match.
+    # As in classic mode, this is a minimum if there is no exact match. An unsupported version
+    # must not be selected, even if it is installed.
+    if(NOT WIN32)
+      file(WRITE "${WORK_DIR}/old/old.py" "import sys\nsys.version_info = (3, 6, 0, 'final', 0)\n"
+                                          "sys.argv = sys.argv[1:]\nexec(sys.argv[1])\n")
+      file(WRITE "${WORK_DIR}/old/python3.6"
+           "#!/bin/sh\nexec '${PYTHON}' '${WORK_DIR}/old/old.py' \"$@\"\n")
+      execute_process(COMMAND chmod +x "${WORK_DIR}/old/python3.6")
+      set(ENV{PATH} "${WORK_DIR}/old:$ENV{PATH}")
+    endif()
     run_configure("${mode} PYBIND11_PYTHON_VERSION (minimum)" ${mode}_minimum ${mode_args}
                   "-DPYBIND11_PYTHON_VERSION=3.6")
   endif()

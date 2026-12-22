@@ -30,3 +30,8 @@ if(DEFINED EXPECTED_VERSION AND NOT "${PYTHON_VERSION_MAJOR}.${PYTHON_VERSION_MI
                                 EXPECTED_VERSION)
   message(FATAL_ERROR "Found Python ${PYTHON_VERSION}, expected ${EXPECTED_VERSION}")
 endif()
+
+# With add_subdirectory, the targets must be global
+if(DEFINED pybind11_SOURCE_DIR AND NOT TARGET Python::Interpreter)
+  message(FATAL_ERROR "Python::Interpreter is not visible in the parent project")
+endif()
