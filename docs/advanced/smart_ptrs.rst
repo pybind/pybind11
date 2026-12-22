@@ -102,10 +102,9 @@ It is possible to use ``std::shared_ptr`` as the holder, for example:
 
 Compared to using ``py::class_<Example, py::smart_holder>``, there are two noteworthy disadvantages:
 
-* Because a ``py::class_`` for a given C++ type ``T`` can only use a
-  single holder type, ``std::unique_ptr<T>`` cannot even be passed from C++
-  to Python. This will become apparent only at runtime, often through a
-  segmentation fault.
+* Returning a non-empty ``std::unique_ptr<T>`` by value to Python raises an
+  exception. Convert it to ``std::shared_ptr<T>`` in C++ before returning it,
+  or bind the class with ``py::smart_holder`` to accept both pointer types.
 
 * Similar to the ``std::unique_ptr`` holder, the handling of base-and-derived
   classes involves a ``reinterpret_cast`` that has strictly speaking undefined
