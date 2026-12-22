@@ -1686,6 +1686,15 @@ module_::add_object(const char *name, handle obj, bool overwrite) {
                       + std::string(name) + "\"");
     }
 
+    // Not all implementations check for null in PyModule_AddObject (GraalPy crashes).
+    if (!obj) {
+        if (PyErr_Occurred()) {
+            throw error_already_set();
+        }
+        pybind11_fail("module_::add_object(): null object with name \"" + std::string(name)
+                      + "\"");
+    }
+
     PyModule_AddObject(ptr(), name, obj.inc_ref().ptr() /* steals a reference */);
 }
 

@@ -131,10 +131,5 @@ TEST_SUBMODULE(modules, m) {
         m.def("captured", [capture]() { return capture; });
     });
 
-    m.def("def_nullptr", [](py::module_ m) {
-        m.def("null_function", nullptr);
-        if (PyErr_Occurred()) {
-            throw py::error_already_set();
-        }
-    });
+    m.def("def_nullptr", [](py::module_ m) { m.def("null_function", nullptr); });
 }
