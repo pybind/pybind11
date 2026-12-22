@@ -2442,12 +2442,17 @@ private:
                           "not keywords or */** unpacking");
             // Keep the value category, so an rvalue element (for example a move-only type) is
             // moved and an lvalue element is not.
+            // A proxy element (for example from a non-const std::vector<bool>) is not supported:
+            // the caster lookup uses the proxy type.
             process_positional(std::forward<decltype(value)>(value));
         }
     }
 
+    // The cast is in the constraint: a size() that is not a count (for example a shape) gives no
+    // reserve hint.
     template <typename Range>
-    auto reserve_for(const Range &range, int) -> decltype(void(range.size())) {
+    auto reserve_for(const Range &range, int)
+        -> decltype(void(static_cast<size_t>(range.size()))) {
         m_args.reserve(m_args.size() + static_cast<size_t>(range.size()));
     }
     template <typename Range>

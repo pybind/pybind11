@@ -60,6 +60,17 @@ struct MovingRange {
     iterator begin() { return iterator(items.begin()); }
     iterator end() { return iterator(items.end()); }
 };
+
+// A range whose size() is not a count, as in OpenCV's cv::Mat_.
+struct ShapeSizedRange {
+    struct Shape {
+        int rows, cols;
+    };
+    std::vector<int> items;
+    std::vector<int>::const_iterator begin() const { return items.begin(); }
+    std::vector<int>::const_iterator end() const { return items.end(); }
+    Shape size() const { return {1, static_cast<int>(items.size())}; }
+};
 } // namespace test_callbacks
 
 namespace pybind11 {
@@ -155,6 +166,11 @@ TEST_SUBMODULE(callbacks, m) {
         for (int i = 0; i < 2; ++i) {
             range.items.emplace_back(new test_callbacks::MoveOnlyElement{i});
         }
+        return f(py::unpack(range));
+    });
+
+    m.def("test_range_unpacking_shape_size", [](const py::function &f) {
+        const test_callbacks::ShapeSizedRange range{{1, 2}};
         return f(py::unpack(range));
     });
 

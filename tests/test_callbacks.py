@@ -160,6 +160,9 @@ def test_range_unpacking():
     args, kwargs = m.test_range_unpacking_move_only(f)
     assert [a.value for a in args] == [0, 1]
 
+    # A size() that is not a count gives no reserve hint
+    assert m.test_range_unpacking_shape_size(f) == ((1, 2), {})
+
     with pytest.raises(RuntimeError, match="Unable to convert call argument"):
         m.test_range_unpacking_error(f)
 
