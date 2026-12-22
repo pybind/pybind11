@@ -521,6 +521,23 @@ TEST_CASE("Restart the interpreter", "[internals_init]") {
     REQUIRE(py_widget.attr("the_message").cast<std::string>() == "Hello after restart");
 }
 
+TEST_CASE("Stored function captures are released at finalization") {
+    // A stored function can have deferred refcounting (free-threaded 3.14+). Its captures
+    // must be released at finalization, also when the GC is disabled.
+    auto capture = std::make_shared<int>(42);
+    {
+        auto main = py::module_::import("__main__");
+        main.def("stored_function_with_capture", [capture]() { return *capture; });
+        REQUIRE(main.attr("stored_function_with_capture")().cast<int>() == 42);
+        py::module_::import("gc").attr("disable")();
+    }
+    REQUIRE(capture.use_count() == 2);
+
+    py::finalize_interpreter();
+    REQUIRE(capture.use_count() == 1);
+    py::initialize_interpreter();
+}
+
 TEST_CASE("Enum module survives restart") { // Added in PR #6015
     // Regression test for gh-5976: py::enum_ uses def_property_static, which
     // calls process_attributes::init after initialize_generic's strdup loop,
