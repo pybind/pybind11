@@ -167,9 +167,8 @@ def test_def_submodule_failures():
 
 
 def test_def_nullptr():
-    # Must be a Python error, not a null dereference (free-threaded 3.14+)
-    # TypeError on Python 3.9, SystemError on 3.10+
-    with pytest.raises((SystemError, TypeError)):
+    # Must be a Python error, not a null dereference (free-threaded 3.14+, GraalPy)
+    with pytest.raises(RuntimeError, match='null object with name "null_function"'):
         m.def_nullptr(types.ModuleType("null_function_module"))
 
 
