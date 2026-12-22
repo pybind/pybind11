@@ -71,6 +71,14 @@ def test_keyword_args_and_generalized_unpacking():
         {"x": 1, "y": 4, "z": 5},
     )
 
+    # Keyword and unpacking arguments that are lvalues
+    assert m.test_unpacking_saved_arguments(f) == (
+        ((), {"x": 1}),
+        ((2, 3), {}),
+        ((), {"z": 5}),
+        ((2, 3), {"x": 1, "y": 4, "z": 5}),
+    )
+
     with pytest.raises(TypeError) as excinfo:
         m.test_unpacking_error1(f)
     assert "Got multiple values for keyword argument" in str(excinfo.value)

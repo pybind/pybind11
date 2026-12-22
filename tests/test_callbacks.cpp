@@ -147,6 +147,15 @@ TEST_SUBMODULE(callbacks, m) {
         return f(0, "x"_a = 1, *py::make_tuple(2, 3), "y"_a = 4, *py::make_tuple(6), **kwargs);
     });
 
+    m.def("test_unpacking_saved_arguments", [](const py::function &f) {
+        const auto x = "x"_a = 1;
+        const auto tup = py::make_tuple(2, 3);
+        const auto dct = py::dict("z"_a = 5);
+        const auto args = *tup; // the proxies do not own a reference
+        const auto kwargs = **dct;
+        return py::make_tuple(f(x), f(args), f(kwargs), f(x, args, "y"_a = 4, kwargs));
+    });
+
     m.def("test_unpacking_error1", [](const py::function &f) {
         auto kwargs = py::dict("x"_a = 3);
         return f("x"_a = 1, "y"_a = 2, **kwargs); // duplicate ** after keyword
