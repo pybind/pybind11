@@ -6,9 +6,11 @@ Deprecated
 Support for C++11 is deprecated and will be removed in a future version. Please
 use at least C++14.
 
-Support for FindPythonLibs (not available in CMake 3.26+ mode) is deprecated
-and will be removed in a future version. The default mode is also going to
-change to ``"new"`` from ``"compat"`` in the future.
+Support for FindPythonLibs (not available in CMake 3.27+ mode) is deprecated
+and will be removed in a future version. It is still the default for
+``find_package(pybind11)`` if the CMake policy version is below 3.27 and
+FindPython was not used first. The default for ``add_subdirectory`` is
+``COMPAT``, which will change to ``ON`` in the future.
 
 The following features were deprecated before pybind11 3.0, and may be removed
 in minor releases of pybind11 3.x. "Compiler" means a ``[[deprecated]]``
@@ -179,7 +181,7 @@ kept until at least pybind11 4.0.
      - FindPython mode (``PYBIND11_FINDPYTHON=ON``)
      - 3.0
      - 2025
-     - None
+     - CMake (since 3.2)
    * - ``py::enum_``
      - ``py::native_enum``
      - 3.0

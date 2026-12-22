@@ -46,6 +46,22 @@ if(NOT Python_FOUND AND NOT Python3_FOUND)
                                 Development.SABIModule)
   endif()
 
+  # Set by pybind11CompatTools.cmake. FindPython takes any newer version, so look for an exact
+  # match first.
+  set(_pybind11_python_version 3.9)
+  if(_pybind11_preferred_version)
+    if(_pybind11_preferred_version VERSION_GREATER 3.9)
+      set(_pybind11_python_version "${_pybind11_preferred_version}")
+    endif()
+    if(_pybind11_interp_component AND NOT Python_EXECUTABLE)
+      find_package(Python ${_pybind11_preferred_version} EXACT QUIET COMPONENTS Interpreter)
+      if(NOT Python_Interpreter_FOUND)
+        unset(Python_EXECUTABLE)
+      endif()
+      unset(Python_FOUND)
+    endif()
+  endif()
+
   # Callers need to be able to access Python_EXECUTABLE
   set(_pybind11_global_keyword "")
   if(NOT is_config AND NOT DEFINED Python_ARTIFACTS_INTERACTIVE)
@@ -56,8 +72,9 @@ if(NOT Python_FOUND AND NOT Python3_FOUND)
   endif()
 
   find_package(
-    Python 3.9 REQUIRED COMPONENTS ${_pybind11_interp_component} ${_pybind11_dev_component}
-                                   ${_pybind11_quiet} ${_pybind11_global_keyword})
+    Python ${_pybind11_python_version} REQUIRED
+    COMPONENTS ${_pybind11_interp_component} ${_pybind11_dev_component} ${_pybind11_quiet}
+               ${_pybind11_global_keyword})
 
   # If we are in submodule mode, export the Python targets to global targets.
   # If this behavior is not desired, FindPython _before_ pybind11.

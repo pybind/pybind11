@@ -1,0 +1,85 @@
+# tools/pybind11CompatTools.cmake -- FindPython with the classic PYTHON_* variables
+#
+# All rights reserved. Use of this source code is governed by a
+# BSD-style license that can be found in the LICENSE file.
+
+message(
+  "Using compatibility mode for Python, set PYBIND11_FINDPYTHON to NEW/OLD to silence this message"
+)
+
+# --------------------- Inputs -------------------------
+
+# The value exported by the previous run is an output, not a request from the user.
+set(_pybind11_compat_input "")
+if(PYTHON_EXECUTABLE
+   AND NOT _PYBIND11_CROSSCOMPILING
+   AND NOT "${PYTHON_EXECUTABLE}" STREQUAL "${_PYBIND11_COMPAT_EXPORTED_EXECUTABLE}")
+  set(_pybind11_compat_input "${PYTHON_EXECUTABLE}")
+
+  # FindPython ignores a relative path or a bare name
+  if(NOT IS_ABSOLUTE "${_pybind11_compat_input}")
+    find_program(_pybind11_compat_program NAMES "${PYTHON_EXECUTABLE}")
+    if(NOT _pybind11_compat_program)
+      message(FATAL_ERROR "PYTHON_EXECUTABLE not found: ${PYTHON_EXECUTABLE}")
+    endif()
+    set(_pybind11_compat_input "${_pybind11_compat_program}")
+    unset(_pybind11_compat_program CACHE)
+  endif()
+
+  if(NOT Python_EXECUTABLE)
+    set(Python_EXECUTABLE "${_pybind11_compat_input}")
+  endif()
+endif()
+
+# Classic mode prefers this version, but also accepts a newer one
+set(_pybind11_preferred_version "${PYBIND11_PYTHON_VERSION}")
+
+include("${CMAKE_CURRENT_LIST_DIR}/pybind11NewTools.cmake")
+unset(_pybind11_preferred_version)
+
+# --------------------- Outputs -------------------------
+
+if(_pybind11_compat_input)
+  get_filename_component(_pybind11_compat_requested "${_pybind11_compat_input}" REALPATH)
+  get_filename_component(_pybind11_compat_used "${Python_EXECUTABLE}" REALPATH)
+  if(NOT _pybind11_compat_requested STREQUAL _pybind11_compat_used)
+    message(WARNING "PYTHON_EXECUTABLE (${PYTHON_EXECUTABLE}) is ignored, since Python_EXECUTABLE "
+                    "is already set to ${Python_EXECUTABLE}. Use a new build directory to change "
+                    "the Python interpreter.")
+  endif()
+endif()
+
+# These are cached in classic mode too, so that the whole project can use them. Without FORCE, an
+# untyped value from the command line is kept.
+macro(_pybind11_compat_export NAME VALUE)
+  unset(${NAME})
+  set(${NAME}
+      "${VALUE}"
+      CACHE INTERNAL "" FORCE)
+endmacro()
+
+_pybind11_compat_export(PYTHON_INCLUDE_DIRS "${Python_INCLUDE_DIRS}")
+_pybind11_compat_export(PYTHON_LIBRARIES "${Python_LIBRARIES}")
+_pybind11_compat_export(PYTHON_VERSION "${Python_VERSION}")
+_pybind11_compat_export(PYTHON_VERSION_MAJOR "${Python_VERSION_MAJOR}")
+_pybind11_compat_export(PYTHON_VERSION_MINOR "${Python_VERSION_MINOR}")
+
+if(Python_EXECUTABLE AND NOT "${PYTHON_EXECUTABLE}" STREQUAL "${Python_EXECUTABLE}")
+  _pybind11_compat_export(PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
+  if(NOT _pybind11_compat_input)
+    set(_PYBIND11_COMPAT_EXPORTED_EXECUTABLE
+        "${Python_EXECUTABLE}"
+        CACHE INTERNAL "")
+  endif()
+endif()
+if(_pybind11_compat_input)
+  unset(_PYBIND11_COMPAT_EXPORTED_EXECUTABLE CACHE)
+endif()
+
+set(PYTHON_INCLUDE_DIR "${Python_INCLUDE_DIR}")
+set(PYTHON_LIBRARY "${Python_LIBRARY}")
+set(PYTHON_VERSION_STRING "${Python_VERSION}")
+set(PYTHON_VERSION_PATCH "${Python_VERSION_PATCH}")
+set(PYTHON_SITE_PACKAGES "${Python_SITEARCH}")
+set(PYTHONINTERP_FOUND "${Python_Interpreter_FOUND}")
+set(PYTHONLIBS_FOUND TRUE)

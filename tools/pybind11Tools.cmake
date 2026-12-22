@@ -7,6 +7,14 @@
 
 include_guard(DIRECTORY)
 
+if(NOT PYBIND11_MASTER_PROJECT)
+  message(
+    DEPRECATION
+      "pybind11's classic Python search (FindPythonLibs) is deprecated and will be removed in a "
+      "future version. Set PYBIND11_FINDPYTHON to ON to use FindPython, or to COMPAT to use it "
+      "with the classic PYTHON_* variables.")
+endif()
+
 if(pybind11_FIND_QUIETLY)
   set(_pybind11_quiet QUIET)
 else()
