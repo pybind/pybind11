@@ -590,7 +590,7 @@ inline std::string get_tp_name(PyTypeObject *type) {
     }
     std::string module_ = utf8_or_empty(
         reinterpret_steal<object>(PyObject_GetAttrString((PyObject *) type, "__module__")));
-    if (module_.empty() || module_ == PYBIND11_BUILTINS_MODULE) {
+    if (module_.empty() || module_ == "builtins") {
         return name;
     }
     return module_ + '.' + name;
@@ -625,7 +625,7 @@ inline bool tp_name_is_one_of(PyTypeObject *type, std::initializer_list<const ch
                 == 0) {
                 return true;
             }
-        } else if (module_.empty() || module_ == PYBIND11_BUILTINS_MODULE
+        } else if (module_.empty() || module_ == "builtins"
                    || (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
                        && !type_is_directly_registered_in_our_internals(type))) {
             return true;
@@ -758,7 +758,7 @@ public:
     /// the location of the error. For example, `__func__` could be helpful.
     /// WARNING: The GIL must be held when this member function is called!
     void discard_as_unraisable(const char *err_context) {
-        discard_as_unraisable(reinterpret_steal<object>(PYBIND11_FROM_STRING(err_context)));
+        discard_as_unraisable(reinterpret_steal<object>(PyUnicode_FromString(err_context)));
     }
 
     // Does nothing; provided for backwards compatibility.
@@ -1406,7 +1406,7 @@ inline bool PyEllipsis_Check(PyObject *o) { return o == Py_Ellipsis; }
 
 #ifdef PYBIND11_STR_LEGACY_PERMISSIVE
 inline bool PyUnicode_Check_Permissive(PyObject *o) {
-    return PyUnicode_Check(o) || PYBIND11_BYTES_CHECK(o);
+    return PyUnicode_Check(o) || PyBytes_Check(o);
 }
 #    define PYBIND11_STR_CHECK_FUN detail::PyUnicode_Check_Permissive
 #else
@@ -1760,11 +1760,11 @@ operator""_s // clang 17 generates a deprecation warning if there is a space.
 /// @{
 class bytes : public object {
 public:
-    PYBIND11_OBJECT(bytes, object, PYBIND11_BYTES_CHECK)
+    PYBIND11_OBJECT(bytes, object, PyBytes_Check)
 
     // Allow implicit conversion:
     // NOLINTNEXTLINE(google-explicit-constructor)
-    bytes(const char *c = "") : object(PYBIND11_BYTES_FROM_STRING(c), stolen_t{}) {
+    bytes(const char *c = "") : object(PyBytes_FromString(c), stolen_t{}) {
         if (!m_ptr) {
             pybind11_fail("Could not allocate bytes object!");
         }
@@ -1772,7 +1772,7 @@ public:
 
     template <typename SzType, detail::enable_if_t<std::is_integral<SzType>::value, int> = 0>
     bytes(const char *c, const SzType &n)
-        : object(PYBIND11_BYTES_FROM_STRING_AND_SIZE(c, ssize_t_cast(n)), stolen_t{}) {
+        : object(PyBytes_FromStringAndSize(c, ssize_t_cast(n)), stolen_t{}) {
         if (!m_ptr) {
             pybind11_fail("Could not allocate bytes object!");
         }
@@ -1827,7 +1827,7 @@ inline bytes::bytes(const pybind11::str &s) {
     if (PyBytes_AsStringAndSize(temp.ptr(), &buffer, &length) != 0) {
         throw error_already_set();
     }
-    auto obj = reinterpret_steal<object>(PYBIND11_BYTES_FROM_STRING_AND_SIZE(buffer, length));
+    auto obj = reinterpret_steal<object>(PyBytes_FromStringAndSize(buffer, length));
     if (!obj) {
         pybind11_fail("Could not allocate bytes object!");
     }
@@ -1935,7 +1935,7 @@ PYBIND11_NAMESPACE_END(detail)
 
 class int_ : public object {
 public:
-    PYBIND11_OBJECT_CVT(int_, object, PYBIND11_LONG_CHECK, PyNumber_Long)
+    PYBIND11_OBJECT_CVT(int_, object, PyLong_Check, PyNumber_Long)
     int_() : object(PyLong_FromLong(0), stolen_t{}) {}
     // Allow implicit conversion from C++ integral types:
     template <typename T, detail::enable_if_t<std::is_integral<T>::value, int> = 0>
@@ -1971,9 +1971,8 @@ public:
         // bool uses truthiness, so it has no range limit.
         wide_t value = std::is_same<T, bool>::value ? static_cast<wide_t>(PyObject_IsTrue(m_ptr))
                        : std::is_unsigned<T>::value ? detail::as_unsigned<wide_t>(m_ptr)
-                       : sizeof(T) <= sizeof(long)
-                           ? static_cast<wide_t>(PyLong_AsLong(m_ptr))
-                           : static_cast<wide_t>(PYBIND11_LONG_AS_LONGLONG(m_ptr));
+                       : sizeof(T) <= sizeof(long) ? static_cast<wide_t>(PyLong_AsLong(m_ptr))
+                                                   : static_cast<wide_t>(PyLong_AsLongLong(m_ptr));
         if (value == static_cast<wide_t>(-1) && PyErr_Occurred()) {
             throw error_already_set();
         }
@@ -2045,7 +2044,7 @@ public:
 
     bool
     compute(size_t length, size_t *start, size_t *stop, size_t *step, size_t *slicelength) const {
-        return PySlice_GetIndicesEx((PYBIND11_SLICE_OBJECT *) m_ptr,
+        return PySlice_GetIndicesEx(m_ptr,
                                     (ssize_t) length,
                                     (ssize_t *) start,
                                     (ssize_t *) stop,
@@ -2055,9 +2054,7 @@ public:
     }
     bool compute(
         ssize_t length, ssize_t *start, ssize_t *stop, ssize_t *step, ssize_t *slicelength) const {
-        return PySlice_GetIndicesEx(
-                   (PYBIND11_SLICE_OBJECT *) m_ptr, length, start, stop, step, slicelength)
-               == 0;
+        return PySlice_GetIndicesEx(m_ptr, length, start, stop, step, slicelength) == 0;
     }
 
 private:

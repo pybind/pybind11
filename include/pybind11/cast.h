@@ -253,14 +253,13 @@ public:
         }
 
         if (std::is_floating_point<T>::value) {
-            if (convert || PyFloat_Check(src.ptr()) || PYBIND11_LONG_CHECK(src.ptr())) {
+            if (convert || PyFloat_Check(src.ptr()) || PyLong_Check(src.ptr())) {
                 py_value = (py_type) PyFloat_AsDouble(src.ptr());
             } else {
                 return false;
             }
         } else if (PyFloat_Check(src.ptr())
-                   || !(convert || PYBIND11_LONG_CHECK(src.ptr())
-                        || PYBIND11_INDEX_CHECK(src.ptr()))) {
+                   || !(convert || PyLong_Check(src.ptr()) || PYBIND11_INDEX_CHECK(src.ptr()))) {
             // Explicitly reject float → int conversion even in convert mode.
             // This prevents silent truncation (e.g., 1.9 → 1).
             // Only int → float conversion is allowed (widening, no precision loss).
@@ -270,7 +269,7 @@ public:
             handle src_or_index = src;
             object index;
             // PyLong_AsUnsignedLong[Long] never calls __index__, so call PyNumber_Index here.
-            if (std::is_unsigned<py_type>::value && !PYBIND11_LONG_CHECK(src.ptr())
+            if (std::is_unsigned<py_type>::value && !PyLong_Check(src.ptr())
                 && PYBIND11_INDEX_CHECK(src.ptr())) {
                 index = reinterpret_steal<object>(PyNumber_Index(src.ptr()));
                 if (!index) {
@@ -287,7 +286,7 @@ public:
             } else { // signed integer:
                 py_value = sizeof(T) <= sizeof(long)
                                ? (py_type) PyLong_AsLong(src_or_index.ptr())
-                               : (py_type) PYBIND11_LONG_AS_LONGLONG(src_or_index.ptr());
+                               : (py_type) PyLong_AsLongLong(src_or_index.ptr());
             }
         }
 
@@ -327,7 +326,7 @@ public:
                                        && (sizeof(U) <= sizeof(long)),
                                    handle>::type
     cast(U src, return_value_policy /* policy */, handle /* parent */) {
-        return PYBIND11_LONG_FROM_SIGNED((long) src);
+        return PyLong_FromSsize_t(static_cast<ssize_t>(src));
     }
 
     template <typename U = T>
@@ -335,7 +334,7 @@ public:
                                        && (sizeof(U) <= sizeof(unsigned long)),
                                    handle>::type
     cast(U src, return_value_policy /* policy */, handle /* parent */) {
-        return PYBIND11_LONG_FROM_UNSIGNED((unsigned long) src);
+        return PyLong_FromSize_t(static_cast<size_t>(src));
     }
 
     template <typename U = T>
@@ -456,7 +455,7 @@ public:
             }
 #if defined(PYPY_VERSION) || defined(GRAALVM_PYTHON)
             // Check that the "__bool__" attr exists
-            else if (hasattr(src, PYBIND11_BOOL_ATTR)) {
+            else if (hasattr(src, "__bool__")) {
                 res = PyObject_IsTrue(src.ptr());
             }
 #elif defined(Py_LIMITED_API)
@@ -470,8 +469,8 @@ public:
             // Alternate approach for CPython: this does the same as the above, but optimized
             // using the CPython API so as to avoid an unneeded attribute lookup.
             else if (auto *tp_as_number = Py_TYPE(src.ptr())->tp_as_number) {
-                if (PYBIND11_NB_BOOL(tp_as_number)) {
-                    res = (*PYBIND11_NB_BOOL(tp_as_number))(src.ptr());
+                if (tp_as_number->nb_bool) {
+                    res = (*tp_as_number->nb_bool)(src.ptr());
                 }
             }
 #endif
@@ -556,9 +555,8 @@ struct string_caster {
             return false;
         }
 
-        const auto *buffer
-            = reinterpret_cast<const CharT *>(PYBIND11_BYTES_AS_STRING(utfNbytes.ptr()));
-        size_t length = static_cast<size_t>(PYBIND11_BYTES_SIZE(utfNbytes.ptr())) / sizeof(CharT);
+        const auto *buffer = reinterpret_cast<const CharT *>(PyBytes_AsString(utfNbytes.ptr()));
+        size_t length = static_cast<size_t>(PyBytes_Size(utfNbytes.ptr())) / sizeof(CharT);
         // Skip BOM for UTF-16/32
         if (UTF_N > 8) {
             buffer++;
@@ -585,7 +583,7 @@ struct string_caster {
         return s;
     }
 
-    PYBIND11_TYPE_CASTER(StringType, const_name(PYBIND11_STRING_NAME));
+    PYBIND11_TYPE_CASTER(StringType, const_name("str"));
 
 private:
     static handle decode_utfN(const char *buffer, ssize_t nbytes) {
@@ -608,17 +606,16 @@ private:
 
     // When loading into a std::string or char*, accept a bytes/bytearray object as-is (i.e.
     // without any encoding/decoding attempt).  For other C++ char sizes this is a no-op.
-    // which supports loading a unicode from a str, doesn't take this path.
     template <typename C = CharT>
     bool load_raw(enable_if_t<std::is_same<C, char>::value, handle> src) {
-        if (PYBIND11_BYTES_CHECK(src.ptr())) {
+        if (PyBytes_Check(src.ptr())) {
             // We were passed raw bytes; accept it into a std::string or char*
             // without any encoding attempt.
-            const char *bytes = PYBIND11_BYTES_AS_STRING(src.ptr());
+            const char *bytes = PyBytes_AsString(src.ptr());
             if (!bytes) {
-                pybind11_fail("Unexpected PYBIND11_BYTES_AS_STRING() failure.");
+                pybind11_fail("Unexpected PyBytes_AsString() failure.");
             }
-            value = StringType(bytes, (size_t) PYBIND11_BYTES_SIZE(src.ptr()));
+            value = StringType(bytes, (size_t) PyBytes_Size(src.ptr()));
             if (IsView) {
                 loader_life_support::try_add_patient(src);
             }
@@ -763,7 +760,7 @@ public:
         return one_char;
     }
 
-    static constexpr auto name = const_name(PYBIND11_STRING_NAME);
+    static constexpr auto name = const_name("str");
     template <typename _T>
     using cast_op_type = pybind11::detail::cast_op_type<_T>;
 };
@@ -1451,7 +1448,7 @@ struct handle_type_name<bool_> {
 };
 template <>
 struct handle_type_name<bytes> {
-    static constexpr auto name = const_name(PYBIND11_BYTES_NAME);
+    static constexpr auto name = const_name("bytes");
 };
 template <>
 struct handle_type_name<buffer> {

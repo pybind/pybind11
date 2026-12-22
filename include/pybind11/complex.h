@@ -53,7 +53,7 @@ public:
         }
         if (!convert
             && !(PyComplex_Check(src.ptr()) || PyFloat_Check(src.ptr())
-                 || PYBIND11_LONG_CHECK(src.ptr()))) {
+                 || PyLong_Check(src.ptr()))) {
             return false;
         }
         handle src_or_index = src;

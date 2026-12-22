@@ -14,6 +14,10 @@ v3.2
 Free-threaded builds now require CPython 3.14 or later. CPython 3.13 with the
 GIL remains supported.
 
+The internal compatibility macros for Python 2 and 3, such as
+``PYBIND11_BYTES_CHECK`` and ``PYBIND11_LONG_CHECK``, have been removed. If
+your bindings used them, call the corresponding Python C API directly.
+
 .. _upgrade-guide-3.0:
 
 v3.0

@@ -882,9 +882,6 @@ def test_bool_caster():
         def __init__(self, x):
             self.x = x
 
-        def __nonzero__(self):
-            return self.x
-
         def __bool__(self):
             return self.x
 
@@ -895,7 +892,7 @@ def test_bool_caster():
     cant_convert(object())
     cant_convert(B())
 
-    # Objects with __nonzero__ / __bool__ defined can be converted
+    # Objects with __bool__ defined can be converted
     require_implicit(A(True))
     assert convert(A(True)) is True
     assert convert(A(False)) is False

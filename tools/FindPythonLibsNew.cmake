@@ -124,8 +124,8 @@ endif()
 # testing whether sys has the gettotalrefcount function is a reliable, cross-platform
 # way to detect a CPython debug interpreter.
 #
-# The library suffix is from the config var LDVERSION sometimes, otherwise
-# VERSION. VERSION will typically be like "2.7" on unix, and "27" on windows.
+# Use the LDVERSION config variable for the library suffix when available.
+# VERSION usually includes a dot on Unix (e.g. "3.13") and omits it on Windows.
 execute_process(
   COMMAND
     "${PYTHON_EXECUTABLE}" "-c" "
