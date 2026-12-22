@@ -3,6 +3,7 @@ from __future__ import annotations
 import builtins
 import sys
 import types
+import weakref
 
 import pytest
 
@@ -170,3 +171,21 @@ def test_def_nullptr():
     # TypeError on Python 3.9, SystemError on 3.10+
     with pytest.raises((SystemError, TypeError)):
         m.def_nullptr(types.ModuleType("null_function_module"))
+
+
+def test_def_capture_released():
+    class Capture:
+        pass
+
+    mod = types.ModuleType("capture_module")
+    capture = Capture()
+    ref = weakref.ref(capture)
+    m.def_with_capture(mod, capture)
+    del capture
+    assert mod.captured() is ref()
+
+    # A stored function can have deferred refcounting (free-threaded 3.14+),
+    # so the release of its captures can need a GC run.
+    del mod.captured
+    pytest.gc_collect()
+    assert ref() is None
