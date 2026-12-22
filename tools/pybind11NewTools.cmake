@@ -67,7 +67,6 @@ if(NOT Python_FOUND AND NOT Python3_FOUND)
         unset(Python_EXECUTABLE)
         unset(Python_EXECUTABLE CACHE)
       endif()
-      unset(Python_FOUND)
     endif()
   endif()
 

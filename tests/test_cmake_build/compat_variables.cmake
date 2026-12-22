@@ -1,7 +1,8 @@
 # Check the classic PYTHON_* variables with PYBIND11_FINDPYTHON=COMPAT (configure only).
-# Usage: cmake -DSOURCE_DIR=... -DWORK_DIR=... -DPYTHON=... -DGENERATOR=... -DCXX_COMPILER=...
-#        [-DINSTALL_DIR=...] [-DMAKE_PROGRAM=...] [-DGENERATOR_PLATFORM=...]
-#        [-DGENERATOR_TOOLSET=...] [-DTOOLCHAIN_FILE=...] -P compat_variables.cmake
+# Usage: cmake -DMODE=subdirectory|installed -DSOURCE_DIR=... -DWORK_DIR=... -DINSTALL_DIR=...
+#        -DPYTHON=... -DGENERATOR=... -DCXX_COMPILER=... [-DMAKE_PROGRAM=...]
+#        [-DGENERATOR_PLATFORM=...] [-DGENERATOR_TOOLSET=...] [-DTOOLCHAIN_FILE=...]
+#        -P compat_variables.cmake
 
 set(configure_args -G "${GENERATOR}" "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
                    -DPYBIND11_FINDPYTHON=COMPAT)
@@ -59,59 +60,51 @@ string(REGEX REPLACE "[\r\n]+" ";" python_info "${python_info}")
 list(GET python_info 0 version)
 list(GET python_info 1 implementation)
 
-set(modes subdirectory)
-if(INSTALL_DIR)
-  list(APPEND modes installed)
+if(MODE STREQUAL "installed")
+  set(mode_args "-DCMAKE_PREFIX_PATH=${INSTALL_DIR}")
+else()
+  set(mode_args "-Dpybind11_SOURCE_DIR=${SOURCE_DIR}")
 endif()
 
-foreach(mode IN LISTS modes)
-  if(mode STREQUAL "installed")
-    set(mode_args "-DCMAKE_PREFIX_PATH=${INSTALL_DIR}")
+set(exe_args "-DPYTHON_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
+run_configure("${MODE} PYTHON_EXECUTABLE" ${MODE}_exe ${mode_args} ${exe_args})
+run_configure("${MODE} PYTHON_EXECUTABLE (reconfigure)" ${MODE}_exe)
+
+# The outputs of the first run must not be used as inputs for the next run.
+run_configure("${MODE} Python_EXECUTABLE" ${MODE}_new ${mode_args} "-DPython_EXECUTABLE=${PYTHON}")
+run_configure("${MODE} Python_EXECUTABLE (changed)" ${MODE}_new
+              "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
+
+# Python_EXECUTABLE has priority, and PYTHON_EXECUTABLE must report it. The environments can
+# be symlinks to the same interpreter.
+set(both_args "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
+set(expect_warning ON)
+run_configure("${MODE} both executables" ${MODE}_both ${mode_args} ${both_args}
+              "-DPYTHON_EXECUTABLE=${other_venv_python}")
+run_configure("${MODE} missing PYTHON_EXECUTABLE" ${MODE}_both ${both_args}
+              -DPYTHON_EXECUTABLE=python-does-not-exist)
+set(expect_warning OFF)
+
+# The search by version only looks for the default ABI of CPython.
+if(implementation STREQUAL "cpython")
+  get_filename_component(python_dir "${PYTHON}" DIRECTORY)
+  if(WIN32)
+    set(ENV{PATH} "${python_dir};$ENV{PATH}")
   else()
-    set(mode_args "-Dpybind11_SOURCE_DIR=${SOURCE_DIR}")
+    set(ENV{PATH} "${python_dir}:$ENV{PATH}")
   endif()
-
-  set(exe_args "-DPYTHON_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
-  run_configure("${mode} PYTHON_EXECUTABLE" ${mode}_exe ${mode_args} ${exe_args})
-  run_configure("${mode} PYTHON_EXECUTABLE (reconfigure)" ${mode}_exe)
-
-  # The outputs of the first run must not be used as inputs for the next run.
-  run_configure("${mode} Python_EXECUTABLE" ${mode}_new ${mode_args}
-                "-DPython_EXECUTABLE=${PYTHON}")
-  run_configure("${mode} Python_EXECUTABLE (changed)" ${mode}_new
-                "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
-
-  # Python_EXECUTABLE has priority, and PYTHON_EXECUTABLE must report it. The environments can
-  # be symlinks to the same interpreter.
-  set(both_args "-DPython_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
-  set(expect_warning ON)
-  run_configure("${mode} both executables" ${mode}_both ${mode_args} ${both_args}
-                "-DPYTHON_EXECUTABLE=${other_venv_python}")
-  run_configure("${mode} missing PYTHON_EXECUTABLE" ${mode}_both ${both_args}
-                -DPYTHON_EXECUTABLE=python-does-not-exist)
-  set(expect_warning OFF)
-
-  # The search by version only looks for the default ABI of CPython.
-  if(implementation STREQUAL "cpython")
-    get_filename_component(python_dir "${PYTHON}" DIRECTORY)
-    if(WIN32)
-      set(ENV{PATH} "${python_dir};$ENV{PATH}")
-    else()
-      set(ENV{PATH} "${python_dir}:$ENV{PATH}")
-    endif()
-    run_configure("${mode} PYBIND11_PYTHON_VERSION" ${mode}_version ${mode_args}
-                  "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
-    # As in classic mode, this is a minimum if there is no exact match. An unsupported version
-    # must not be selected, even if it is installed.
-    if(NOT WIN32)
-      file(WRITE "${WORK_DIR}/old/old.py" "import sys\nsys.version_info = (3, 6, 0, 'final', 0)\n"
-                                          "sys.argv = sys.argv[1:]\nexec(sys.argv[1])\n")
-      file(WRITE "${WORK_DIR}/old/python3.6"
-           "#!/bin/sh\nexec '${PYTHON}' '${WORK_DIR}/old/old.py' \"$@\"\n")
-      execute_process(COMMAND chmod +x "${WORK_DIR}/old/python3.6")
-      set(ENV{PATH} "${WORK_DIR}/old:$ENV{PATH}")
-    endif()
-    run_configure("${mode} PYBIND11_PYTHON_VERSION (minimum)" ${mode}_minimum ${mode_args}
-                  "-DPYBIND11_PYTHON_VERSION=3.6")
+  run_configure("${MODE} PYBIND11_PYTHON_VERSION" ${MODE}_version ${mode_args}
+                "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
+  # As in classic mode, this is a minimum if there is no exact match. An unsupported version
+  # must not be selected, even if it is installed.
+  if(NOT WIN32)
+    file(WRITE "${WORK_DIR}/old/old.py" "import sys\nsys.version_info = (3, 6, 0, 'final', 0)\n"
+                                        "sys.argv = sys.argv[1:]\nexec(sys.argv[1])\n")
+    file(WRITE "${WORK_DIR}/old/python3.6"
+         "#!/bin/sh\nexec '${PYTHON}' '${WORK_DIR}/old/old.py' \"$@\"\n")
+    execute_process(COMMAND chmod +x "${WORK_DIR}/old/python3.6")
+    set(ENV{PATH} "${WORK_DIR}/old:$ENV{PATH}")
   endif()
-endforeach()
+  run_configure("${MODE} PYBIND11_PYTHON_VERSION (minimum)" ${MODE}_minimum ${mode_args}
+                "-DPYBIND11_PYTHON_VERSION=3.6")
+endif()

@@ -221,14 +221,12 @@ elseif(
       ))
 
   # New mode
-  if(Python_FOUND OR Python3_FOUND)
-    include("${CMAKE_CURRENT_LIST_DIR}/pybind11NewTools.cmake")
+  if(PYBIND11_FINDPYTHON STREQUAL "COMPAT"
+     AND NOT Python_FOUND
+     AND NOT Python3_FOUND)
+    include("${CMAKE_CURRENT_LIST_DIR}/pybind11CompatTools.cmake")
   else()
-    if(PYBIND11_FINDPYTHON STREQUAL "COMPAT")
-      include("${CMAKE_CURRENT_LIST_DIR}/pybind11CompatTools.cmake")
-    else()
-      include("${CMAKE_CURRENT_LIST_DIR}/pybind11NewTools.cmake")
-    endif()
+    include("${CMAKE_CURRENT_LIST_DIR}/pybind11NewTools.cmake")
   endif()
 
 else()

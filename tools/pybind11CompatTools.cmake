@@ -9,11 +9,12 @@ message(
 
 # --------------------- Inputs -------------------------
 
-# The value exported by the previous run is an output, not a request from the user.
+# The value exported by the previous run (the interpreter that pybind11NewTools.cmake recorded)
+# is an output, not a request from the user.
 set(_pybind11_compat_input "")
 if(PYTHON_EXECUTABLE
    AND NOT _PYBIND11_CROSSCOMPILING
-   AND NOT "${PYTHON_EXECUTABLE}" STREQUAL "${_PYBIND11_COMPAT_EXPORTED_EXECUTABLE}")
+   AND NOT "${PYTHON_EXECUTABLE}" STREQUAL "${PYBIND11_PYTHON_EXECUTABLE_LAST}")
   set(_pybind11_compat_input "${PYTHON_EXECUTABLE}")
 
   # FindPython ignores a relative path or a bare name
@@ -81,14 +82,6 @@ _pybind11_compat_export(PYTHON_VERSION_MINOR "${Python_VERSION_MINOR}")
 
 if(Python_EXECUTABLE AND NOT "${PYTHON_EXECUTABLE}" STREQUAL "${Python_EXECUTABLE}")
   _pybind11_compat_export(PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
-  if(NOT _pybind11_compat_input)
-    set(_PYBIND11_COMPAT_EXPORTED_EXECUTABLE
-        "${Python_EXECUTABLE}"
-        CACHE INTERNAL "")
-  endif()
-endif()
-if(_pybind11_compat_input)
-  unset(_PYBIND11_COMPAT_EXPORTED_EXECUTABLE CACHE)
 endif()
 
 set(PYTHON_INCLUDE_DIR "${Python_INCLUDE_DIR}")

@@ -117,30 +117,33 @@ if(PYBIND11_INSTALL)
   add_dependencies(test_cmake_build test_build_pkgconfig_prefix)
 endif()
 
-set(_compat_install_dir "")
+set(_compat_modes subdirectory)
 if(PYBIND11_INSTALL)
-  set(_compat_install_dir "${pybind11_BINARY_DIR}/mock_install")
+  list(APPEND _compat_modes installed)
 endif()
-add_custom_target(
-  test_build_compat_variables
-  ${CMAKE_COMMAND}
-  "-DSOURCE_DIR=${pybind11_SOURCE_DIR}"
-  "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/compat_variables"
-  "-DINSTALL_DIR=${_compat_install_dir}"
-  "-DPYTHON=${PYTHON_EXECUTABLE}"
-  "-DGENERATOR=${CMAKE_GENERATOR}"
-  "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
-  "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
-  "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-  "-DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
-  "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
-  -P
-  "${CMAKE_CURRENT_SOURCE_DIR}/compat_variables.cmake"
-  VERBATIM)
+foreach(_mode IN LISTS _compat_modes)
+  add_custom_target(
+    test_build_compat_variables_${_mode}
+    ${CMAKE_COMMAND}
+    "-DMODE=${_mode}"
+    "-DSOURCE_DIR=${pybind11_SOURCE_DIR}"
+    "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/compat_variables_${_mode}"
+    "-DINSTALL_DIR=${pybind11_BINARY_DIR}/mock_install"
+    "-DPYTHON=${PYTHON_EXECUTABLE}"
+    "-DGENERATOR=${CMAKE_GENERATOR}"
+    "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+    "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+    "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+    "-DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+    "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+    -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/compat_variables.cmake"
+    VERBATIM)
+  add_dependencies(test_cmake_build test_build_compat_variables_${_mode})
+endforeach()
 if(PYBIND11_INSTALL)
-  add_dependencies(test_build_compat_variables mock_install)
+  add_dependencies(test_build_compat_variables_installed mock_install)
 endif()
-add_dependencies(test_cmake_build test_build_compat_variables)
 
 add_dependencies(check test_cmake_build)
 
