@@ -879,7 +879,10 @@ inline void enable_deferred_refcount(PyObject *obj) {
     // CPython 3.14+ free-threading: enable deferred reference counting on long-lived
     // GC-tracked objects (stored C functions, instance method descriptors, and legacy
     // heap types) to avoid cross-thread atomic refcount contention on every call.
-    (void) PyUnstable_Object_EnableDeferredRefcount(obj);
+    // obj is null for cpp_function(nullptr).
+    if (obj != nullptr) {
+        (void) PyUnstable_Object_EnableDeferredRefcount(obj);
+    }
 #else
     (void) obj;
 #endif
@@ -890,7 +893,7 @@ inline void enable_deferred_refcount(PyObject *obj) {
 inline void enable_deferred_refcount_function(PyObject *func) {
 #if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030E0000
     enable_deferred_refcount(func);
-    if (PyInstanceMethod_Check(func)) {
+    if (func != nullptr && PyInstanceMethod_Check(func)) {
         enable_deferred_refcount(PyInstanceMethod_GET_FUNCTION(func));
     }
 #else

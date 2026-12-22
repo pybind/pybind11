@@ -163,3 +163,10 @@ def test_def_submodule_failures():
     # Meant to trigger PyImport_AddModule() failure:
     with pytest.raises(UnicodeDecodeError):
         m.def_submodule(sm, malformed_utf8)
+
+
+def test_def_nullptr():
+    # Must be a Python error, not a null dereference (free-threaded 3.14+)
+    # TypeError on Python 3.9, SystemError on 3.10+
+    with pytest.raises((SystemError, TypeError)):
+        m.def_nullptr(types.ModuleType("null_function_module"))

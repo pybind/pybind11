@@ -126,4 +126,11 @@ TEST_SUBMODULE(modules, m) {
     });
 
     m.def("def_submodule", [](py::module_ m, const char *name) { return m.def_submodule(name); });
+
+    m.def("def_nullptr", [](py::module_ m) {
+        m.def("null_function", nullptr);
+        if (PyErr_Occurred()) {
+            throw py::error_already_set();
+        }
+    });
 }
