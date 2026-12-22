@@ -190,6 +190,13 @@ def test_deferred_refcount_enabled():
         m.SharedObjectClassic.__dict__["static_noop"].__func__
     )
 
+    assert not m.try_enable_deferred_refcount(
+        m.SharedObjectClassic.__dict__["value_property"]
+    )
+    assert not m.try_enable_deferred_refcount(
+        m.SharedObjectClassic.__dict__["static_property"]
+    )
+
     # Positive control: unscoped lambdas must NOT enable deferred refcounting so
     # closures keep immediate refcount-0 destruction.
     unscoped = m.make_unscoped_function()

@@ -232,7 +232,9 @@ TEST_SUBMODULE(thread, m) {
     using SharedObjectSh = SharedObject<1>;
     py::class_<SharedObjectClassic, std::shared_ptr<SharedObjectClassic>>(m, "SharedObjectClassic")
         .def("value", &SharedObjectClassic::value)
-        .def_static("static_noop", []() {});
+        .def_static("static_noop", []() {})
+        .def_property_readonly("value_property", &SharedObjectClassic::value)
+        .def_property_readonly_static("static_property", [](const py::object &) { return 0; });
     m.def("get_shared_object_classic", &get_shared<SharedObjectClassic>);
     py::classh<SharedObjectSh>(m, "SharedObjectSh").def("value", &SharedObjectSh::value);
     m.def("get_shared_object_sh", &get_shared<SharedObjectSh>);
