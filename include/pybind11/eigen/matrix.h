@@ -719,19 +719,32 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
         auto obj = reinterpret_borrow<object>(src);
         object sparse_module = module_::import("scipy.sparse");
         object matrix_type = sparse_module.attr(rowMajor ? "csr_matrix" : "csc_matrix");
+        // SciPy 2.0 deprecates constructing *_matrix; *_array needs SciPy 1.8+
+        object array_type
+            = getattr(sparse_module, rowMajor ? "csr_array" : "csc_array", matrix_type);
 
         if (!type::handle_of(obj).is(matrix_type)) {
             try {
-                // A 1-D sparse array is one row or one column of a SparseVector
-                if (sparse_module.attr("issparse")(obj).template cast<bool>()
-                    && obj.attr("ndim").template cast<int>() == 1) {
-                    if (!isVector) {
-                        return false;
+                if (sparse_module.attr("issparse")(obj).template cast<bool>()) {
+                    // A 1-D sparse array is one row or one column of a SparseVector
+                    if (obj.attr("ndim").template cast<int>() == 1) {
+                        if (!isVector) {
+                            return false;
+                        }
+                        obj = obj.attr("reshape")(rowMajor ? pybind11::make_tuple(1, -1)
+                                                           : pybind11::make_tuple(-1, 1));
                     }
-                    obj = obj.attr("reshape")(rowMajor ? pybind11::make_tuple(1, -1)
-                                                       : pybind11::make_tuple(-1, 1));
+                } else if (!isinstance<tuple>(obj)) {
+                    // Unlike *_matrix, *_array does not promote dense input to 2-D
+                    obj = module_::import("numpy").attr("atleast_2d")(obj);
                 }
-                obj = matrix_type(obj);
+                if (!type::handle_of(obj).is(array_type)) {
+                    obj = array_type(obj);
+                }
+                // A shape tuple such as (3,) makes a 1-D csr_array
+                if (obj.attr("ndim").template cast<int>() != 2) {
+                    return false;
+                }
             } catch (const error_already_set &) {
                 return false;
             }
@@ -739,7 +752,7 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
 
         // Eigen requires sorted inner indices without duplicates
         if (!obj.attr("has_canonical_format").cast<bool>()) {
-            obj = obj.attr("copy")();
+            obj = array_type(obj, arg("copy") = true);
             obj.attr("sum_duplicates")();
         }
 

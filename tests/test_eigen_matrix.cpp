@@ -370,6 +370,9 @@ TEST_SUBMODULE(eigen_matrix, m) {
           [mat]() -> SparseMatrixC { return Eigen::SparseView<Eigen::MatrixXf>(mat); });
     m.def("sparse_copy_r", [](const SparseMatrixR &m) -> SparseMatrixR { return m; });
     m.def("sparse_copy_c", [](const SparseMatrixC &m) -> SparseMatrixC { return m; });
+    // test_sparse_load_no_deprecated_matrix, test_sparse_dense_1d
+    m.def("sparse_to_dense_r", [](const SparseMatrixR &m) { return Eigen::MatrixXf(m); });
+    m.def("sparse_to_dense_c", [](const SparseMatrixC &m) { return Eigen::MatrixXf(m); });
     // test_sparse_vector (#2301)
     m.def("sparse_vector_r", [mat]() -> SparseVectorR { return mat.row(2).sparseView(); });
     m.def("sparse_vector_c", [mat]() -> SparseVectorC { return mat.col(1).sparseView(); });
