@@ -16,11 +16,11 @@ struct ClassicField {
 struct ClassicOuter {
     ClassicField *m_mptr = nullptr;
     const ClassicField *m_cptr = nullptr;
-    
-    ClassicField *get_m_mptr(){ return m_mptr; }
-    void set_m_mptr(ClassicField *ptr){ m_mptr = ptr; }
-    const ClassicField *get_m_cptr(){ return m_cptr; }
-    void set_m_cptr(const ClassicField *ptr){ m_cptr = ptr; }
+
+    ClassicField *get_m_mptr() { return m_mptr; }
+    void set_m_mptr(ClassicField *ptr) { m_mptr = ptr; }
+    const ClassicField *get_m_cptr() { return m_cptr; }
+    void set_m_cptr(const ClassicField *ptr) { m_cptr = ptr; }
 };
 
 struct Field {
@@ -35,7 +35,7 @@ struct Outer {
     std::unique_ptr<const Field> m_uqcp;
     std::shared_ptr<Field> m_shmp;
     std::shared_ptr<const Field> m_shcp;
-    
+
     Field *get_m_mptr() { return m_mptr; }
     void set_m_mptr(Field *ptr) { m_mptr = ptr; }
     const Field *get_m_cptr() { return m_cptr; }
@@ -104,7 +104,7 @@ TEST_SUBMODULE(class_sh_property, m) {
                                        py::arg{}.none(false)))
         .def_readonly("m_cptr_readonly", &ClassicOuter::m_cptr)
         .def_readwrite("m_cptr_readwrite", &ClassicOuter::m_cptr)
-        .def_property( 
+        .def_property(
             "m_cptr_property_nullable", &ClassicOuter::get_m_cptr, &ClassicOuter::set_m_cptr)
         .def_property("m_cptr_property",
                       py::cpp_function(&ClassicOuter::get_m_cptr,
