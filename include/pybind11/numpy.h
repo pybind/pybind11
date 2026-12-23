@@ -1430,13 +1430,22 @@ public:
     /// If refcheck is true and more that one reference exist to this array
     /// then resize will succeed only if it makes a reshape, i.e. original size doesn't change
     void resize(ShapeContainer new_shape, bool refcheck = true) {
+        auto &api = detail::npy_api::get();
+        // PyArray_Resize does not check this, and overflows a stack buffer of NPY_MAXDIMS
+        // entries (64 since NumPy 2.0, 32 before).
+        const size_t max_dims = api.PyArray_RUNTIME_VERSION_ >= 0x12 ? 64 : 32;
+        if (new_shape->size() > max_dims) {
+            throw value_error("maximum supported dimension for an ndarray is "
+                              + std::to_string(max_dims) + ", found "
+                              + std::to_string(new_shape->size()));
+        }
         detail::npy_api::PyArray_Dims d
             = {// Use reinterpret_cast for PyPy on Windows (remove if fixed, checked on 7.3.1)
                reinterpret_cast<Py_intptr_t *>(new_shape->data()),
                int(new_shape->size())};
         // try to resize, set ordering param to -1 cause it's not used anyway
-        auto new_array = reinterpret_steal<object>(
-            detail::npy_api::get().PyArray_Resize_(m_ptr, &d, int(refcheck), -1));
+        auto new_array
+            = reinterpret_steal<object>(api.PyArray_Resize_(m_ptr, &d, int(refcheck), -1));
         if (!new_array) {
             throw error_already_set();
         }
