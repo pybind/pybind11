@@ -725,38 +725,8 @@ enum class return_value_policy : uint8_t {
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 
-inline bool check_python_version() noexcept {
-#if !defined(Py_LIMITED_API)
-    const char *compiled_ver
-        = PYBIND11_TOSTRING(PY_MAJOR_VERSION) "." PYBIND11_TOSTRING(PY_MINOR_VERSION);
-    const char *runtime_ver = Py_GetVersion();
-    size_t len = std::strlen(compiled_ver);
-    if (std::strncmp(runtime_ver, compiled_ver, len) != 0
-        || (runtime_ver[len] >= '0' && runtime_ver[len] <= '9')) {
-        PyErr_Format(PyExc_ImportError,
-                     "Python version mismatch: module was compiled for Python %s, "
-                     "but the interpreter version is incompatible: %s.",
-                     compiled_ver,
-                     runtime_ver);
-        return false;
-    }
-#else
-    // A stable-ABI module runs on every CPython from the Py_LIMITED_API version on (abi3).
-    const unsigned long want_major = (Py_LIMITED_API) >> 24;
-    const unsigned long want_minor = ((Py_LIMITED_API) >> 16) & 0xFF;
-    if ((Py_Version >> 24) != want_major || ((Py_Version >> 16) & 0xFF) < want_minor) {
-        PyErr_Format(PyExc_ImportError,
-                     "Python version mismatch: module was compiled for the Python "
-                     "%lu.%lu stable ABI, but the interpreter version is incompatible: "
-                     "%s.",
-                     want_major,
-                     want_minor,
-                     Py_GetVersion());
-        return false;
-    }
-#endif
-    return true;
-}
+// Sets ImportError and returns false if the running interpreter is incompatible.
+bool check_python_version() noexcept;
 
 static constexpr int log2(size_t n, int k = 0) { return (n <= 1) ? k : log2(n >> 1, k + 1); }
 
