@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 import env  # noqa: F401
@@ -836,6 +838,91 @@ def test_sparse():
     assert_sparse_equal_ref(m.sparse_copy_c(m.sparse_c()))
     assert_sparse_equal_ref(m.sparse_copy_r(m.sparse_c()))
     assert_sparse_equal_ref(m.sparse_copy_c(m.sparse_r()))
+
+
+def test_sparse_vector():
+    sp = pytest.importorskip("scipy.sparse")
+    row = m.sparse_vector_r()
+    col = m.sparse_vector_c()
+    assert isinstance(row, sp.csr_matrix)
+    assert isinstance(col, sp.csc_matrix)
+    np.testing.assert_array_equal(row.toarray(), ref[2:3, :])
+    np.testing.assert_array_equal(col.toarray(), ref[:, 1:2])
+
+    np.testing.assert_array_equal(m.sparse_vector_copy_r(row).toarray(), ref[2:3, :])
+    np.testing.assert_array_equal(m.sparse_vector_copy_c(col).toarray(), ref[:, 1:2])
+    np.testing.assert_array_equal(
+        m.sparse_vector_copy_r(sp.csc_matrix(row)).toarray(), ref[2:3, :]
+    )
+    np.testing.assert_array_equal(
+        m.sparse_vector_copy_c(sp.csr_matrix(col)).toarray(), ref[:, 1:2]
+    )
+
+    with pytest.raises(TypeError):
+        m.sparse_vector_copy_r(col)
+    with pytest.raises(TypeError):
+        m.sparse_vector_copy_c(row)
+    with pytest.raises(TypeError):
+        m.sparse_vector_copy_c(sp.csc_matrix(ref))
+
+
+def test_sparse_array():
+    sp = pytest.importorskip("scipy.sparse")
+    if not hasattr(sp, "csr_array"):
+        pytest.skip("scipy.sparse arrays need SciPy 1.8+")
+
+    for array_type in (sp.csr_array, sp.csc_array):
+        assert_sparse_equal_ref(m.sparse_copy_r(array_type(ref)))
+        assert_sparse_equal_ref(m.sparse_copy_c(array_type(ref)))
+        np.testing.assert_array_equal(
+            m.sparse_vector_copy_r(array_type(ref[2:3, :])).toarray(), ref[2:3, :]
+        )
+        np.testing.assert_array_equal(
+            m.sparse_vector_copy_c(array_type(ref[:, 1:2])).toarray(), ref[:, 1:2]
+        )
+
+    vec = sp.coo_array(ref[2])
+    if vec.ndim != 1:
+        return  # 1-D sparse arrays need SciPy 1.13+
+
+    np.testing.assert_array_equal(m.sparse_vector_copy_r(vec).toarray(), ref[2:3, :])
+    np.testing.assert_array_equal(
+        m.sparse_vector_copy_c(vec).toarray(), ref[2].reshape(-1, 1)
+    )
+    with pytest.raises(TypeError):
+        m.sparse_copy_r(vec)
+    with pytest.raises(TypeError):
+        m.sparse_copy_c(vec)
+
+
+@pytest.mark.parametrize("to_dense", [m.sparse_to_dense_r, m.sparse_to_dense_c])
+def test_sparse_load_no_deprecated_matrix(to_dense):
+    """SciPy 2.0 deprecates constructing ``*_matrix``, so loading must not do it."""
+    sp = pytest.importorskip("scipy.sparse")
+    if not hasattr(sp, "csr_array"):
+        pytest.skip("scipy.sparse arrays need SciPy 1.8+")
+
+    duplicates = ([1.0, 2.0, 3.0], [1, 0, 1], [0, 3])
+    args = [
+        (sp.csr_array(ref), ref),
+        (sp.csc_array(ref), ref),
+        (sp.coo_array(ref), ref),
+        (ref, ref),
+        (sp.csr_array(duplicates, shape=(1, 2)), [[2.0, 4.0]]),
+        (sp.csc_array(duplicates, shape=(2, 1)), [[2.0], [4.0]]),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for arg, expected in args:
+            np.testing.assert_array_equal(to_dense(arg), expected)
+
+
+@pytest.mark.parametrize("to_dense", [m.sparse_to_dense_r, m.sparse_to_dense_c])
+def test_sparse_dense_1d(to_dense):
+    pytest.importorskip("scipy.sparse")
+    np.testing.assert_array_equal(to_dense(np.array([1.0, 0.0, 2.0])), [[1, 0, 2]])
+    with pytest.raises(TypeError):
+        to_dense((3,))
 
 
 @pytest.mark.parametrize("layout", ["r", "c"])

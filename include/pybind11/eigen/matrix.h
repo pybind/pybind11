@@ -708,6 +708,8 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
     using StorageIndex = remove_reference_t<decltype(*std::declval<Type>().outerIndexPtr())>;
     using Index = typename Type::Index;
     static constexpr bool rowMajor = Type::IsRowMajor;
+    // Eigen::SparseVector maps to a one-row csr or one-column csc matrix
+    static constexpr bool isVector = Type::IsVectorAtCompileTime != 0;
 
     bool load(handle src, bool) {
         if (!src) {
@@ -717,10 +719,32 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
         auto obj = reinterpret_borrow<object>(src);
         object sparse_module = module_::import("scipy.sparse");
         object matrix_type = sparse_module.attr(rowMajor ? "csr_matrix" : "csc_matrix");
+        // SciPy 2.0 deprecates constructing *_matrix; *_array needs SciPy 1.8+
+        object array_type
+            = getattr(sparse_module, rowMajor ? "csr_array" : "csc_array", matrix_type);
 
         if (!type::handle_of(obj).is(matrix_type)) {
             try {
-                obj = matrix_type(obj);
+                if (sparse_module.attr("issparse")(obj).template cast<bool>()) {
+                    // A 1-D sparse array is one row or one column of a SparseVector
+                    if (obj.attr("ndim").template cast<int>() == 1) {
+                        if (!isVector) {
+                            return false;
+                        }
+                        obj = obj.attr("reshape")(rowMajor ? pybind11::make_tuple(1, -1)
+                                                           : pybind11::make_tuple(-1, 1));
+                    }
+                } else if (!isinstance<tuple>(obj)) {
+                    // Unlike *_matrix, *_array does not promote dense input to 2-D
+                    obj = module_::import("numpy").attr("atleast_2d")(obj);
+                }
+                if (!type::handle_of(obj).is(array_type)) {
+                    obj = array_type(obj);
+                }
+                // A shape tuple such as (3,) makes a 1-D csr_array
+                if (obj.attr("ndim").template cast<int>() != 2) {
+                    return false;
+                }
             } catch (const error_already_set &) {
                 return false;
             }
@@ -728,7 +752,7 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
 
         // Eigen requires sorted inner indices without duplicates
         if (!obj.attr("has_canonical_format").cast<bool>()) {
-            obj = obj.attr("copy")();
+            obj = array_type(obj, arg("copy") = true);
             obj.attr("sum_duplicates")();
         }
 
@@ -737,6 +761,10 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
         auto outerIndices = array_t<StorageIndex>((object) obj.attr("indptr"));
         auto shape = pybind11::tuple((pybind11::object) obj.attr("shape"));
         auto nnz = obj.attr("nnz").cast<Index>();
+
+        if (isVector && shape[rowMajor ? 0 : 1].cast<Index>() != 1) {
+            return false;
+        }
 
         if (!values || !innerIndices || !outerIndices) {
             return false;
@@ -754,14 +782,19 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
         return true;
     }
 
+    static void make_compressed(Type &src, std::false_type) { src.makeCompressed(); }
+    static void make_compressed(Type &, std::true_type) {}
+
     static handle cast(const Type &src, return_value_policy /* policy */, handle /* parent */) {
-        const_cast<Type &>(src).makeCompressed();
+        make_compressed(const_cast<Type &>(src), bool_constant<isVector>{});
+        const StorageIndex vectorOuterIndices[2] = {0, static_cast<StorageIndex>(src.nonZeros())};
 
         object matrix_type
             = module_::import("scipy.sparse").attr(rowMajor ? "csr_matrix" : "csc_matrix");
 
         array data(src.nonZeros(), src.valuePtr());
-        array outerIndices((rowMajor ? src.rows() : src.cols()) + 1, src.outerIndexPtr());
+        array outerIndices((rowMajor ? src.rows() : src.cols()) + 1,
+                           isVector ? vectorOuterIndices : src.outerIndexPtr());
         array innerIndices(src.nonZeros(), src.innerIndexPtr());
 
         return matrix_type(pybind11::make_tuple(
