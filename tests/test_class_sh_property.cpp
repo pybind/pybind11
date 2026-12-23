@@ -88,110 +88,110 @@ TEST_SUBMODULE(class_sh_property, m) {
         .def(py::init<>())
         .def_readwrite("num", &ClassicField::num);
 
-    py::class_<ClassicOuter, std::unique_ptr<ClassicOuter>>(m, "ClassicOuter")
-        .def(py::init<>())
-        .def_readonly("m_mptr_readonly", &ClassicOuter::m_mptr)
-        .def_readwrite("m_mptr_readwrite", &ClassicOuter::m_mptr)
-        .def_property(
-            "m_mptr_property_nullable", &ClassicOuter::get_m_mptr, &ClassicOuter::set_m_mptr)
-        .def_property("m_mptr_property",
+    py::class_<ClassicOuter, std::unique_ptr<ClassicOuter>> PyClassicOuter(m, "ClassicOuter");
+	PyClassicOuter.def(py::init<>());
+	PyClassicOuter.def_readonly("m_mptr_readonly", &ClassicOuter::m_mptr);
+	PyClassicOuter.def_readwrite("m_mptr_readwrite", &ClassicOuter::m_mptr);
+	PyClassicOuter.def_property(
+            "m_mptr_property_nullable", &ClassicOuter::get_m_mptr, &ClassicOuter::set_m_mptr);
+	PyClassicOuter.def_property("m_mptr_property",
                       py::cpp_function(&ClassicOuter::get_m_mptr,
-                                       py::is_method(py::type::of<ClassicOuter>()),
+                                       py::is_method(PyClassicOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&ClassicOuter::set_m_mptr,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<ClassicOuter>()),
-                                       py::arg{}.none(false)))
-        .def_readonly("m_cptr_readonly", &ClassicOuter::m_cptr)
-        .def_readwrite("m_cptr_readwrite", &ClassicOuter::m_cptr)
-        .def_property(
-            "m_cptr_property_nullable", &ClassicOuter::get_m_cptr, &ClassicOuter::set_m_cptr)
-        .def_property("m_cptr_property",
+                                       py::is_method(PyClassicOuter),
+                                       py::arg{}.none(false)));
+	PyClassicOuter.def_readonly("m_cptr_readonly", &ClassicOuter::m_cptr);
+	PyClassicOuter.def_readwrite("m_cptr_readwrite", &ClassicOuter::m_cptr);
+	PyClassicOuter.def_property(
+            "m_cptr_property_nullable", &ClassicOuter::get_m_cptr, &ClassicOuter::set_m_cptr);
+	PyClassicOuter.def_property("m_cptr_property",
                       py::cpp_function(&ClassicOuter::get_m_cptr,
-                                       py::is_method(py::type::of<ClassicOuter>()),
+                                       py::is_method(PyClassicOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&ClassicOuter::set_m_cptr,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<ClassicOuter>()),
+                                       py::is_method(PyClassicOuter),
                                        py::arg{}.none(false)));
 
     py::classh<Field>(m, "Field").def(py::init<>()).def_readwrite("num", &Field::num);
 
-    py::classh<Outer>(m, "Outer")
-        .def(py::init<>())
+    py::classh<Outer> PyOuter(m, "Outer");
+        PyOuter.def(py::init<>());
 
-        .def_readonly("m_valu_readonly", &Outer::m_valu)
-        .def_readwrite("m_valu_readwrite", &Outer::m_valu)
+        PyOuter.def_readonly("m_valu_readonly", &Outer::m_valu);
+        PyOuter.def_readwrite("m_valu_readwrite", &Outer::m_valu);
 
-        .def_readonly("m_mptr_readonly", &Outer::m_mptr)
-        .def_readwrite("m_mptr_readwrite", &Outer::m_mptr)
-        .def_property("m_mptr_property_nullable", &Outer::get_m_mptr, &Outer::set_m_mptr)
-        .def_property("m_mptr_property",
+        PyOuter.def_readonly("m_mptr_readonly", &Outer::m_mptr);
+        PyOuter.def_readwrite("m_mptr_readwrite", &Outer::m_mptr);
+        PyOuter.def_property("m_mptr_property_nullable", &Outer::get_m_mptr, &Outer::set_m_mptr);
+        PyOuter.def_property("m_mptr_property",
                       py::cpp_function(&Outer::get_m_mptr,
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&Outer::set_m_mptr,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<Outer>()),
-                                       py::arg{}.none(false)))
-        .def_readonly("m_cptr_readonly", &Outer::m_cptr)
-        .def_readwrite("m_cptr_readwrite", &Outer::m_cptr)
-        .def_property("m_cptr_property_nullable", &Outer::get_m_cptr, &Outer::set_m_cptr)
-        .def_property("m_cptr_property",
+                                       py::is_method(PyOuter),
+                                       py::arg{}.none(false)));
+        PyOuter.def_readonly("m_cptr_readonly", &Outer::m_cptr);
+        PyOuter.def_readwrite("m_cptr_readwrite", &Outer::m_cptr);
+        PyOuter.def_property("m_cptr_property_nullable", &Outer::get_m_cptr, &Outer::set_m_cptr);
+        PyOuter.def_property("m_cptr_property",
                       py::cpp_function(&Outer::get_m_cptr,
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&Outer::set_m_cptr,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<Outer>()),
-                                       py::arg{}.none(false)))
+                                       py::is_method(PyOuter),
+                                       py::arg{}.none(false)));
 
-        // .def_readonly("m_uqmp_readonly", &Outer::m_uqmp) // Custom compilation Error.
-        .def_readwrite("m_uqmp_readwrite", &Outer::m_uqmp)
-        .def_property("m_uqmp_property_nullable", &Outer::get_m_uqmp, &Outer::set_m_uqmp)
-        .def_property("m_uqmp_property",
+        // PyOuter.def_readonly("m_uqmp_readonly", &Outer::m_uqmp); // Custom compilation Error.
+        PyOuter.def_readwrite("m_uqmp_readwrite", &Outer::m_uqmp);
+        PyOuter.def_property("m_uqmp_property_nullable", &Outer::get_m_uqmp, &Outer::set_m_uqmp);
+        PyOuter.def_property("m_uqmp_property",
                       py::cpp_function(&Outer::get_m_uqmp,
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&Outer::set_m_uqmp,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<Outer>()),
-                                       py::arg{}.none(false)))
+                                       py::is_method(PyOuter),
+                                       py::arg{}.none(false)));
 
-        // .def_readonly("m_uqcp_readonly", &Outer::m_uqcp) // Custom compilation Error.
-        .def_readwrite("m_uqcp_readwrite", &Outer::m_uqcp)
-        .def_property("m_uqcp_property_nullable", &Outer::get_m_uqcp, &Outer::set_m_uqcp)
-        .def_property("m_uqcp_property",
+        // PyOuter.def_readonly("m_uqcp_readonly", &Outer::m_uqcp); // Custom compilation Error.
+        PyOuter.def_readwrite("m_uqcp_readwrite", &Outer::m_uqcp);
+        PyOuter.def_property("m_uqcp_property_nullable", &Outer::get_m_uqcp, &Outer::set_m_uqcp);
+        PyOuter.def_property("m_uqcp_property",
                       py::cpp_function(&Outer::get_m_uqcp,
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&Outer::set_m_uqcp,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<Outer>()),
-                                       py::arg{}.none(false)))
+                                       py::is_method(PyOuter),
+                                       py::arg{}.none(false)));
 
-        .def_readonly("m_shmp_readonly", &Outer::m_shmp)
-        .def_readwrite("m_shmp_readwrite", &Outer::m_shmp)
-        .def_property("m_shmp_property_nullable", &Outer::get_m_shmp, &Outer::set_m_shmp)
-        .def_property("m_shmp_property",
+        PyOuter.def_readonly("m_shmp_readonly", &Outer::m_shmp);
+        PyOuter.def_readwrite("m_shmp_readwrite", &Outer::m_shmp);
+        PyOuter.def_property("m_shmp_property_nullable", &Outer::get_m_shmp, &Outer::set_m_shmp);
+        PyOuter.def_property("m_shmp_property",
                       py::cpp_function(&Outer::get_m_shmp,
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&Outer::set_m_shmp,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<Outer>()),
-                                       py::arg{}.none(false)))
+                                       py::is_method(PyOuter),
+                                       py::arg{}.none(false)));
 
-        .def_readonly("m_shcp_readonly", &Outer::m_shcp)
-        .def_readwrite("m_shcp_readwrite", &Outer::m_shcp)
-        .def_property("m_shcp_property_nullable", &Outer::get_m_shcp, &Outer::set_m_shcp)
-        .def_property("m_shcp_property",
+        PyOuter.def_readonly("m_shcp_readonly", &Outer::m_shcp);
+        PyOuter.def_readwrite("m_shcp_readwrite", &Outer::m_shcp);
+        PyOuter.def_property("m_shcp_property_nullable", &Outer::get_m_shcp, &Outer::set_m_shcp);
+        PyOuter.def_property("m_shcp_property",
                       py::cpp_function(&Outer::get_m_shcp,
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::returns_non_null()),
                       py::cpp_function(&Outer::set_m_shcp,
                                        py::is_setter(),
-                                       py::is_method(py::type::of<Outer>()),
+                                       py::is_method(PyOuter),
                                        py::arg{}.none(false)));
 
     m.def("DisownOuter", DisownOuter);
