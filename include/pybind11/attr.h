@@ -130,7 +130,9 @@ struct arithmetic {};
 /// Mark a function for addition at the beginning of the existing overload chain instead of the end
 struct prepend {};
 
-// Disallow a function to return a nullptr.
+/// Indicate that a returned pointer is never a nullptr.
+/// Updates the return type hint to not include None if the type is nullable.
+/// This is like py::arg{}.none(false) for the return type but has no runtime check.
 struct returns_non_null {};
 
 /** \rst
