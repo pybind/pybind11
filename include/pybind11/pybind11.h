@@ -438,7 +438,8 @@ protected:
                                              detail::function_ref<Return(Args...)>(cap->f),
                                              &process_attributes<Extra...>::precall);
 
-            if (result.ptr() == PYBIND11_TRY_NEXT_OVERLOAD) {
+            if (result.ptr() == PYBIND11_TRY_NEXT_OVERLOAD
+                || result.ptr() == PYBIND11_STOP_ITERATION) {
                 return result;
             }
 
@@ -2223,29 +2224,64 @@ struct iterator_state {
     bool first_or_done;
 };
 
-// Return type of the `__next__` of make_iterator. `it` is null at the end; the caster then sets
-// StopIteration and returns null. A C++ throw would be much slower.
-template <typename Access, typename Iterator, typename ValueType>
+// Return type of the `__next__` of make_iterator: empty at the end of the iteration. The caster
+// then returns PYBIND11_STOP_ITERATION, because a C++ throw would be much slower. The value is
+// read in the constructor, thus inside a call_guard.
+template <typename ValueType, typename SFINAE = void>
 struct iterator_next {
-    Iterator *it;
+    using value_t = typename std::remove_cv<ValueType>::type;
+
+    iterator_next() : empty{}, has_value(false) {}
+    template <typename Access, typename Iterator>
+    iterator_next(Access access, Iterator &it) : value(access(it)), has_value(true) {}
+    iterator_next(iterator_next &&other) noexcept(
+        std::is_nothrow_move_constructible<value_t>::value)
+        : empty{}, has_value(other.has_value) {
+        if (has_value) {
+            new (&value) value_t(std::move(other.value));
+        }
+    }
+    ~iterator_next() {
+        if (has_value) {
+            value.~value_t();
+        }
+    }
+
+    ValueType &&get() { return static_cast<ValueType &&>(value); }
+
+    union {
+        char empty;
+        value_t value;
+    };
+    bool has_value;
 };
 
-template <typename Access, typename Iterator, typename ValueType>
-class type_caster<iterator_next<Access, Iterator, ValueType>> {
-    static ValueType get(Iterator &it) { return Access()(it); }
+template <typename ValueType>
+struct iterator_next<ValueType, enable_if_t<std::is_reference<ValueType>::value>> {
+    iterator_next() = default;
+    template <typename Access, typename Iterator>
+    iterator_next(Access access, Iterator &it) : has_value(true) {
+        ValueType ref = access(it);
+        ptr = std::addressof(ref);
+    }
 
+    ValueType &&get() { return static_cast<ValueType &&>(*ptr); }
+
+    remove_reference_t<ValueType> *ptr = nullptr;
+    bool has_value = false;
+};
+
+template <typename ValueType>
+class type_caster<iterator_next<ValueType>> {
 public:
     static constexpr auto name = make_caster<ValueType>::name;
 
-    static handle cast(const iterator_next<Access, Iterator, ValueType> &src,
-                       return_value_policy policy,
-                       handle parent) {
-        if (src.it == nullptr) {
-            PyErr_SetNone(PyExc_StopIteration);
-            return {};
+    static handle cast(iterator_next<ValueType> &&src, return_value_policy policy, handle parent) {
+        if (!src.has_value) {
+            return PYBIND11_STOP_ITERATION;
         }
         return make_caster<ValueType>::cast(
-            get(*src.it), return_value_policy_override<ValueType>::policy(policy), parent);
+            src.get(), return_value_policy_override<ValueType>::policy(policy), parent);
     }
 };
 
@@ -2313,7 +2349,7 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
                 "__iter__", [](state &s) -> state & { return s; }, pos_only())
             .def(
                 "__next__",
-                [](state &s) -> detail::iterator_next<Access, Iterator, ValueType> {
+                [](state &s) -> detail::iterator_next<ValueType> {
                     if (!s.first_or_done) {
                         ++s.it;
                     } else {
@@ -2321,9 +2357,9 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
                     }
                     if (s.it == s.end) {
                         s.first_or_done = true;
-                        return {nullptr};
+                        return {};
                     }
-                    return {&s.it};
+                    return {Access(), s.it};
                 },
                 std::forward<Extra>(extra)...,
                 pos_only(),

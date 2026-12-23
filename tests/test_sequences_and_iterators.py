@@ -286,6 +286,7 @@ def test_iterator_end_no_cpp_exception():
     assert [next(it) for _ in range(3)] == [1, 2, 3]
     with pytest.raises(StopIteration):
         next(it)
+    assert list(m.make_iterator_guarded()) == [0, 1, 2]
     assert m.exception_translations() == before
 
 
