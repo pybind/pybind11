@@ -1363,6 +1363,10 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         return nullptr;
     }
     if (!result) {
+        // The `__next__` of make_iterator ends the iteration without a C++ throw.
+        if (PyErr_ExceptionMatches(PyExc_StopIteration) != 0) {
+            return nullptr;
+        }
         std::string msg = "Unable to convert function return value to a "
                           "Python type! The signature was\n\t";
         assert(current_overload != nullptr);

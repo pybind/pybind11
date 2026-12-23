@@ -277,6 +277,18 @@ def test_iterator_rvp():
     assert not isinstance(m.make_iterator_1(), type(m.make_iterator_2()))
 
 
+def test_iterator_end_no_cpp_exception():
+    """A C++ throw is slow, so the end of the iteration must not use one"""
+    before = m.exception_translations()
+    assert list(m.make_iterator_1()) == [1, 2, 3]
+    assert list(m.StringMap({"a": "b"}).items()) == [("a", "b")]
+    it = m.make_iterator_1()
+    assert [next(it) for _ in range(3)] == [1, 2, 3]
+    with pytest.raises(StopIteration):
+        next(it)
+    assert m.exception_translations() == before
+
+
 def test_carray_iterator():
     """#4100: Check for proper iterator overload with C-Arrays"""
     args_gt = [float(i) for i in range(3)]

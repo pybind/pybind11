@@ -2223,6 +2223,32 @@ struct iterator_state {
     bool first_or_done;
 };
 
+// Return type of the `__next__` of make_iterator. `it` is null at the end; the caster then sets
+// StopIteration and returns null. A C++ throw would be much slower.
+template <typename Access, typename Iterator, typename ValueType>
+struct iterator_next {
+    Iterator *it;
+};
+
+template <typename Access, typename Iterator, typename ValueType>
+class type_caster<iterator_next<Access, Iterator, ValueType>> {
+    static ValueType get(Iterator &it) { return Access()(it); }
+
+public:
+    static constexpr auto name = make_caster<ValueType>::name;
+
+    static handle cast(const iterator_next<Access, Iterator, ValueType> &src,
+                       return_value_policy policy,
+                       handle parent) {
+        if (src.it == nullptr) {
+            PyErr_SetNone(PyExc_StopIteration);
+            return {};
+        }
+        return make_caster<ValueType>::cast(
+            get(*src.it), return_value_policy_override<ValueType>::policy(policy), parent);
+    }
+};
+
 // Note: these helpers take the iterator by non-const reference because some
 // iterators in the wild can't be dereferenced when const. The & after Iterator
 // is required for MSVC < 16.9. SFINAE cannot be reused for result_type due to
@@ -2287,7 +2313,7 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
                 "__iter__", [](state &s) -> state & { return s; }, pos_only())
             .def(
                 "__next__",
-                [](state &s) -> ValueType {
+                [](state &s) -> detail::iterator_next<Access, Iterator, ValueType> {
                     if (!s.first_or_done) {
                         ++s.it;
                     } else {
@@ -2295,10 +2321,9 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
                     }
                     if (s.it == s.end) {
                         s.first_or_done = true;
-                        throw stop_iteration();
+                        return {nullptr};
                     }
-                    return Access()(s.it);
-                    // NOLINTNEXTLINE(readability-const-return-type) // PR #3263
+                    return {&s.it};
                 },
                 std::forward<Extra>(extra)...,
                 pos_only(),
