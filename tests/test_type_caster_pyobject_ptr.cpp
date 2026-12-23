@@ -159,8 +159,8 @@ TEST_SUBMODULE(type_caster_pyobject_ptr, m) {
     m.def(
         "pass_pyobject_ptr_and_int",
         [](PyObject *, int) {},
-        py::arg("arg0").none(false),
-        py::arg("arg1"));
+        py::arg{}.none(false),
+        py::arg{});
 
 #ifdef PYBIND11_NO_COMPILE_SECTION // Change to ifndef for manual testing.
     {

@@ -128,6 +128,6 @@ TEST_SUBMODULE(modules, m) {
     m.def(
         "def_submodule",
         [](py::module_ m, const char *name) { return m.def_submodule(name); },
-        py::arg("arg0"),
-        py::arg("arg1").none(false));
+        py::arg{},
+        py::arg{}.none(false));
 }
