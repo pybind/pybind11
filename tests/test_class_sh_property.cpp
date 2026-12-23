@@ -97,7 +97,7 @@ TEST_SUBMODULE(class_sh_property, m) {
     PyClassicOuter.def_property("m_mptr_property",
                                 py::cpp_function(&ClassicOuter::get_m_mptr,
                                                  py::is_method(PyClassicOuter),
-												 py::return_value_policy::reference_internal,
+                                                 py::return_value_policy::reference_internal,
                                                  py::returns_non_null()),
                                 py::cpp_function(&ClassicOuter::set_m_mptr,
                                                  py::is_setter(),
@@ -110,7 +110,7 @@ TEST_SUBMODULE(class_sh_property, m) {
     PyClassicOuter.def_property("m_cptr_property",
                                 py::cpp_function(&ClassicOuter::get_m_cptr,
                                                  py::is_method(PyClassicOuter),
-												 py::return_value_policy::reference_internal,
+                                                 py::return_value_policy::reference_internal,
                                                  py::returns_non_null()),
                                 py::cpp_function(&ClassicOuter::set_m_cptr,
                                                  py::is_setter(),
@@ -130,7 +130,10 @@ TEST_SUBMODULE(class_sh_property, m) {
     PyOuter.def_property("m_mptr_property_nullable", &Outer::get_m_mptr, &Outer::set_m_mptr);
     PyOuter.def_property(
         "m_mptr_property",
-        py::cpp_function(&Outer::get_m_mptr, py::is_method(PyOuter), py::return_value_policy::reference_internal, py::returns_non_null()),
+        py::cpp_function(&Outer::get_m_mptr,
+                         py::is_method(PyOuter),
+                         py::return_value_policy::reference_internal,
+                         py::returns_non_null()),
         py::cpp_function(
             &Outer::set_m_mptr, py::is_setter(), py::is_method(PyOuter), py::arg{}.none(false)));
     PyOuter.def_readonly("m_cptr_readonly", &Outer::m_cptr);
@@ -138,7 +141,10 @@ TEST_SUBMODULE(class_sh_property, m) {
     PyOuter.def_property("m_cptr_property_nullable", &Outer::get_m_cptr, &Outer::set_m_cptr);
     PyOuter.def_property(
         "m_cptr_property",
-        py::cpp_function(&Outer::get_m_cptr, py::is_method(PyOuter), py::return_value_policy::reference_internal, py::returns_non_null()),
+        py::cpp_function(&Outer::get_m_cptr,
+                         py::is_method(PyOuter),
+                         py::return_value_policy::reference_internal,
+                         py::returns_non_null()),
         py::cpp_function(
             &Outer::set_m_cptr, py::is_setter(), py::is_method(PyOuter), py::arg{}.none(false)));
 
