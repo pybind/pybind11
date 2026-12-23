@@ -413,7 +413,15 @@ public:
     }
 
     /// Add a pointer, taking ownership (no incref, will decref on destruction)
-    void push_back_steal(PyObject *p) { m_ptrs.push_back(p); }
+    void push_back_steal(PyObject *p) {
+        try {
+            m_ptrs.push_back(p);
+        } catch (...) {
+            // The buffer could not grow, and the caller gave up the reference.
+            Py_XDECREF(p);
+            throw;
+        }
+    }
 
     /// Add a pointer, borrowing (increfs now, will decref on destruction)
     void push_back_borrow(PyObject *p) {

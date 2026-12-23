@@ -12,7 +12,12 @@
 #include "constructor_stats.h"
 #include "pybind11_tests.h"
 
+#include <forward_list>
+#include <iterator>
+#include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 #if !defined(PYBIND11_DETAILED_ERROR_MESSAGES) // the detailed messages need typeid
 // Compile-only check: a call argument can be a reference to a type that is never complete.
@@ -42,6 +47,29 @@ namespace test_callbacks {
 // Not a keyword: the generic caster sends it as a positional argument.
 struct DerivedArgV : py::arg_v {
     DerivedArgV() : py::arg_v("unused", 0) {}
+};
+
+struct MoveOnlyElement {
+    int value;
+};
+
+// A range whose iterator gives rvalue references to move-only elements.
+struct MovingRange {
+    using iterator = std::move_iterator<std::vector<std::unique_ptr<MoveOnlyElement>>::iterator>;
+    std::vector<std::unique_ptr<MoveOnlyElement>> items;
+    iterator begin() { return iterator(items.begin()); }
+    iterator end() { return iterator(items.end()); }
+};
+
+// A range whose size() is not a count, as in OpenCV's cv::Mat_.
+struct ShapeSizedRange {
+    struct Shape {
+        int rows, cols;
+    };
+    std::vector<int> items;
+    std::vector<int>::const_iterator begin() const { return items.begin(); }
+    std::vector<int>::const_iterator end() const { return items.end(); }
+    Shape size() const { return {1, static_cast<int>(items.size())}; }
 };
 } // namespace test_callbacks
 
@@ -113,6 +141,44 @@ TEST_SUBMODULE(callbacks, m) {
     m.def("test_args_unpacking_of",
           [](const py::function &f, const py::object &a) { return f(0, *a, *a); });
 
+    m.def("test_range_unpacking", [](const py::function &f, int n) {
+        std::vector<double> vec;
+        std::forward_list<std::string> no_size; // no size(), so no reserve
+        for (int i = 0; i < n; ++i) {
+            vec.push_back(i);
+            no_size.push_front(std::to_string(i));
+        }
+        const int arr[] = {7, 8};
+        return f(py::unpack(vec),
+                 "x",
+                 py::unpack(no_size),
+                 *py::make_tuple(py::none()),
+                 py::unpack(arr),
+                 py::unpack(std::vector<int>{9}), // a temporary lives until the call returns
+                 "k"_a = 1);
+    });
+
+    py::class_<test_callbacks::MoveOnlyElement>(m, "MoveOnlyElement")
+        .def_readonly("value", &test_callbacks::MoveOnlyElement::value);
+
+    m.def("test_range_unpacking_move_only", [](const py::function &f) {
+        test_callbacks::MovingRange range;
+        for (int i = 0; i < 2; ++i) {
+            range.items.emplace_back(new test_callbacks::MoveOnlyElement{i});
+        }
+        return f(py::unpack(range));
+    });
+
+    m.def("test_range_unpacking_shape_size", [](const py::function &f) {
+        const test_callbacks::ShapeSizedRange range{{1, 2}};
+        return f(py::unpack(range));
+    });
+
+    m.def("test_range_unpacking_error", [](const py::function &f) {
+        const std::vector<UnregisteredType> vec(2);
+        return f(1, py::unpack(vec));
+    });
+
     m.def("test_dict_unpacking_of",
           [](const py::function &f, const py::dict &d) { return f(**d); });
 
@@ -163,6 +229,13 @@ TEST_SUBMODULE(callbacks, m) {
     m.def("test_unpacking_after_keyword", [](const py::function &f) {
         auto kwargs = py::dict("z"_a = 5);
         return f(0, "x"_a = 1, *py::make_tuple(2, 3), "y"_a = 4, *py::make_tuple(6), **kwargs);
+    });
+
+    m.def("test_range_unpacking_after_keyword", [](const py::function &f) {
+        std::vector<int> vec{2, 3};
+        const auto saved = py::unpack(vec);
+        return py::make_tuple(f(0, "x"_a = 1, py::unpack(vec), "y"_a = 4),
+                              f("x"_a = 1, saved, *py::make_tuple(6)));
     });
 
     m.def("test_unpacking_saved_arguments", [](const py::function &f) {
