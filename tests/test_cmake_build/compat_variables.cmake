@@ -132,6 +132,38 @@ if(implementation STREQUAL "cpython")
   foreach(var IN ITEMS pythonLocation Python_ROOT_DIR Python3_ROOT_DIR)
     unset(ENV{${var}})
   endforeach()
+
+  # Change to an older minor version. The headers of the newer version must not be used. Use a
+  # fake newer version, since only one version is always available.
+  if(NOT WIN32)
+    set(new_dir "${WORK_DIR}/new")
+    file(WRITE "${new_dir}/include/Python.h" "")
+    file(WRITE "${new_dir}/include/pyconfig.h" "")
+    file(WRITE "${new_dir}/include/patchlevel.h" "#define PY_VERSION \"3.99.0\"\n")
+    # FindPython only keeps the old headers if it also found a library
+    file(WRITE "${new_dir}/lib/libpython3.99.so" "")
+    file(WRITE "${new_dir}/lib/libpython3.99.dylib" "")
+    file(
+      WRITE "${new_dir}/new.py"
+      "import sys, sysconfig\n"
+      "sys.version_info = (3, 99, 0, 'final', 0)\n"
+      "sys.modules['distutils'] = None  # used by old versions of FindPython\n"
+      "sysconfig.get_path = lambda *args, **kwargs: '${new_dir}/include'\n"
+      "config_var = sysconfig.get_config_var\n"
+      "names = {'base': '${new_dir}', 'installed_base': '${new_dir}'}\n"
+      "sysconfig.get_config_var = (\n"
+      "    lambda name: config_var(name) if name == 'EXT_SUFFIX' else names.get(name, ''))\n"
+      "sys.argv = sys.argv[1:]\n"
+      "exec(sys.argv[1])\n")
+    file(WRITE "${new_dir}/python3.99" "#!/bin/sh\nexec '${PYTHON}' '${new_dir}/new.py' \"$@\"\n")
+    execute_process(COMMAND chmod +x "${new_dir}/python3.99")
+    set(ENV{PATH} "${new_dir}:$ENV{PATH}")
+    run_configure("${MODE} PYBIND11_PYTHON_VERSION (newer)" ${MODE}_older ${mode_args}
+                  -DPYBIND11_PYTHON_VERSION=3.99 -DEXPECTED_VERSION=3.99)
+    run_configure("${MODE} PYBIND11_PYTHON_VERSION (older)" ${MODE}_older
+                  "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
+  endif()
+
   set(ENV{VIRTUAL_ENV} "${WORK_DIR}/venv")
   get_filename_component(venv_dir "${venv_python}" DIRECTORY)
   run_configure(

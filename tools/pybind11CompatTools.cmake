@@ -4,8 +4,7 @@
 # BSD-style license that can be found in the LICENSE file.
 
 message(
-  "Using compatibility mode for Python, set PYBIND11_FINDPYTHON to NEW/OLD to silence this message"
-)
+  "Using compatibility mode for Python, set PYBIND11_FINDPYTHON to ON/OFF to silence this message")
 
 # --------------------- Inputs -------------------------
 
@@ -21,6 +20,15 @@ if(NOT "${PYBIND11_PYTHON_VERSION}" STREQUAL "${_PYBIND11_COMPAT_VERSION_LAST}")
       unset(${_pybind11_var} CACHE)
     endif()
   endforeach()
+  # FindPython also has internal copies, and accepts a copy from a newer version than the
+  # interpreter. It makes the copies again from the values above if they are set.
+  foreach(_pybind11_var IN ITEMS LIBRARY SABI_LIBRARY)
+    foreach(_pybind11_config IN ITEMS RELEASE DEBUG)
+      unset(_Python_${_pybind11_var}_${_pybind11_config} CACHE)
+      unset(_Python_RUNTIME_${_pybind11_var}_${_pybind11_config} CACHE)
+    endforeach()
+  endforeach()
+  unset(_Python_INCLUDE_DIR CACHE)
 endif()
 set(_PYBIND11_COMPAT_VERSION_LAST
     "${PYBIND11_PYTHON_VERSION}"

@@ -140,7 +140,7 @@ cmake_dependent_option(
 
 set(PYBIND11_FINDPYTHON
     ${_pybind11_findpython_default}
-    CACHE STRING "Force new FindPython - NEW, OLD, COMPAT")
+    CACHE STRING "Force new FindPython - ON, OFF, COMPAT")
 
 if(PYBIND11_MASTER_PROJECT)
 
