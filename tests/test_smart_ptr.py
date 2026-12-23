@@ -427,3 +427,19 @@ def test_holder_ctor_calls_python_override():
         m.make_throwing_retain_notifier()
     if hasattr(m, "has_pending_instance_registration"):
         assert not m.has_pending_instance_registration()
+
+
+def test_holder_ctor_nested_init_ignored():
+    calls = []
+
+    class PyReinit(m.RetainNotifier):
+        def on_retain(self):
+            calls.append(self)
+            if len(calls) == 1:
+                PyReinit()
+            elif len(calls) == 2:
+                # Re-initialize the outer object while the inner one is the newest pending entry.
+                m.RetainNotifier.__init__(calls[0])
+
+    PyReinit()
+    assert len(calls) == 2
