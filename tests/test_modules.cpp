@@ -126,4 +126,10 @@ TEST_SUBMODULE(modules, m) {
     });
 
     m.def("def_submodule", [](py::module_ m, const char *name) { return m.def_submodule(name); });
+
+    m.def("def_with_capture", [](py::module_ m, const py::object &capture) {
+        m.def("captured", [capture]() { return capture; });
+    });
+
+    m.def("def_nullptr", [](py::module_ m) { m.def("null_function", nullptr); });
 }

@@ -170,6 +170,7 @@ PYBIND11_INLINE PyTypeObject *make_static_property_type() {
     if (PyType_Ready(type) < 0) {
         pybind11_fail("make_static_property_type(): failure in PyType_Ready()!");
     }
+    enable_deferred_refcount(reinterpret_cast<PyObject *>(type));
 
     setattr(reinterpret_cast<PyObject *>(type), "__module__", str(PYBIND11_DUMMY_MODULE_NAME));
     PYBIND11_SET_OLDPY_QUALNAME(type, name_obj);
@@ -369,6 +370,7 @@ PYBIND11_INLINE PyTypeObject *make_default_metaclass() {
     if (PyType_Ready(type) < 0) {
         pybind11_fail("make_default_metaclass(): failure in PyType_Ready()!");
     }
+    enable_deferred_refcount(reinterpret_cast<PyObject *>(type));
 
     setattr(reinterpret_cast<PyObject *>(type), "__module__", str(PYBIND11_DUMMY_MODULE_NAME));
     PYBIND11_SET_OLDPY_QUALNAME(type, name_obj);
@@ -926,6 +928,7 @@ PYBIND11_INLINE PyObject *make_object_base_type(PyTypeObject *metaclass) {
     if (PyType_Ready(type) < 0) {
         pybind11_fail("PyType_Ready failed in make_object_base_type(): " + error_string());
     }
+    enable_deferred_refcount(reinterpret_cast<PyObject *>(type));
 
     setattr(reinterpret_cast<PyObject *>(type), "__module__", str(PYBIND11_DUMMY_MODULE_NAME));
     PYBIND11_SET_OLDPY_QUALNAME(type, name_obj);
@@ -1364,6 +1367,7 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     if (PyType_Ready(type) < 0) {
         pybind11_fail(std::string(rec.name) + ": PyType_Ready failed: " + error_string());
     }
+    enable_deferred_refcount(reinterpret_cast<PyObject *>(type));
 
     assert(!rec.dynamic_attr || PyType_HasFeature(type, Py_TPFLAGS_HAVE_GC));
 

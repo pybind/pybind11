@@ -3,6 +3,7 @@ from __future__ import annotations
 import builtins
 import sys
 import types
+import weakref
 
 import pytest
 
@@ -163,3 +164,27 @@ def test_def_submodule_failures():
     # Meant to trigger PyImport_AddModule() failure:
     with pytest.raises(UnicodeDecodeError):
         m.def_submodule(sm, malformed_utf8)
+
+
+def test_def_nullptr():
+    # Must be a Python error, not a null dereference (free-threaded 3.14+, GraalPy)
+    with pytest.raises(RuntimeError, match='null object with name "null_function"'):
+        m.def_nullptr(types.ModuleType("null_function_module"))
+
+
+def test_def_capture_released():
+    class Capture:
+        pass
+
+    mod = types.ModuleType("capture_module")
+    capture = Capture()
+    ref = weakref.ref(capture)
+    m.def_with_capture(mod, capture)
+    del capture
+    assert mod.captured() is ref()
+
+    # A stored function can have deferred refcounting (free-threaded 3.14+),
+    # so the release of its captures can need a GC run.
+    del mod.captured
+    pytest.gc_collect()
+    assert ref() is None
