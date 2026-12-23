@@ -224,6 +224,10 @@ ClassicOuterGetFieldNullable = "(self: m.class_sh_property.ClassicOuter) -> m.cl
 ClassicOuterSetFieldNullable = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField | None) -> None"
 FieldGetInt = "(self: m.class_sh_property.Field) -> int"
 FieldSetInt = "(self: m.class_sh_property.Field, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
+OuterGetField = "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field"
+OuterSetField = (
+    "(self: m.class_sh_property.Outer, arg0: m.class_sh_property.Field) -> None"
+)
 OuterGetFieldNullable = (
     "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field | None"
 )
@@ -251,10 +255,10 @@ def test_docstring(doc):
     assert doc(m.Field.num.fget) == FieldGetInt
     assert doc(m.Field.num.fset) == FieldSetInt
 
-    assert doc(m.Outer.m_valu_readonly.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_valu_readonly.fget) == OuterGetField
 
-    assert doc(m.Outer.m_valu_readwrite.fget) == OuterGetFieldNullable
-    assert doc(m.Outer.m_valu_readwrite.fset) == OuterSetFieldNullable
+    assert doc(m.Outer.m_valu_readwrite.fget) == OuterGetField
+    assert doc(m.Outer.m_valu_readwrite.fset) == OuterSetField
 
     assert doc(m.Outer.m_mptr_readonly.fget) == OuterGetFieldNullable
 
