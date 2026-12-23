@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sys
+import threading
+
 import pytest
 
 import env  # noqa: F401
@@ -443,3 +446,37 @@ def test_holder_ctor_nested_init_ignored():
 
     PyReinit()
     assert len(calls) == 2
+
+
+@pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
+def test_holder_ctor_init_from_other_thread_ignored():
+    calls = []
+
+    class PyReinit(m.RetainNotifier):
+        def on_retain(self):
+            calls.append(self)
+            if len(calls) == 1:
+                thread = threading.Thread(
+                    target=m.RetainNotifier.__init__, args=(self,)
+                )
+                thread.start()
+                thread.join()
+
+    obj = PyReinit()
+    assert len(calls) == 1
+    assert obj.cast_self() is obj
+
+
+def test_holder_ctor_throws_keeps_instance_registered():
+    saved = []
+
+    class PyRaises(m.RetainNotifier):
+        def on_retain(self):
+            saved.append(self)
+            raise ValueError("on_retain failed")
+
+    with pytest.raises(ValueError, match="on_retain failed"):
+        PyRaises("from holder")
+    assert len(saved) == 1
+    # A second wrapper would also own the C++ object.
+    assert saved[0].cast_self() is saved[0]

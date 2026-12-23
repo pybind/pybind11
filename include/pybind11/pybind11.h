@@ -1802,15 +1802,25 @@ private:
                                        && !detail::is_shared_ptr<holder_type>::value;
 #if defined(Py_GIL_DISABLED)
         if (custom_holder && !v_h.instance_registered() && v_h.type->simple_ancestors) {
-            detail::pending_instance_registration pending(inst, v_h.value_ptr());
-            init_holder(inst, v_h, (const holder_type *) holder_ptr, v_h.value_ptr<type>());
+            // Set the flag before the map entry exists, so that a nested __init__ is ignored on
+            // every thread. The entry must then be added even if init_holder() throws: user code
+            // may have kept a reference to `inst`, and deallocation expects the entry.
+            v_h.set_instance_registered();
+            try {
+                detail::pending_instance_registration pending(inst, v_h.value_ptr());
+                init_holder(inst, v_h, (const holder_type *) holder_ptr, v_h.value_ptr<type>());
+            } catch (...) {
+                register_instance(inst, v_h.value_ptr(), v_h.type);
+                throw;
+            }
+            register_instance(inst, v_h.value_ptr(), v_h.type);
         } else {
             if (custom_holder) {
                 register_instance_once(inst, v_h);
             }
             init_holder(inst, v_h, (const holder_type *) holder_ptr, v_h.value_ptr<type>());
+            register_instance_once(inst, v_h);
         }
-        register_instance_once(inst, v_h);
 #else
         if (custom_holder) {
             register_instance_once(inst, v_h);

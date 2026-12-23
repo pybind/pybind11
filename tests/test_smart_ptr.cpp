@@ -721,6 +721,9 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<RetainNotifier, PyRetainNotifier, notifying_intrusive_ptr<RetainNotifier>>(
         m, "RetainNotifier")
         .def(py::init<>())
+        .def(py::init([](const std::string &) {
+            return notifying_intrusive_ptr<RetainNotifier>(new PyRetainNotifier());
+        }))
         .def("cast_self", [](RetainNotifier *self) { return py::cast(self); });
     m.def("make_throwing_retain_notifier", []() { return new RetainNotifier(true); });
 #if defined(Py_GIL_DISABLED)

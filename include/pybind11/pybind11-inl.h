@@ -876,21 +876,11 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         auto *const pi = get_instance(parent.ptr());
         self_value_and_holder = pi->get_value_and_holder(tinfo, true);
 
-        // If this value is already registered (or awaiting registration while its holder is being
-        // constructed on free-threaded builds), __init__ is invoked multiple times; we really
-        // can't support that in C++, so just ignore the second __init__.
+        // If this value is already registered it must mean __init__ is invoked multiple times;
+        // we really can't support that in C++, so just ignore the second __init__.
         if (self_value_and_holder.instance_registered()) {
             return none().release().ptr();
         }
-#if defined(Py_GIL_DISABLED)
-        if (const void *valptr = self_value_and_holder.value_ptr()) {
-            for (auto *f = pending_instance_registration::head(); f != nullptr; f = f->prev()) {
-                if (f->get_instance() == pi && f->get_valptr() == valptr) {
-                    return none().release().ptr();
-                }
-            }
-        }
-#endif
     }
 
     // While a constructor chain containing an old-style placement-new
