@@ -103,7 +103,16 @@ inline bool object_is_generator(PyObject *obj) {
 inline bool object_is_convertible_to_std_vector(const handle &src) {
     // Allow sequence-like objects, but not (byte-)string-like objects.
     if (PySequence_Check(src.ptr()) != 0) {
-        return !PyUnicode_Check(src.ptr()) && !PyBytes_Check(src.ptr());
+        if (PyUnicode_Check(src.ptr()) != 0 || PyBytes_Check(src.ptr()) != 0) {
+            return false;
+        }
+        // PySequence_Check only checks for `__getitem__` (the sq_item slot), so it
+        // also matches map-like objects that have no `__len__`. Those do not follow
+        // the sequence protocol (collections.abc.Sequence requires `__len__` too),
+        // and probing them as sequences raises instead of letting the dispatcher
+        // try the next overload (issue #5558). list/tuple skip the attribute lookup.
+        return PyList_Check(src.ptr()) != 0 || PyTuple_Check(src.ptr()) != 0
+               || hasattr(src, "__len__");
     }
     // Allow generators, set/frozenset and several common iterable types.
     return object_is_generator(src.ptr()) || (PyAnySet_Check(src.ptr()) != 0)

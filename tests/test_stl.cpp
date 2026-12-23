@@ -836,4 +836,18 @@ TEST_SUBMODULE(stl, m) {
         "roundtrip_std_set_int_noconvert",
         [](const std::set<int> &s) { return s; },
         py::arg("s").noconvert());
+
+    // test_issue_5558: a map-like derived class with `__getitem__` but no
+    // `__len__` must not be probed as a sequence by the vector overload.
+    struct Issue5558Base {};
+    struct Issue5558Derived : Issue5558Base {};
+    py::class_<Issue5558Base>(m, "Issue5558Base").def(py::init<>());
+    py::class_<Issue5558Derived, Issue5558Base>(m, "Issue5558Derived")
+        .def(py::init<>())
+        .def("__getitem__", [](Issue5558Derived &, py::object) -> py::object {
+            throw py::key_error("map-like: no integer keys");
+        });
+    m.def("issue_5558_overload",
+          [](const std::vector<Issue5558Base> &) { return "vector<Issue5558Base>"; });
+    m.def("issue_5558_overload", [](const Issue5558Derived &) { return "Issue5558Derived"; });
 }

@@ -1002,3 +1002,18 @@ def test_non_iterable_user_class_named_like_builtin_iterable(name):
     if name == "dict_keys":
         with pytest.raises(TypeError, match="incompatible function arguments"):
             m.pass_std_set_int(obj)
+
+
+def test_issue_5558_getitem_without_len_is_not_a_sequence():
+    # A map-like object with __getitem__ but no __len__ does not follow the
+    # sequence protocol, so the vector overload must not probe it and the
+    # exact Issue5558Derived overload must be reached.
+    assert m.issue_5558_overload(m.Issue5558Derived()) == "Issue5558Derived"
+    assert m.issue_5558_overload([m.Issue5558Base()]) == "vector<Issue5558Base>"
+
+    class GetItemOnly:
+        def __getitem__(self, key):
+            raise KeyError(key)
+
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.roundtrip_std_vector_int(GetItemOnly())
