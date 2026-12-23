@@ -103,30 +103,57 @@ def test_vector_delitem_slice_step_zero():
     assert list(v) == list(range(8))
 
 
-class ClearOnIndex:
-    """Resizes the vector from __index__, i.e. while the slice is being unpacked."""
+class ResizeOnIndex:
+    """Resizes the container from __index__, i.e. while the slice is being unpacked."""
 
-    def __init__(self, v, index):
-        self.v = v
+    def __init__(self, container, index, resize):
+        self.container = container
         self.index = index
+        self.resize = resize
 
     def __index__(self):
-        self.v.clear()
+        self.resize(self.container)
         return self.index
 
 
-def test_vector_slice_bound_clears_vector():
-    v = m.VectorInt(range(8))
-    with pytest.raises(RuntimeError, match="resized"):
-        v[ClearOnIndex(v, 0) : 8]
+def test_vector_slice_bound_shrinks_vector():
+    def clear(c):
+        c.clear()
 
-    v = m.VectorInt(range(8))
-    with pytest.raises(RuntimeError, match="resized"):
-        v[ClearOnIndex(v, 0) : 8] = m.VectorInt(range(8))
+    got = m.VectorInt(range(8))
+    assert list(got[ResizeOnIndex(got, 0, clear) : 8]) == []
 
-    v = m.VectorInt(range(8))
-    with pytest.raises(RuntimeError, match="resized"):
-        del v[ClearOnIndex(v, 0) : 8]
+    ref = list(range(8))
+    assert ref[ResizeOnIndex(ref, 0, clear) : 8] == []
+
+    got = m.VectorInt(range(8))
+    got[ResizeOnIndex(got, 0, clear) : 8] = m.VectorInt()
+    assert list(got) == []
+
+    got = m.VectorInt(range(8))
+    del got[ResizeOnIndex(got, 0, clear) : 8]
+    assert list(got) == []
+
+
+def test_vector_slice_bound_grows_vector():
+    def append(c):
+        c.append(20)
+
+    got = m.VectorInt([10])
+    assert list(got[ResizeOnIndex(got, 0, append) : 1]) == [10]
+
+    ref = [10]
+    assert ref[ResizeOnIndex(ref, 0, append) : 1] == [10]
+
+    got = m.VectorInt([10])
+    assert list(got[ResizeOnIndex(got, 0, append) :]) == [10, 20]
+
+    ref = [10]
+    assert ref[ResizeOnIndex(ref, 0, append) :] == [10, 20]
+
+    got = m.VectorInt([10])
+    del got[ResizeOnIndex(got, 0, append) :]
+    assert list(got) == []
 
 
 def test_vector_extend_iterable_clears_vector():

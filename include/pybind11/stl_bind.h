@@ -137,15 +137,15 @@ void vector_if_equal_operator(Class_ &cl) {
         "Return true the container contains ``x``");
 }
 
-// Resolve a slice against the current size of `v`.
+// Resolve a slice against the size `v` has *after* the slice is unpacked.
 //
-// slice::compute() calls PySlice_GetIndicesEx(), which runs __index__ on the slice bounds.
-// That is arbitrary Python code, and it can resize `v` through the bindings below, so the
-// indices, which are derived from the size that had to be read before the call, can end up
-// addressing elements that no longer exist. CPython's own list avoids this by reading its
-// size only after unpacking the slice; py::slice::compute() takes the size as an argument,
-// so detect the resize instead. An unchanged size is sufficient, because every index
-// slice::compute() produces is below the size it was given.
+// Unpacking runs __index__ on the slice bounds, which is arbitrary Python code, and through
+// the bindings below that code can resize `v`. slice::compute() is PySlice_GetIndicesEx(),
+// which unpacks and clamps in one call and therefore has to be handed a size read before any
+// of that runs; the indices it returns can then address elements that no longer exist.
+// Splitting the two steps is what CPython's own list does: PySlice_Unpack() is the part that
+// can call back into Python, and PySlice_AdjustIndices() clamps the unpacked bounds to a
+// length without running any Python code, so it is safe to read v.size() in between.
 template <typename Vector, typename IndexType>
 void compute_slice_indices(const slice &sl,
                            const Vector &v,
@@ -153,13 +153,16 @@ void compute_slice_indices(const slice &sl,
                            IndexType *stop,
                            IndexType *step,
                            IndexType *slicelength) {
-    const auto size_before = v.size();
-    if (!sl.compute(static_cast<IndexType>(size_before), start, stop, step, slicelength)) {
+    ssize_t start_ssize = 0, stop_ssize = 0, step_ssize = 0;
+    if (PySlice_Unpack(sl.ptr(), &start_ssize, &stop_ssize, &step_ssize) < 0) {
         throw error_already_set();
     }
-    if (v.size() != size_before) {
-        throw std::runtime_error("Container was resized during slice index computation");
-    }
+    const ssize_t length = PySlice_AdjustIndices(
+        static_cast<ssize_t>(v.size()), &start_ssize, &stop_ssize, step_ssize);
+    *start = static_cast<IndexType>(start_ssize);
+    *stop = static_cast<IndexType>(stop_ssize);
+    *step = static_cast<IndexType>(step_ssize);
+    *slicelength = static_cast<IndexType>(length);
 }
 
 // Vector modifiers -- requires a copyable vector_type:
