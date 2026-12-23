@@ -198,15 +198,10 @@ inline PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *) {
         && PyModule_Check(rec->scope.ptr()) != 0) {
         object scope_module = get_scope_module(rec->scope);
         if (scope_module) {
-            // Reconstruct with `importlib.import_module(<module name>)`, not with
-            // `eval("__import__('importlib').import_module('<module name>')")`: the module
-            // name is a mutable `__name__`/`__module__` attribute, so pasting it into source
-            // text that the pickle hands to `eval()` on load lets anything that can set that
-            // attribute put an arbitrary expression into the pickle. Passing the name as an
-            // argument keeps it data, and keeps `eval` out of the pickle.
+            // Pass the module name as data: `__name__` is writable, so it must never be evaluated.
             auto importlib = reinterpret_steal<object>(PyImport_ImportModule("importlib"));
             if (!importlib) {
-                throw error_already_set();
+                return nullptr;
             }
             return make_tuple(importlib.attr("import_module"), make_tuple(scope_module))
                 .release()
