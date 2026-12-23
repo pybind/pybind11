@@ -3,7 +3,7 @@
    Intro
    =====
 
-.. include:: readme.rst
+.. include:: ../README.rst
 
 .. only:: not latex
 
@@ -46,5 +46,6 @@
    faq
    benchmark
    limitations
+   supported
    reference
    cmake/index

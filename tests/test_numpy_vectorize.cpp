@@ -141,4 +141,10 @@ TEST_SUBMODULE(numpy_vectorize, m) {
           });
 
     m.def("add_to", py::vectorize([](NonPODClass &x, int a) { x.value += a; }));
+    m.def("add_const_ref", py::vectorize([](const NonPODClass &x, int a) { return x.value + a; }));
+    m.def("apply_function_ref", [](py::array_t<int> values) {
+        auto apply = py::vectorize([](int (&fn)(int), int x) { return fn(x); });
+        int (*increment)(int) = [](int x) { return x + 1; };
+        return apply(*increment, std::move(values));
+    });
 }

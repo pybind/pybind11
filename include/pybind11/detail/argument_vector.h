@@ -253,7 +253,10 @@ public:
 
     small_vector(std::size_t count, bool value) {
         if (count > kInlineSize) {
-            new (&m_repr.hvector) typename repr_type::heap_vector(count, value);
+            // Build first: a throwing constructor must not leave the heap tag set.
+            using heap_vector = typename repr_type::heap_vector;
+            heap_vector hv(count, value);
+            new (&m_repr.hvector) heap_vector(std::move(hv));
         } else {
             auto &inline_arr = m_repr.iarray;
             inline_arr.arr.fill(value ? static_cast<std::size_t>(-1) : 0);
@@ -410,7 +413,15 @@ public:
     }
 
     /// Add a pointer, taking ownership (no incref, will decref on destruction)
-    void push_back_steal(PyObject *p) { m_ptrs.push_back(p); }
+    void push_back_steal(PyObject *p) {
+        try {
+            m_ptrs.push_back(p);
+        } catch (...) {
+            // The buffer could not grow, and the caller gave up the reference.
+            Py_XDECREF(p);
+            throw;
+        }
+    }
 
     /// Add a pointer, borrowing (increfs now, will decref on destruction)
     void push_back_borrow(PyObject *p) {

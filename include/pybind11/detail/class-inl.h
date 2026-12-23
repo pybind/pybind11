@@ -399,26 +399,7 @@ PYBIND11_INLINE void traverse_offset_bases(void *valueptr,
 }
 
 #if defined(Py_GIL_DISABLED) && !defined(PYBIND11_OPAQUE_PYOBJECT)
-PYBIND11_INLINE void enable_try_inc_ref(PyObject *obj) {
-#    if PY_VERSION_HEX >= 0x030E00A4
-    PyUnstable_EnableTryIncRef(obj);
-#    else
-    if (_Py_IsImmortal(obj)) {
-        return;
-    }
-    for (;;) {
-        Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&obj->ob_ref_shared);
-        if ((shared & _Py_REF_SHARED_FLAG_MASK) != 0) {
-            // Nothing to do if it's in WEAKREFS, QUEUED, or MERGED states.
-            return;
-        }
-        if (_Py_atomic_compare_exchange_ssize(
-                &obj->ob_ref_shared, &shared, shared | _Py_REF_MAYBE_WEAKREF)) {
-            return;
-        }
-    }
-#    endif
-}
+PYBIND11_INLINE void enable_try_inc_ref(PyObject *obj) { PyUnstable_EnableTryIncRef(obj); }
 
 #endif
 PYBIND11_INLINE bool register_instance_impl(void *ptr, instance *self) {
@@ -714,6 +695,11 @@ PYBIND11_INLINE Py_ssize_t instance_data_offset() {
 #endif
 
 PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type) {
+    return make_new_instance(type, all_type_info(type));
+}
+
+PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type,
+                                            const std::vector<type_info *> &bases) {
 #if defined(PYPY_VERSION)
     // PyPy gets tp_basicsize wrong (issue 2482) under multiple inheritance when the first
     // inherited object is a plain Python type (i.e. not derived from an extension type).  Fix it.
@@ -722,17 +708,40 @@ PYBIND11_INLINE PyObject *make_new_instance(PyTypeObject *type) {
         type->tp_basicsize = instance_size;
     }
 #endif
+    // The first offset lookup under abi3t can throw. Resolve it before either allocation.
+    const auto offset = instance_data_offset();
+    // Allocate the value/holder internals before the object. A failure after tp_alloc would
+    // need tp_dealloc, which is not safe on an instance without a layout.
+    auto storage = instance::allocate_layout(bases);
+    std::unique_ptr<void *, decltype(&PyMem_Free)> owner(storage.values_and_holders, &PyMem_Free);
     PyObject *self = type_alloc(type);
-    auto *inst = get_instance(self);
-    // Allocate the value/holder internals:
-    inst->allocate_layout();
+    if (self == nullptr) {
+        throw error_already_set();
+    }
+    get_instance(self, offset)->init_layout({owner.release(), storage.status});
 
     return self;
 }
 
 extern "C" PYBIND11_INLINE PyObject *
 pybind11_object_new(PyTypeObject *type, PyObject *, PyObject *) {
-    return make_new_instance(type);
+    try {
+        // Check before allocating, so a failure never deallocates a half-built instance.
+        const auto &bases = all_type_info(type);
+        if (bases.empty()) {
+            set_error(PyExc_TypeError,
+                      "cannot be instantiated: no pybind11-registered base types");
+            return nullptr;
+        }
+        return make_new_instance(type, bases);
+#ifdef __GLIBCXX__
+    } catch (abi::__forced_unwind &) {
+        throw;
+#endif
+    } catch (...) {
+        try_translate_exceptions();
+        return nullptr;
+    }
 }
 
 extern "C" PYBIND11_INLINE int pybind11_object_init(PyObject *self, PyObject *, PyObject *) {
@@ -863,8 +872,13 @@ PYBIND11_INLINE PyObject *make_object_base_type(PyTypeObject *metaclass) {
            {Py_tp_dealloc, reinterpret_cast<void *>(pybind11_object_dealloc)},
            {Py_tp_members, reinterpret_cast<void *>(members)},
            {0, nullptr}};
+    constexpr int basicsize = PYBIND11_TYPE_DATA_SIZE(instance);
+#    if !defined(PYBIND11_OPAQUE_PYOBJECT)
+    static_assert(basicsize > 0,
+                  "A zero instance_data_offset() requires a positive PyType_Spec::basicsize");
+#    endif
     static PyType_Spec spec = {PYBIND11_DUMMY_MODULE_NAME ".pybind11_object",
-                               PYBIND11_TYPE_DATA_SIZE(instance),
+                               basicsize,
                                0,
                                Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
                                slots};
@@ -1093,12 +1107,15 @@ PYBIND11_INLINE type_names make_type_names(const type_record &rec, const object 
         names.qualname = reinterpret_steal<object>(
             PyUnicode_FromFormat("%U.%U", rec.scope.attr("__qualname__").ptr(), names.name.ptr()));
     }
+    // tp_name is module + qualname, so a nested class keeps its enclosing
+    // class(es): "module.Pet.Attributes", not "module.Attributes".
+    const auto qualname = names.qualname.cast<std::string>();
 #if defined(PYPY_VERSION)
     (void) module_;
-    names.full_name = c_str(rec.name);
+    names.full_name = c_str(qualname);
 #else
     names.full_name
-        = c_str(module_ ? str(module_).cast<std::string>() + "." + rec.name : rec.name);
+        = c_str(module_ ? str(module_).cast<std::string>() + "." + qualname : qualname);
 #endif
     return names;
 }
@@ -1186,12 +1203,14 @@ PYBIND11_INLINE PyObject *make_new_python_type(const type_record &rec) {
 #    endif
 
     object module_ = get_module_name_if_available(rec.scope);
+    auto names = make_type_names(rec, module_);
     // PyType_FromMetaclass() copies the name, splits it at the last dot, and warns if there is
-    // none. set_type_names() below restores the supplied name.
+    // none. set_published_type_names() below restores the supplied name. The qualname (not the
+    // bare name) keeps the enclosing class(es) in tp_name, which cannot be rewritten under
+    // Py_LIMITED_API. A name with a dot is the exception: see set_published_type_names().
     const std::string spec_name
         = (module_ ? str(module_).cast<std::string>() : PYBIND11_DUMMY_MODULE_NAME) + "."
-          + rec.name;
-    auto names = make_type_names(rec, module_);
+          + names.qualname.cast<std::string>();
 
     auto bases = tuple(rec.bases);
     if (bases.empty()) {
@@ -1269,16 +1288,24 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     object module_ = get_module_name_if_available(rec.scope);
     auto names = make_type_names(rec, module_);
 
-    char *tp_doc = nullptr;
+    // Owns the docstring until the type takes it; the deleter must match the allocator below.
+#    if PY_VERSION_HEX >= 0x030D0000
+    std::unique_ptr<char, decltype(&PyMem_Free)> tp_doc(nullptr, &PyMem_Free);
+#    else
+    std::unique_ptr<char, decltype(&PyObject_Free)> tp_doc(nullptr, &PyObject_Free);
+#    endif
     if (rec.doc && options::show_user_defined_docstrings()) {
         /* Allocate memory for docstring (Python will free this later on) */
         size_t size = std::strlen(rec.doc) + 1;
 #    if PY_VERSION_HEX >= 0x030D0000
-        tp_doc = static_cast<char *>(PyMem_MALLOC(size));
+        tp_doc.reset(static_cast<char *>(PyMem_MALLOC(size)));
 #    else
-        tp_doc = (char *) PyObject_MALLOC(size);
+        tp_doc.reset((char *) PyObject_MALLOC(size));
 #    endif
-        std::memcpy((void *) tp_doc, rec.doc, size);
+        if (!tp_doc) {
+            throw std::bad_alloc();
+        }
+        std::memcpy((void *) tp_doc.get(), rec.doc, size);
     }
 
     auto &internals = get_internals();
@@ -1300,7 +1327,7 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     set_type_names(heap_type, names);
 
     auto *type = &heap_type->ht_type;
-    type->tp_doc = tp_doc;
+    type->tp_doc = tp_doc.release();
     type->tp_base = type_incref(reinterpret_cast<PyTypeObject *>(base));
     type->tp_basicsize = static_cast<ssize_t>(sizeof(instance));
     if (!bases.empty()) {

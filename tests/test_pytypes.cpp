@@ -186,6 +186,16 @@ TEST_SUBMODULE(pytypes, m) {
     m.def("get_bool", [] { return py::bool_(false); });
     // test_int
     m.def("get_int", [] { return py::int_(0); });
+    m.def("int_to_int", [](const py::int_ &o) { return static_cast<int>(o); });
+    m.def("int_to_long_long", [](const py::int_ &o) { return static_cast<long long>(o); });
+    m.def("int_to_unsigned", [](const py::int_ &o) { return static_cast<unsigned>(o); });
+    m.def("int_to_unsigned_long_long",
+          [](const py::int_ &o) { return static_cast<unsigned long long>(o); });
+    // Copy-initialization: an explicit cast selects handle::operator bool (a null check).
+    m.def("int_to_bool", [](const py::int_ &o) {
+        bool result = o;
+        return result;
+    });
     // test_iterator
     m.def("get_iterator", [] { return py::iterator(); });
     // test_iterable
@@ -283,6 +293,11 @@ TEST_SUBMODULE(pytypes, m) {
           [](const py::dict &dict, const py::object &val) { return dict.contains(val); });
     m.def("dict_contains",
           [](const py::dict &dict, const char *val) { return dict.contains(val); });
+    m.def("dict_get", [](const py::dict &dict, const py::object &key) { return dict.get(key); });
+    m.def("dict_get", [](const py::dict &dict, const py::object &key, const py::object &def) {
+        return dict.get(key, def);
+    });
+    m.def("dict_get_cast", [](const py::dict &dict) { return dict.get("foo", 42); });
 
     // test_tuple
     m.def("tuple_no_args", []() { return py::tuple{}; });
@@ -400,6 +415,17 @@ TEST_SUBMODULE(pytypes, m) {
         return capsule;
     });
 
+    m.def("capsule_get_pointer_function_type", []() {
+        // get_pointer<T>() must accept a function type T, e.g. a function pointer
+        // stored in a capsule by Cython's __pyx_capi__ (#5116).
+        using fn_t = int(int);
+        fn_t *fn_in = [](int x) { return x + 1; };
+        py::capsule capsule(reinterpret_cast<void *>(fn_in));
+        fn_t *fn_out = capsule.get_pointer<fn_t>();
+        fn_t *fn_implicit = capsule; // operator T *()
+        return std::make_pair(fn_out(41), fn_implicit(41));
+    });
+
     m.def("return_capsule_with_explicit_nullptr_dtor", []() {
         py::print("creating capsule with explicit nullptr dtor");
         return py::capsule(reinterpret_cast<void *>(1234),
@@ -447,6 +473,48 @@ TEST_SUBMODULE(pytypes, m) {
 
         return d;
     });
+
+    // Issue #1309: integer keys
+#ifdef __SIZEOF_INT128__
+    __extension__ using wide_integer = unsigned __int128;
+    static_assert(!py::detail::is_integer_key<wide_integer>::value,
+                  "Wide integer keys would be truncated by py::int_");
+#endif
+    m.def("accessor_int_key", [](const py::object &o) {
+        py::dict d;
+        d[1] = "int";
+        d[0] = "zero";
+        d[-1] = "negative";
+        d[std::size_t{2}] = "size_t";
+        d["read"] = py::object(d[1]);
+        d["nested"] = py::object(o[1][2]);
+        d["via_accessor"] = py::object(o.attr("__getitem__")(1)[0]);
+        d["list_object_key"] = py::object(py::list(o)[py::int_(0)][1]);
+        return d;
+    });
+
+    m.def("accessor_string_key", [](const py::object &o) {
+        py::dict d;
+        const std::string key = "const";
+        d[key] = "lvalue";
+        d[std::string("temp")] = "rvalue";
+        d[std::string("nul\0key", 7)] = "embedded";
+        d["read"] = py::object(d[key]);
+        d["nested"] = py::object(o[key][std::string("inner")]);
+        return d;
+    });
+
+#ifdef PYBIND11_HAS_STRING_VIEW
+    m.def("accessor_string_view_key", [](const py::object &o) {
+        py::dict d;
+        const std::string_view key = "view";
+        d[key] = "lvalue";
+        d[std::string_view("nul\0key", 7)] = "embedded";
+        d["read"] = py::object(d[key]);
+        d["nested"] = py::object(o[key][std::string_view("inner")]);
+        return d;
+    });
+#endif
 
     m.def("tuple_accessor", [](const py::tuple &existing_t) {
         try {
@@ -915,6 +983,26 @@ TEST_SUBMODULE(pytypes, m) {
         return a;
     });
 
+    m.def("annotate_handle_default",
+          [](py::typing::Handle<float> h) -> py::typing::Handle<float> { return h.inc_ref(); });
+    m.def("annotate_handle_nocast",
+          [](py::typing::Handle<float, false> h) -> py::typing::Handle<float, false> {
+              return h.inc_ref();
+          });
+    m.def("annotate_handle_cast",
+          [](py::typing::Handle<float, true> h) -> py::typing::Handle<float, true> {
+              return h.inc_ref();
+          });
+    m.def("annotate_object_default",
+          [](const py::typing::Object<float> &obj) -> py::typing::Object<float> { return obj; });
+    m.def("annotate_object_nocast",
+          [](const py::typing::Object<float, false> &obj) -> py::typing::Object<float, false> {
+              return obj;
+          });
+    m.def("annotate_object_cast",
+          [](const py::typing::Object<float, true> &obj) -> py::typing::Object<float, true> {
+              return obj;
+          });
     m.def("annotate_tuple_float_str", [](const py::typing::Tuple<py::float_, py::str> &) {});
     m.def("annotate_tuple_empty", [](const py::typing::Tuple<> &) {});
     m.def("annotate_tuple_variable_length",

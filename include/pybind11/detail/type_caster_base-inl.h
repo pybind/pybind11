@@ -243,40 +243,8 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle get_type_handle(const std::type_in
 #if !defined(PYBIND11_OPAQUE_PYOBJECT) // the registry goes through PyWeakref_GetRef() instead
 PYBIND11_INLINE bool try_incref(PyObject *obj) {
     // Tries to increment the reference count of an object if it's not zero.
-#    if defined(Py_GIL_DISABLED) && PY_VERSION_HEX >= 0x030E00A4
+#    if defined(Py_GIL_DISABLED)
     return PyUnstable_TryIncRef(obj);
-#    elif defined(Py_GIL_DISABLED)
-    // See
-    // https://github.com/python/cpython/blob/d05140f9f77d7dfc753dd1e5ac3a5962aaa03eff/Include/internal/pycore_object.h#L761
-    uint32_t local = _Py_atomic_load_uint32_relaxed(&obj->ob_ref_local);
-    local += 1;
-    if (local == 0) {
-        // immortal
-        return true;
-    }
-    if (_Py_IsOwnedByCurrentThread(obj)) {
-        _Py_atomic_store_uint32_relaxed(&obj->ob_ref_local, local);
-#        ifdef Py_REF_DEBUG
-        _Py_INCREF_IncRefTotal();
-#        endif
-        return true;
-    }
-    Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&obj->ob_ref_shared);
-    for (;;) {
-        // If the shared refcount is zero and the object is either merged
-        // or may not have weak references, then we cannot incref it.
-        if (shared == 0 || shared == _Py_REF_MERGED) {
-            return false;
-        }
-
-        if (_Py_atomic_compare_exchange_ssize(
-                &obj->ob_ref_shared, &shared, shared + (1 << _Py_REF_SHARED_SHIFT))) {
-#        ifdef Py_REF_DEBUG
-            _Py_INCREF_IncRefTotal();
-#        endif
-            return true;
-        }
-    }
 #    else
     assert(Py_REFCNT(obj) > 0);
     Py_INCREF(obj);
@@ -364,9 +332,8 @@ instance::get_value_and_holder(const type_info *find_type /*= nullptr default in
 #endif
 }
 
-PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void instance::allocate_layout() {
-    const auto &tinfo = all_type_info(Py_TYPE(instance_object(this)));
-
+PYBIND11_NOINLINE_ATTR PYBIND11_INLINE nonsimple_values_and_holders
+instance::allocate_layout(const std::vector<type_info *> &tinfo) {
     const size_t n_types = tinfo.size();
 
     if (n_types == 0) {
@@ -374,40 +341,46 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void instance::allocate_layout() {
             "instance allocation failed: new instance has no pybind11-registered base types");
     }
 
-    simple_layout
-        = n_types == 1 && tinfo.front()->holder_size_in_ptrs <= instance_simple_holder_in_ptrs();
-
     // Simple path: no python-side multiple inheritance, and a small-enough holder
+    if (n_types == 1 && tinfo.front()->holder_size_in_ptrs <= instance_simple_holder_in_ptrs()) {
+        return {nullptr, nullptr};
+    }
+
+    // multiple base types or a too-large holder
+    // Allocate space to hold: [v1*][h1][v2*][h2]...[bb...] where [vN*] is a value pointer,
+    // [hN] is the (uninitialized) holder instance for value N, and [bb...] is a set of bool
+    // values that tracks whether each associated holder has been initialized.  Each [block] is
+    // padded, if necessary, to an integer multiple of sizeof(void *).
+    size_t space = 0;
+    for (auto *t : tinfo) {
+        space += 1;                      // value pointer
+        space += t->holder_size_in_ptrs; // holder instance
+    }
+    size_t flags_at = space;
+    space += size_in_ptrs(n_types); // status bytes (holder_constructed and
+                                    // instance_registered)
+
+    // Allocate space for flags, values, and holders, and initialize it to 0 (flags and values,
+    // in particular, need to be 0).  Use Python's memory allocation
+    // functions: Python is using pymalloc, which is designed to be
+    // efficient for small allocations like the one we're doing here;
+    // for larger allocations they are just wrappers around malloc.
+    // TODO: is this still true for pure Python 3.6?
+    auto **values_and_holders = static_cast<void **>(PyMem_Calloc(space, sizeof(void *)));
+    if (!values_and_holders) {
+        throw std::bad_alloc();
+    }
+    return {values_and_holders, reinterpret_cast<std::uint8_t *>(&values_and_holders[flags_at])};
+}
+
+PYBIND11_INLINE void instance::init_layout(const nonsimple_values_and_holders &storage) noexcept {
+    simple_layout = storage.values_and_holders == nullptr;
     if (simple_layout) {
         simple_value_holder[0] = nullptr;
         simple_holder_constructed = false;
         simple_instance_registered = false;
-    } else { // multiple base types or a too-large holder
-        // Allocate space to hold: [v1*][h1][v2*][h2]...[bb...] where [vN*] is a value pointer,
-        // [hN] is the (uninitialized) holder instance for value N, and [bb...] is a set of bool
-        // values that tracks whether each associated holder has been initialized.  Each [block] is
-        // padded, if necessary, to an integer multiple of sizeof(void *).
-        size_t space = 0;
-        for (auto *t : tinfo) {
-            space += 1;                      // value pointer
-            space += t->holder_size_in_ptrs; // holder instance
-        }
-        size_t flags_at = space;
-        space += size_in_ptrs(n_types); // status bytes (holder_constructed and
-                                        // instance_registered)
-
-        // Allocate space for flags, values, and holders, and initialize it to 0 (flags and values,
-        // in particular, need to be 0).  Use Python's memory allocation
-        // functions: Python is using pymalloc, which is designed to be
-        // efficient for small allocations like the one we're doing here;
-        // for larger allocations they are just wrappers around malloc.
-        // TODO: is this still true for pure Python 3.6?
-        nonsimple.values_and_holders = static_cast<void **>(PyMem_Calloc(space, sizeof(void *)));
-        if (!nonsimple.values_and_holders) {
-            throw std::bad_alloc();
-        }
-        nonsimple.status
-            = reinterpret_cast<std::uint8_t *>(&nonsimple.values_and_holders[flags_at]);
+    } else {
+        nonsimple = storage;
     }
     owned = true;
     old_style_init_active = false;
@@ -429,8 +402,10 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE bool isinstance_generic(handle obj,
     return isinstance(obj, type);
 }
 
-PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle get_object_handle(const void *ptr,
-                                                                const detail::type_info *type) {
+PYBIND11_WARNING_PUSH
+PYBIND11_WARNING_DISABLE_MSVC(4127) // The borrowed lookup makes the condition constant.
+template <bool Own>
+PYBIND11_INLINE PyObject *get_object_impl(const void *ptr, const detail::type_info *type) {
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
     // values_and_holders() takes the internals lock, which can suspend the instance map's
     // critical section: take strong references first, then inspect them without the map lock.
@@ -451,26 +426,40 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle get_object_handle(const void *ptr,
     for (auto &wrapper : candidates) {
         for (const auto &vh : values_and_holders(wrapper.ptr())) {
             if (vh.type == type) {
-                // Borrowed: the Python owner of `ptr` keeps the wrapper alive, as in the
-                // non-opaque path.
-                return handle(wrapper);
+                return Own ? wrapper.release().ptr() : wrapper.ptr();
             }
         }
     }
-    return handle();
+    return nullptr;
 #else
-    return with_instance_map(ptr, [&](instance_map &instances) {
+    return with_instance_map(ptr, [&](instance_map &instances) -> PyObject * {
         auto range = instances.equal_range(ptr);
         for (auto it = range.first; it != range.second; ++it) {
             for (const auto &vh : values_and_holders(it->second)) {
                 if (vh.type == type) {
-                    return handle(instance_object(it->second));
+                    auto *wrapper = instance_object(it->second);
+                    // The owning lookup must acquire its reference before releasing the map
+                    // lock, and must not revive a wrapper whose deallocation has started.
+                    if (!Own || try_incref(wrapper)) {
+                        return wrapper;
+                    }
                 }
             }
         }
-        return handle();
+        return nullptr;
     });
 #endif
+}
+PYBIND11_WARNING_POP
+
+PYBIND11_NOINLINE_ATTR PYBIND11_INLINE handle get_object_handle(const void *ptr,
+                                                                const detail::type_info *type) {
+    return handle(get_object_impl<false>(ptr, type));
+}
+
+PYBIND11_NOINLINE_ATTR PYBIND11_INLINE object get_object(const void *ptr,
+                                                         const detail::type_info *type) {
+    return reinterpret_steal<object>(get_object_impl<true>(ptr, type));
 }
 
 PYBIND11_INLINE object cpp_conduit_method(handle self,

@@ -46,6 +46,13 @@ static_assert(sizeof(::pybind11::ssize_t) == sizeof(Py_intptr_t), "ssize_t != Py
 static_assert(std::is_signed<Py_intptr_t>::value, "Py_intptr_t must be signed");
 // We now can reinterpret_cast between py::ssize_t and Py_intptr_t (MSVC + PyPy cares)
 
+// Forward-declare NumPy's C struct tags (without typedefs) so npy_api stores
+// function pointers matching NumPy's compiled C definitions without colliding
+// with <numpy/ndarraytypes.h> in either include order.
+struct _PyArray_Descr;
+struct tagPyArrayObject;
+struct tagPyArrayObject_fields;
+
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 
 PYBIND11_WARNING_DISABLE_MSVC(4127)
@@ -227,6 +234,52 @@ constexpr int platform_lookup(int I, Ints... Is) {
     return sizeof(Concrete) == sizeof(T) ? I : platform_lookup<Concrete, Ts...>(Is...);
 }
 
+template <typename To, typename From>
+enable_if_t<std::is_same<To, From>::value, To> npy_api_cast(From v) {
+    return v;
+}
+
+template <typename To, typename From>
+enable_if_t<!std::is_same<To, From>::value && std::is_pointer<To>::value
+                && std::is_pointer<From>::value,
+            To>
+npy_api_cast(From v) {
+    return reinterpret_cast<To>(v);
+}
+
+template <typename To, typename From>
+enable_if_t<std::is_same<To, bool>::value && !std::is_same<From, bool>::value, bool>
+npy_api_cast(From v) {
+    return v != 0;
+}
+
+// Single-pointer trivial standard-layout wrapper storing a NumPy C API pointer
+// with its exact C signature while preserving the existing call-site interface
+// and npy_api layout.
+template <typename Raw, typename Public>
+struct npy_api_fn;
+
+template <typename RawRet, typename... RawArgs, typename PubRet, typename... PubArgs>
+struct npy_api_fn<RawRet(RawArgs...), PubRet(PubArgs...)> {
+    RawRet (*fn)(RawArgs...);
+    PubRet operator()(PubArgs... args) const {
+        return npy_api_cast<PubRet>(fn(npy_api_cast<RawArgs>(args)...));
+    }
+};
+
+template <>
+struct npy_api_fn<int(PyObject *, ::_PyArray_Descr **), int(PyObject *, PyObject **)> {
+    int (*fn)(PyObject *, ::_PyArray_Descr **);
+    int operator()(PyObject *obj, PyObject **descr) const {
+        // Avoid aliasing PyObject * as _PyArray_Descr *; PyArray_DescrConverter
+        // always overwrites *descr (setting it to NULL on failure).
+        ::_PyArray_Descr *out = nullptr;
+        int res = fn(obj, &out);
+        *descr = reinterpret_cast<PyObject *>(out);
+        return res;
+    }
+};
+
 struct npy_api {
     // If you change this code, please review `normalized_dtype_num` below.
     enum constants {
@@ -314,39 +367,64 @@ struct npy_api {
     }
 
     unsigned int (*PyArray_GetNDArrayCFeatureVersion_)();
-    PyObject *(*PyArray_DescrFromType_)(int);
+    npy_api_fn<::_PyArray_Descr *(int), PyObject *(int)> PyArray_DescrFromType_;
     PyObject *(*PyArray_TypeObjectFromType_)(int);
-    PyObject *(*PyArray_NewFromDescr_)(PyTypeObject *,
-                                       PyObject *,
-                                       int,
-                                       Py_intptr_t const *,
-                                       Py_intptr_t const *,
-                                       void *,
-                                       int,
-                                       PyObject *);
+    npy_api_fn<PyObject *(PyTypeObject *,
+                          ::_PyArray_Descr *,
+                          int,
+                          Py_intptr_t const *,
+                          Py_intptr_t const *,
+                          void *,
+                          int,
+                          PyObject *),
+               PyObject *(PyTypeObject *,
+                          PyObject *,
+                          int,
+                          Py_intptr_t const *,
+                          Py_intptr_t const *,
+                          void *,
+                          int,
+                          PyObject *)>
+        PyArray_NewFromDescr_;
     // Unused. Not removed because that affects ABI of the class.
-    PyObject *(*PyArray_DescrNewFromType_)(int);
-    int (*PyArray_CopyInto_)(PyObject *, PyObject *);
+    npy_api_fn<::_PyArray_Descr *(int), PyObject *(int)> PyArray_DescrNewFromType_;
+    npy_api_fn<int(::tagPyArrayObject *, ::tagPyArrayObject *), int(PyObject *, PyObject *)>
+        PyArray_CopyInto_;
     PyObject *(*PyArray_NewCopy_)(PyObject *, int);
     PyTypeObject *PyArray_Type_;
     PyTypeObject *PyVoidArrType_Type_;
     PyTypeObject *PyArrayDescr_Type_;
-    PyObject *(*PyArray_DescrFromScalar_)(PyObject *);
-    PyObject *(*PyArray_Scalar_)(void *, PyObject *, PyObject *);
+    npy_api_fn<::_PyArray_Descr *(PyObject *), PyObject *(PyObject *)> PyArray_DescrFromScalar_;
+    npy_api_fn<PyObject *(void *, ::_PyArray_Descr *, PyObject *),
+               PyObject *(void *, PyObject *, PyObject *)>
+        PyArray_Scalar_;
     void (*PyArray_ScalarAsCtype_)(PyObject *, void *);
-    PyObject *(*PyArray_FromAny_)(PyObject *, PyObject *, int, int, int, PyObject *);
-    int (*PyArray_DescrConverter_)(PyObject *, PyObject **);
-    bool (*PyArray_EquivTypes_)(PyObject *, PyObject *);
-    PyObject *(*PyArray_Squeeze_)(PyObject *);
+    npy_api_fn<PyObject *(PyObject *, ::_PyArray_Descr *, int, int, int, PyObject *),
+               PyObject *(PyObject *, PyObject *, int, int, int, PyObject *)>
+        PyArray_FromAny_;
+    npy_api_fn<int(PyObject *, ::_PyArray_Descr **), int(PyObject *, PyObject **)>
+        PyArray_DescrConverter_;
+    npy_api_fn<unsigned char(::_PyArray_Descr *, ::_PyArray_Descr *), bool(PyObject *, PyObject *)>
+        PyArray_EquivTypes_;
+    npy_api_fn<PyObject *(::tagPyArrayObject *), PyObject *(PyObject *)> PyArray_Squeeze_;
     // Unused. Not removed because that affects ABI of the class.
-    int (*PyArray_SetBaseObject_)(PyObject *, PyObject *);
+    npy_api_fn<int(::tagPyArrayObject *, PyObject *), int(PyObject *, PyObject *)>
+        PyArray_SetBaseObject_;
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
-    PyArray_Proxy *(*_PyArray_GET_ITEM_DATA_)(const PyObject *);
-    PyArrayDescr_Proxy *(*_PyDataType_GET_ITEM_DATA_)(const PyObject *);
+    // NumPy compiles these functions with the full CPython C API. Its abi3t
+    // headers expose different struct tags to callers.
+    npy_api_fn<::tagPyArrayObject_fields *(const ::tagPyArrayObject *),
+               PyArray_Proxy *(const PyObject *)>
+        _PyArray_GET_ITEM_DATA_;
+    npy_api_fn<::_PyArray_Descr *(const ::_PyArray_Descr *),
+               PyArrayDescr_Proxy *(const PyObject *)>
+        _PyDataType_GET_ITEM_DATA_;
 #endif
     PyObject *(*PyArray_Resize_)(PyObject *, PyArray_Dims *, int, int);
     PyObject *(*PyArray_Newshape_)(PyObject *, PyArray_Dims *, int);
-    PyObject *(*PyArray_View_)(PyObject *, PyObject *, PyObject *);
+    npy_api_fn<PyObject *(::tagPyArrayObject *, ::_PyArray_Descr *, PyTypeObject *),
+               PyObject *(PyObject *, PyObject *, PyObject *)>
+        PyArray_View_;
 
 private:
     enum functions {
@@ -377,6 +455,15 @@ private:
         API__PyDataType_GET_ITEM_DATA = 372
     };
 
+    template <typename T>
+    static void assign_api(T *&dst, void *src) {
+        dst = reinterpret_cast<T *>(src);
+    }
+    template <typename Raw, typename Public>
+    static void assign_api(npy_api_fn<Raw, Public> &dst, void *src) {
+        dst.fn = reinterpret_cast<Raw *>(src);
+    }
+
     static npy_api lookup() {
         module_ m = detail::import_numpy_core_submodule("multiarray");
         auto c = m.attr("_ARRAY_API");
@@ -386,7 +473,7 @@ private:
             throw error_already_set();
         }
         npy_api api;
-#define DECL_NPY_API(Func) api.Func##_ = (decltype(api.Func##_)) api_ptr[API_##Func];
+#define DECL_NPY_API(Func) assign_api(api.Func##_, api_ptr[API_##Func]);
         DECL_NPY_API(PyArray_GetNDArrayCFeatureVersion);
         api.PyArray_RUNTIME_VERSION_ = api.PyArray_GetNDArrayCFeatureVersion_();
         if (api.PyArray_RUNTIME_VERSION_ < 0x7) {
@@ -1517,23 +1604,23 @@ public:
     }
 
     // Reference to element at a given index. Negative indices count from the end of each
-    // dimension. Throws if out of bounds.
+    // dimension. Throws if out of bounds or if the element is not aligned for T.
     template <typename... Ix>
     const T &at(Ix... index) const {
         if ((ssize_t) sizeof...(index) != ndim()) {
             fail_dim_check(sizeof...(index), "index dimension mismatch");
         }
-        return *data(index...);
+        return *static_cast<const T *>(check_aligned(array::data(index...)));
     }
 
     // Mutable reference to element at a given index. Negative indices count from the end of each
-    // dimension. Throws if out of bounds.
+    // dimension. Throws if out of bounds or if the element is not aligned for T.
     template <typename... Ix>
     T &mutable_at(Ix... index) {
         if ((ssize_t) sizeof...(index) != ndim()) {
             fail_dim_check(sizeof...(index), "index dimension mismatch");
         }
-        return *mutable_data(index...);
+        return *static_cast<T *>(check_aligned(array::mutable_data(index...)));
     }
 
     /**
@@ -1591,6 +1678,16 @@ protected:
                                                        detail::npy_api::NPY_ARRAY_ENSUREARRAY_
                                                            | ExtraFlags,
                                                        nullptr);
+    }
+
+private:
+    // Strides that are not a multiple of alignof(T) can give misaligned elements.
+    template <typename U>
+    static U *check_aligned(U *ptr) {
+        if (reinterpret_cast<std::uintptr_t>(ptr) % alignof(T) != 0) {
+            throw value_error("array element is not aligned for its type");
+        }
+        return ptr;
     }
 };
 
@@ -1739,7 +1836,7 @@ public:
 };
 
 struct field_descriptor {
-    const char *name;
+    std::string name;
     ssize_t offset;
     ssize_t size;
     std::string format;
@@ -1884,6 +1981,20 @@ private:
     }
 };
 
+PYBIND11_NAMESPACE_END(detail)
+
+/// One field of a structured dtype; make it with ``PYBIND11_FIELD_DESCRIPTOR[_EX]``.
+using numpy_field_descriptor = detail::field_descriptor;
+
+/// Register a structured dtype for ``T`` from a list of field descriptors. The fields can
+/// come from a different type; the caller must make sure that the layout matches ``T``.
+template <typename T>
+void register_numpy_dtype(detail::any_container<numpy_field_descriptor> fields) {
+    detail::npy_format_descriptor<T>::register_dtype(std::move(fields));
+}
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
 #ifdef __CLION_IDE__ // replace heavy macro with dummy code for the IDE (doesn't affect code)
 #    define PYBIND11_NUMPY_DTYPE(Type, ...) ((void) 0)
 #    define PYBIND11_NUMPY_DTYPE_EX(Type, ...) ((void) 0)
@@ -1895,7 +2006,7 @@ private:
 
 #    define PYBIND11_FIELD_DESCRIPTOR_EX_IMPL(T, Field, Name)                                     \
         ::pybind11::detail::field_descriptor {                                                    \
-            Name, offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                                      \
+            ::std::string(Name), offsetof(PYBIND11_UNPAREN_TYPE(T), Field),                       \
                 sizeof(decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)),                 \
                 ::pybind11::format_descriptor<                                                    \
                     decltype(std::declval<PYBIND11_UNPAREN_TYPE(T)>().Field)>::format(),          \
@@ -2283,7 +2394,9 @@ private:
         // Pointers to values the function was called with; the vectorized ones set here will start
         // out as array_t<T> pointers, but they will be changed them to T pointers before we make
         // call the wrapped function.  Non-vectorized pointers are left as-is.
-        std::array<void *, N> params{{reinterpret_cast<void *>(&args)...}};
+        // const is restored by the cast to param_n_t at the call.
+        std::array<void *, N> params{
+            {const_cast<void *>(reinterpret_cast<const void *>(&args))...}};
 
         // The array of `buffer_info`s of vectorized arguments:
         std::array<buffer_info, NVectorized> buffers{

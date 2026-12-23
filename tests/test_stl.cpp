@@ -18,6 +18,8 @@
 
 #include <pybind11/typing.h>
 
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -39,6 +41,113 @@ struct type_caster<boost::none_t> : void_caster<boost::none_t> {};
 #if defined(PYBIND11_HAS_VARIANT)
 using std::variant;
 #    define PYBIND11_TEST_VARIANT 1
+
+namespace assign_only {
+// Variant-like type that accepts an alternative by assignment only (no converting constructor).
+template <typename... Ts>
+struct variant {
+    variant() = default;
+    template <typename T, std::enable_if_t<(std::is_same_v<std::decay_t<T>, Ts> || ...), int> = 0>
+    variant &operator=(T &&v) {
+        impl = std::forward<T>(v);
+        return *this;
+    }
+    std::variant<Ts...> impl;
+};
+
+template <typename Visitor, typename... Ts>
+decltype(auto) visit(Visitor &&vis, const variant<Ts...> &v) {
+    return std::visit(std::forward<Visitor>(vis), v.impl);
+}
+
+// A custom variant can grant its caster access to a private default constructor.
+template <typename... Ts>
+struct direct_variant : variant<Ts...> {
+    using variant<Ts...>::operator=;
+
+private:
+    direct_variant() = default;
+    friend struct py::detail::variant_caster<direct_variant<Ts...>>;
+};
+} // namespace assign_only
+
+namespace variant_name_adl {
+struct Alternative {};
+
+constexpr auto union_concat(const py::detail::descr<1, Alternative> &) {
+    return py::detail::const_name("unexpected");
+}
+
+static_assert(py::detail::make_caster<std::variant<Alternative>>::name.text[0]
+                  == py::detail::make_caster<Alternative>::name.text[0],
+              "Variant names must use pybind11's union_concat");
+} // namespace variant_name_adl
+
+#    if defined(PYBIND11_HAS_OPTIONAL)
+namespace variant_alias {
+// Counts copies from an object that is already destroyed.
+struct Tracked {
+    explicit Tracked(int v) : val(v) { live().insert(this); }
+    Tracked(const Tracked &o) : val(live().count(&o) != 0 ? o.val : -1) {
+        if (val == -1) {
+            ++dead_copies();
+        }
+        live().insert(this);
+    }
+    // The caster must not move the alternative or the variant.
+    Tracked(Tracked &&) = delete;
+    Tracked &operator=(const Tracked &) = default;
+    ~Tracked() { live().erase(this); }
+
+    static std::set<const Tracked *> &live() {
+        static std::set<const Tracked *> instances;
+        return instances;
+    }
+    static int &dead_copies() {
+        static int count = 0;
+        return count;
+    }
+
+    int val;
+};
+
+struct Owner {};
+
+// Not copyable and not movable.
+using V = std::variant<Tracked, std::unique_ptr<Owner>>;
+
+struct Source {
+    virtual ~Source() = default;
+    virtual const V &get() = 0;
+};
+
+struct PySource : Source {
+    // A reference return type keeps one static caster for all calls.
+    const V &get() override { PYBIND11_OVERRIDE_PURE(const V &, Source, get, ); }
+};
+} // namespace variant_alias
+#    endif
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <typename... Ts>
+struct type_caster<assign_only::variant<Ts...>> : variant_caster<assign_only::variant<Ts...>> {};
+
+template <typename... Ts>
+struct type_caster<assign_only::direct_variant<Ts...>>
+    : variant_caster<assign_only::direct_variant<Ts...>> {
+    using Base = variant_caster<assign_only::direct_variant<Ts...>>;
+
+    bool load(handle src, bool convert) {
+        if (!isinstance<int_>(src)) {
+            return Base::load(src, convert);
+        }
+        this->value = src.cast<int>();
+        return true;
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
 #elif defined(PYBIND11_TEST_BOOST)
 #    include <boost/variant.hpp>
 #    define PYBIND11_TEST_VARIANT 1
@@ -176,6 +285,110 @@ int pass_std_vector_int(const std::vector<int> &v) {
     }
     return zum;
 }
+
+// test_element_casters_kept_alive
+struct IntSpan {
+    const int *data;
+    size_t size;
+};
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<IntSpan> {
+    PYBIND11_TYPE_CASTER(IntSpan, make_caster<std::vector<int>>::name);
+    // The span refers to `storage`.
+    static constexpr bool refers_to_caster = true;
+
+    bool load(handle src, bool convert) {
+        if (!storage.load(src, convert)) {
+            return false;
+        }
+        auto &vec = cast_op<std::vector<int> &>(storage);
+        value = IntSpan{vec.data(), vec.size()};
+        return true;
+    }
+
+private:
+    make_caster<std::vector<int>> storage;
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
+// The type caster holds a counted token from `load()` until it is destroyed.
+struct TokenView {};
+
+std::shared_ptr<int> &token_source() {
+    static auto *source = new std::shared_ptr<int>(std::make_shared<int>(0));
+    return *source;
+}
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<TokenView> {
+    PYBIND11_TYPE_CASTER(TokenView, const_name("str"));
+    static constexpr bool refers_to_caster = true;
+
+    bool load(handle src, bool) {
+        token = token_source();
+        return isinstance<str>(src);
+    }
+
+private:
+    std::shared_ptr<int> token;
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
+// test_map_caster_item_life_support
+struct MapValueWithCasterCallback {
+    int value = 0;
+};
+
+static thread_local const py::function *map_value_caster_callback = nullptr;
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<MapValueWithCasterCallback> {
+    PYBIND11_TYPE_CASTER(MapValueWithCasterCallback, const_name("int"));
+
+    type_caster() {
+        if (map_value_caster_callback != nullptr) {
+            (*map_value_caster_callback)();
+        }
+    }
+
+    bool load(handle src, bool convert) {
+        make_caster<int> caster;
+        if (!caster.load(src, convert)) {
+            return false;
+        }
+        value.value = cast_op<int>(caster);
+        return true;
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
+template <typename Container>
+py::list copy_strings(const Container &c) {
+    py::list out;
+    for (const auto *s : c) {
+        out.append(s);
+    }
+    return out;
+}
+
+#ifdef PYBIND11_HAS_FILESYSTEM
+template <typename Char>
+struct ThrowingPath {
+    using value_type = Char;
+
+    void operator=(const Char *) { throw std::runtime_error("path assignment failed"); }
+};
+#endif
 
 TEST_SUBMODULE(stl, m) {
     // test_vector
@@ -360,37 +573,6 @@ TEST_SUBMODULE(stl, m) {
         .def_property_readonly("access_by_copy", &opt_props::access_by_copy);
 #endif
 
-#ifdef PYBIND11_HAS_EXP_OPTIONAL
-    // test_exp_optional
-    m.attr("has_exp_optional") = true;
-
-    using exp_opt_int = std::experimental::optional<int>;
-    using exp_opt_no_assign = std::experimental::optional<NoAssign>;
-    m.def("double_or_zero_exp", [](const exp_opt_int &x) -> int { return x.value_or(0) * 2; });
-    m.def("half_or_none_exp",
-          [](int x) -> exp_opt_int { return x ? exp_opt_int(x / 2) : exp_opt_int(); });
-    m.def(
-        "test_nullopt_exp",
-        [](exp_opt_int x) { return x.value_or(42); },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-    m.def(
-        "test_no_assign_exp",
-        [](const exp_opt_no_assign &x) { return x ? x->value : 42; },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-
-    using opt_exp_holder = OptionalHolder<std::experimental::optional, MoveOutDetector>;
-    py::class_<opt_exp_holder>(m, "OptionalExpHolder", "Class with optional member")
-        .def(py::init<>())
-        .def_readonly("member", &opt_exp_holder::member)
-        .def("member_initialized", &opt_exp_holder::member_initialized);
-
-    using opt_exp_props = OptionalProperties<std::experimental::optional>;
-    pybind11::class_<opt_exp_props>(m, "OptionalExpProperties")
-        .def(pybind11::init<>())
-        .def_property_readonly("access_by_ref", &opt_exp_props::access_by_ref)
-        .def_property_readonly("access_by_copy", &opt_exp_props::access_by_copy);
-#endif
-
 #if defined(PYBIND11_TEST_BOOST)
     // test_boost_optional
     m.attr("has_boost_optional") = true;
@@ -456,6 +638,10 @@ TEST_SUBMODULE(stl, m) {
 #ifdef PYBIND11_HAS_FILESYSTEM
     // test_fs_path
     m.attr("has_filesystem") = true;
+    m.def("throw_in_path_assignment", [](py::handle path, bool wide) {
+        return wide ? py::detail::path_caster<ThrowingPath<wchar_t>>{}.load(path, true)
+                    : py::detail::path_caster<ThrowingPath<char>>{}.load(path, true);
+    });
     m.def("parent_path", [](const std::filesystem::path &path) { return path.parent_path(); });
     m.def("parent_paths", [](const std::vector<std::filesystem::path> &paths) {
         std::vector<std::filesystem::path> result;
@@ -520,6 +706,7 @@ TEST_SUBMODULE(stl, m) {
         result_type operator()(const std::string &) { return "std::string"; }
         result_type operator()(double) { return "double"; }
         result_type operator()(std::nullptr_t) { return "std::nullptr_t"; }
+        result_type operator()(const NoDefaultCtor &) { return "NoDefaultCtor"; }
 #    if defined(PYBIND11_HAS_VARIANT)
         result_type operator()(std::monostate) { return "std::monostate"; }
 #    endif
@@ -555,6 +742,47 @@ TEST_SUBMODULE(stl, m) {
         using V = variant<std::monostate, int, std::string>;
         return py::make_tuple(V{}, V(5), V("Hello"));
     });
+    m.def("load_assign_only_variant",
+          [](const assign_only::variant<int, double> &v) { return visit(visitor(), v); });
+    m.def("cast_assign_only_variant", []() {
+        assign_only::variant<int, double> v;
+        v = 2.5;
+        return v;
+    });
+    m.def("load_direct_variant",
+          [](const assign_only::direct_variant<double, int> &v) { return visit(visitor(), v); });
+#    endif
+#    if defined(PYBIND11_HAS_VARIANT) && defined(PYBIND11_HAS_OPTIONAL)
+    // #4108: no alternative is default constructible.
+    using no_default_variant = variant<NoDefaultCtor, std::string>;
+    m.def("load_no_default_variant", [](no_default_variant v) {
+        return py::detail::visit_helper<variant>::call(visitor(), v);
+    });
+    m.def("load_no_default_variant_ref", [](no_default_variant &v) {
+        return py::detail::visit_helper<variant>::call(visitor(), v);
+    });
+    m.def("load_no_default_variant_rref", [](no_default_variant &&v) {
+        no_default_variant moved = std::move(v);
+        return py::detail::visit_helper<variant>::call(visitor(), moved);
+    });
+    m.def("load_no_default_variant_ptr", [](no_default_variant *v) {
+        return py::detail::visit_helper<variant>::call(visitor(), *v);
+    });
+    m.def("make_no_default_variant", [](int i) { return no_default_variant(NoDefaultCtor(i)); });
+
+    // The loaded alternative can refer to the previous value of a reused caster.
+    using variant_alias::Tracked;
+    py::class_<Tracked>(m, "TrackedAlternative")
+        .def(py::init<int>())
+        .def_readonly("val", &Tracked::val);
+    py::class_<variant_alias::Owner>(m, "VariantOwner");
+    py::class_<variant_alias::Source, variant_alias::PySource>(m, "VariantSource")
+        .def(py::init<>());
+    m.def(
+        "variant_source_alternative",
+        [](variant_alias::Source &s) -> const Tracked & { return std::get<Tracked>(s.get()); },
+        py::return_value_policy::reference);
+    m.def("tracked_dead_copies", []() { return Tracked::dead_copies(); });
 #    endif
 #endif
 
@@ -565,9 +793,6 @@ TEST_SUBMODULE(stl, m) {
     m.def("tpl_ctor_set", [](std::unordered_set<TplCtorClass> &) {});
 #if defined(PYBIND11_HAS_OPTIONAL)
     m.def("tpl_constr_optional", [](std::optional<TplCtorClass> &) {});
-#endif
-#if defined(PYBIND11_HAS_EXP_OPTIONAL)
-    m.def("tpl_constr_optional_exp", [](std::experimental::optional<TplCtorClass> &) {});
 #endif
 #if defined(PYBIND11_TEST_BOOST)
     m.def("tpl_constr_optional_boost", [](boost::optional<TplCtorClass> &) {});
@@ -608,6 +833,95 @@ TEST_SUBMODULE(stl, m) {
               return destroyed.size();
           });
 #endif
+
+    // test_element_casters_kept_alive
+    // #2527: these elements refer to data that their type casters own
+    m.def("load_vector_cstr", [](const std::vector<const char *> &v) { return copy_strings(v); });
+    m.def("load_vector_wcstr",
+          [](const std::vector<const wchar_t *> &v) { return copy_strings(v); });
+    m.def("load_vector_str_ptr", [](const std::vector<std::string *> &v) {
+        py::list out;
+        for (const std::string *s : v) {
+            out.append(*s);
+        }
+        return out;
+    });
+    m.def("load_vector_str_ref",
+          [](const std::vector<std::reference_wrapper<const std::string>> &v) {
+              py::list out;
+              for (const std::string &s : v) {
+                  out.append(s);
+              }
+              return out;
+          });
+    m.def("load_nested_vector_cstr", [](const std::vector<std::vector<const char *>> &v) {
+        py::list out;
+        for (const auto &inner : v) {
+            out.append(copy_strings(inner));
+        }
+        return out;
+    });
+    m.def("load_vector_pair_cstr", [](const std::vector<std::pair<const char *, int>> &v) {
+        std::vector<std::pair<std::string, int>> out;
+        out.reserve(v.size());
+        for (const auto &p : v) {
+            out.emplace_back(p.first, p.second);
+        }
+        return out;
+    });
+    m.def("load_array_cstr", [](const std::array<const char *, 2> &v) { return copy_strings(v); });
+    m.def("load_valarray_cstr", [](const std::valarray<const char *> &v) {
+        py::list out;
+        for (size_t i = 0; i < v.size(); i++) {
+            out.append(v[i]);
+        }
+        return out;
+    });
+    m.def("load_set_cstr", [](const std::set<const char *> &v) { return copy_strings(v); });
+    m.def("load_map_cstr", [](const std::map<const char *, const char *> &v) {
+        std::map<std::string, std::string> out;
+        for (const auto &p : v) {
+            out.emplace(p.first, p.second);
+        }
+        return out;
+    });
+    m.def("load_map_array_cstr", [](const std::map<std::string, std::array<const char *, 2>> &v) {
+        py::dict out;
+        for (const auto &kv : v) {
+            out[py::str(kv.first)] = copy_strings(kv.second);
+        }
+        return out;
+    });
+    m.def("load_vector_span", [](const std::vector<IntSpan> &v) {
+        py::list out;
+        for (const IntSpan &span : v) {
+            out.append(std::vector<int>(span.data, span.data + span.size));
+        }
+        return out;
+    });
+#ifdef PYBIND11_HAS_OPTIONAL
+    m.def("load_optional_cstr",
+          [](const std::optional<const char *> &v) { return std::string(v.value()); });
+#endif
+#ifdef PYBIND11_HAS_VARIANT
+    m.def("load_variant_vector_cstr", [](const std::variant<int, std::vector<const char *>> &v) {
+        return copy_strings(std::get<std::vector<const char *>>(v));
+    });
+    // Returns the index of the alternative and the number of live type caster tokens.
+    m.def("load_variant_token_view", [](const std::variant<TokenView, int> &v) {
+        return std::make_pair(v.index(), token_source().use_count() - 1);
+    });
+#endif
+    using py::detail::cast_refers_to_caster;
+    static_assert(cast_refers_to_caster<std::vector<const char *>>::value, "");
+    static_assert(cast_refers_to_caster<std::vector<std::vector<const char *>>>::value, "");
+    static_assert(cast_refers_to_caster<std::map<int, std::pair<int, std::string *>>>::value, "");
+    // These element casters must not be kept
+    static_assert(!cast_refers_to_caster<std::vector<std::string>>::value, "");
+    static_assert(!cast_refers_to_caster<std::vector<std::vector<int>>>::value, "");
+    static_assert(!cast_refers_to_caster<std::vector<UserType *>>::value, "");
+    static_assert(!cast_refers_to_caster<std::vector<std::reference_wrapper<UserType>>>::value,
+                  "");
 
     class Placeholder {
     public:
@@ -675,6 +989,14 @@ TEST_SUBMODULE(stl, m) {
             zum += p.first * 1000 + p.second;
         }
         return zum;
+    });
+    m.def("load_map_with_caster_callback", [](const py::dict &d, const py::function &callback) {
+        struct CallbackGuard {
+            const py::function *previous;
+            ~CallbackGuard() { map_value_caster_callback = previous; }
+        } guard{map_value_caster_callback};
+        map_value_caster_callback = &callback;
+        return d.cast<std::map<int, MapValueWithCasterCallback>>().at(1).value;
     });
     m.def("roundtrip_std_vector_int", [](const std::vector<int> &v) { return v; });
     m.def("roundtrip_std_map_str_int", [](const std::map<std::string, int> &m) { return m; });

@@ -285,6 +285,53 @@ PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_
     }
 }
 
+PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
+    if (cl.attr("__dict__").contains("__reduce_ex__")) {
+        return;
+    }
+    // This is a plain function without a scope, so a later user `__reduce_ex__` replaces it
+    // and does not join its overload chain. A saved reducer can outlive its declaring class.
+    weakref owner(cl);
+    cpp_function func(
+        [owner](const object &self, int protocol) -> object {
+            object cls = owner();
+            if (cls.is_none()) {
+                throw type_error("The declaring class of this __reduce_ex__ no longer exists");
+            }
+            if (protocol < 2) {
+                // Only object's default reduction needs a newer protocol. In protocols 0 and 1 it
+                // does not use __new__ and __setstate__, which py::pickle() needs.
+                handle object_type(reinterpret_cast<PyObject *>(&PyBaseObject_Type));
+                handle next = object_type;
+                bool after_cls = false;
+                for (handle base : type::handle_of(self).attr("__mro__")) {
+                    if (after_cls && base.attr("__dict__").contains("__reduce_ex__")) {
+                        next = base;
+                        break;
+                    }
+                    after_cls = after_cls || base.is(cls);
+                }
+                if (next.is(object_type)) {
+                    protocol = 2;
+                }
+            }
+            // `super()` keeps the descriptor binding (for example a classmethod).
+            // PyPy on Windows does not export `PySuper_Type`.
+            object super_type = module_::import("builtins").attr("super");
+            return super_type(cls, self).attr("__reduce_ex__")(protocol);
+        },
+        name("__reduce_ex__"),
+        arg("self"),
+        arg("protocol"),
+        pos_only());
+    auto descriptor
+        = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr(), cl.ptr()));
+    if (!descriptor) {
+        throw error_already_set();
+    }
+    cl.attr("__reduce_ex__") = descriptor;
+}
+
 PYBIND11_INLINE str enum_name(handle arg) {
     dict entries = type::handle_of(arg).attr("__entries");
     for (auto kv : entries) {
@@ -353,6 +400,35 @@ keep_alive_impl(size_t Nurse, size_t Patient, function_call &call, handle ret) {
 
 PYBIND11_INLINE std::pair<decltype(internals::registered_types_py)::iterator, bool>
 all_type_info_get_cache(PyTypeObject *type) {
+    auto found = with_internals([type](internals &internals) {
+        auto &cache = internals.registered_types_py;
+        auto it = cache.find(type);
+        return std::make_pair(it, it != cache.end());
+    });
+    if (found.second) {
+        return {found.first, false};
+    }
+
+    // Make the weak reference that removes the cache entry when the type is destroyed. Do this
+    // before the entry is added: a failure here must not leave an entry that is never removed.
+    weakref wr(reinterpret_cast<PyObject *>(type), cpp_function([type](handle wr) {
+                   with_internals([type](internals &internals) {
+                       internals.registered_types_py.erase(type);
+
+                       // TODO consolidate the erasure code in pybind11_meta_dealloc() in class.h
+                       auto &cache = internals.inactive_override_cache;
+                       for (auto it = cache.begin(), last = cache.end(); it != last;) {
+                           if (it->first == reinterpret_cast<PyObject *>(type)) {
+                               it = cache.erase(it);
+                           } else {
+                               ++it;
+                           }
+                       }
+                   });
+
+                   wr.dec_ref();
+               }));
+
     auto res = with_internals([type](internals &internals) {
         auto ins = internals
                        .registered_types_py
@@ -365,31 +441,19 @@ all_type_info_get_cache(PyTypeObject *type) {
             // For free-threading mode, this call must be under
             // the with_internals() mutex lock, to avoid that other threads
             // continue running with the empty ins.first->second.
-            all_type_info_populate(type, ins.first->second);
+            try {
+                all_type_info_populate(type, ins.first->second);
+            } catch (...) {
+                internals.registered_types_py.erase(ins.first);
+                throw;
+            }
         }
         return ins;
     });
     if (res.second) {
-        // New cache entry created; set up a weak reference to automatically remove it if the type
-        // gets destroyed:
-        weakref(reinterpret_cast<PyObject *>(type), cpp_function([type](handle wr) {
-                    with_internals([type](internals &internals) {
-                        internals.registered_types_py.erase(type);
-
-                        // TODO consolidate the erasure code in pybind11_meta_dealloc() in class.h
-                        auto &cache = internals.inactive_override_cache;
-                        for (auto it = cache.begin(), last = cache.end(); it != last;) {
-                            if (it->first == reinterpret_cast<PyObject *>(type)) {
-                                it = cache.erase(it);
-                            } else {
-                                ++it;
-                            }
-                        }
-                    });
-
-                    wr.dec_ref();
-                }))
-            .release();
+        // The callback releases this reference. If a different thread added the entry first,
+        // its weak reference does the cleanup and this one is dropped.
+        wr.release();
     }
 
     return res;
@@ -455,7 +519,12 @@ PYBIND11_NAMESPACE_BEGIN(detail)
 PYBIND11_INLINE function get_type_override(const void *this_ptr,
                                            const type_info *this_type,
                                            const char *name) {
+#if defined(Py_GIL_DISABLED)
+    // C++ ownership does not keep the Python wrapper alive while another thread drops it.
+    object self = get_object(this_ptr, this_type);
+#else
     handle self = get_object_handle(this_ptr, this_type);
+#endif
     if (!self) {
         return function();
     }
@@ -472,6 +541,11 @@ PYBIND11_INLINE function get_type_override(const void *this_ptr,
         return function();
     }
 
+#if !defined(Py_GIL_DISABLED)
+    // Attribute lookup can execute Python code that drops the wrapper's last owner.
+    // Defer this reference until after the cached no-override fast path.
+    auto self_owner = reinterpret_borrow<object>(self);
+#endif
     function override = getattr(self, name, function());
     if (override.is_cpp_function()) {
         with_internals([&](internals &internals) {
@@ -855,7 +929,7 @@ PYBIND11_INLINE void cpp_function::destruct(detail::function_record *rec, bool f
 
 PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                                                    PyObject *const *args_in_arr,
-                                                   size_t nargsf,
+                                                   Py_ssize_t nargs,
                                                    PyObject *kwnames_in) {
     using namespace detail;
     const function_record *overloads = function_record_ptr_from_dispatcher_self(self);
@@ -866,7 +940,7 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
 
     /* Need to know how many arguments + keyword arguments there are to pick the right
        overload */
-    const auto n_args_in = static_cast<size_t>(PyVectorcall_NARGS(nargsf));
+    const auto n_args_in = static_cast<size_t>(nargs);
 
     handle parent = n_args_in > 0 ? args_in_arr[0] : nullptr, result = PYBIND11_TRY_NEXT_OVERLOAD;
 
@@ -887,6 +961,12 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         // If this value is already registered it must mean __init__ is invoked multiple times;
         // we really can't support that in C++, so just ignore the second __init__.
         if (self_value_and_holder.instance_registered()) {
+            // `__setstate__` is not part of an `__init__` chain; ignoring it loses the state.
+            if (std::strcmp(overloads->name, "__setstate__") == 0) {
+                set_error(PyExc_TypeError,
+                          "__setstate__ called on an already-initialized instance");
+                return nullptr;
+            }
             return none().release().ptr();
         }
     }
@@ -1064,6 +1144,7 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                     // replaced later
                     if (func.has_args && call.args.size() == func.nargs_pos) {
                         call.args.push_back(none());
+                        call.args_convert.push_back(false);
                     }
 
                     call.args.push_back(value);
@@ -1095,10 +1176,11 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                 }
                 if (call.args.size() <= func.nargs_pos) {
                     call.args.push_back(call.args_ref);
+                    call.args_convert.push_back(false);
                 } else {
+                    // The stub pushed in step 2 already has its convert flag.
                     call.args[func.nargs_pos] = call.args_ref;
                 }
-                call.args_convert.push_back(false);
             }
 
             // 4b. If we have a py::kwargs, pass on any remaining kwargs
@@ -1154,11 +1236,12 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                 // The (overloaded) call failed; if the call has at least one argument that
                 // permits conversion (i.e. it hasn't been explicitly specified `.noconvert()`)
                 // then add this call to the list of second pass overloads to try.
-                for (size_t i = func.is_method ? 1 : 0; i < pos_args; i++) {
+                // Keyword-only arguments count too, so scan all of the flags.
+                for (size_t i = func.is_method ? 1 : 0; i < second_pass_convert.size(); i++) {
                     if (second_pass_convert[i]) {
-                        // Found one: swap the converting flags back in and store the call for
+                        // Found one: move the converting flags back in and store the call for
                         // the second pass.
-                        call.args_convert.swap(second_pass_convert);
+                        call.args_convert = std::move(second_pass_convert);
                         second_pass.push_back(std::move(call));
                         break;
                     }
@@ -1351,6 +1434,26 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
     tinfo->module_local = rec.module_local;
     tinfo->holder_enum_v = rec.holder_enum_v;
 
+    // Finish initializing this type_info before publishing it in the registries.
+    // On free-threaded builds, another thread can look it up as soon as the
+    // internals lock is released, then read its fields outside the lock.
+    // PR #6274 was verified by inspection. No targeted race test yet.
+    if (rec.module_local) {
+        tinfo->module_local_load = &type_caster_generic::local_load;
+    }
+
+    if (rec.bases.size() > 1 || rec.multiple_inheritance) {
+        mark_parents_nonsimple(tinfo->type);
+        tinfo->simple_ancestors = false;
+    } else if (rec.bases.size() == 1) {
+        auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr()));
+        assert(parent_tinfo != nullptr);
+        bool parent_simple_ancestors = parent_tinfo->simple_ancestors;
+        tinfo->simple_ancestors = parent_simple_ancestors;
+        // The parent can no longer be a simple type if it has MI and has a child
+        parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
+    }
+
     with_internals([&](internals &internals) {
         auto tindex = std::type_index(*rec.type);
         tinfo->direct_conversions = &internals.direct_conversions[tindex];
@@ -1376,21 +1479,8 @@ PYBIND11_INLINE void generic_type::initialize(const type_record &rec) {
         PYBIND11_WARNING_POP
     });
 
-    if (rec.bases.size() > 1 || rec.multiple_inheritance) {
-        mark_parents_nonsimple(tinfo->type);
-        tinfo->simple_ancestors = false;
-    } else if (rec.bases.size() == 1) {
-        auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(rec.bases[0].ptr()));
-        assert(parent_tinfo != nullptr);
-        bool parent_simple_ancestors = parent_tinfo->simple_ancestors;
-        tinfo->simple_ancestors = parent_simple_ancestors;
-        // The parent can no longer be a simple type if it has MI and has a child
-        parent_tinfo->simple_type = parent_tinfo->simple_type && parent_simple_ancestors;
-    }
-
     if (rec.module_local) {
         // Stash the local typeinfo and loader so that external modules can access it.
-        tinfo->module_local_load = &type_caster_generic::local_load;
         setattr(m_ptr, PYBIND11_MODULE_LOCAL_ID, capsule(tinfo));
     }
 }

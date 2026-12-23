@@ -101,6 +101,28 @@ public:
     T *get() const { return ptr_.get(); }
 };
 
+// The child reaches its handle-bound parent at offset zero. The parent's
+// typed base can require adjustment.
+struct HandleHolderBase {
+    int value = 42;
+};
+struct HandleHolderPolymorphic : HandleHolderBase {
+    virtual ~HandleHolderPolymorphic() = default;
+};
+struct HandleHolderChild : HandleHolderPolymorphic {};
+
+// Issue #3851: custom holder without element_type
+template <typename T>
+class shared_ptr_without_element_type {
+    std::shared_ptr<T> ptr_;
+
+public:
+    shared_ptr_without_element_type() = default;
+    explicit shared_ptr_without_element_type(T *ptr) : ptr_(ptr) {}
+    explicit shared_ptr_without_element_type(std::shared_ptr<T> ptr) : ptr_(std::move(ptr)) {}
+    T *get() const { return ptr_.get(); }
+};
+
 // Custom object with builtin reference counting (see 'object.h' for the implementation)
 class MyObject1 : public Object {
 public:
@@ -276,6 +298,65 @@ struct SharedFromThisVBase : std::enable_shared_from_this<SharedFromThisVBase> {
 };
 struct SharedFromThisVirt : virtual SharedFromThisVBase {};
 
+struct SftCustomHolder : std::enable_shared_from_this<SftCustomHolder> {
+    static std::shared_ptr<SftCustomHolder> &existing() {
+        static auto *sp = new std::shared_ptr<SftCustomHolder>(new SftCustomHolder());
+        return *sp;
+    }
+};
+
+// Custom holder with an element_type that is a non-polymorphic base of the bound type
+struct SftElemBase : std::enable_shared_from_this<SftElemBase> {};
+struct SftElemDerived : SftElemBase {
+    static std::shared_ptr<SftElemDerived> &existing() {
+        static auto *sp = new std::shared_ptr<SftElemDerived>(new SftElemDerived());
+        return *sp;
+    }
+};
+
+// The element_type is an intermediate class: not the bound type, and not the
+// enable_shared_from_this base.
+struct SftElemMid : SftElemBase {};
+struct SftElemLeaf : SftElemMid {
+    static std::shared_ptr<SftElemLeaf> &existing() {
+        static auto *sp = new std::shared_ptr<SftElemLeaf>(new SftElemLeaf());
+        return *sp;
+    }
+};
+
+template <typename T, typename E = SftElemBase>
+class shared_ptr_with_base_element_type {
+    std::shared_ptr<E> ptr_;
+
+    // Keep the shared_ptr constructor private to exercise access through class_.
+    friend class py::class_<T, shared_ptr_with_base_element_type<T, E>>;
+    explicit shared_ptr_with_base_element_type(std::shared_ptr<E> ptr) : ptr_(std::move(ptr)) {}
+
+public:
+    using element_type = E;
+
+    shared_ptr_with_base_element_type() = default;
+    explicit shared_ptr_with_base_element_type(T *ptr) : ptr_(ptr) {}
+    T *get() const { return static_cast<T *>(ptr_.get()); }
+};
+
+template <typename T>
+using shared_ptr_with_mid_element_type = shared_ptr_with_base_element_type<T, SftElemMid>;
+
+// Using virtual inheritance here makes the test stronger: it rules out a
+// static downcast as a fallback when the non-polymorphic base prevents a
+// dynamic downcast. The test checks that the holder shares the existing
+// ownership and stores the correctly adjusted pointer to the derived object.
+struct SftWithNonPolymorphicVirtualBase : virtual SftElemBase {
+    static std::shared_ptr<SftWithNonPolymorphicVirtualBase> &existing() {
+        static auto *sp = new std::shared_ptr<SftWithNonPolymorphicVirtualBase>(
+            new SftWithNonPolymorphicVirtualBase());
+        return *sp;
+    }
+};
+
+struct SftUniqueHolder : std::enable_shared_from_this<SftUniqueHolder> {};
+
 // Issue #5989: static_pointer_cast where dynamic_pointer_cast is needed
 // (virtual inheritance with shared_ptr holder)
 struct SftVirtBase : std::enable_shared_from_this<SftVirtBase> {
@@ -410,6 +491,9 @@ struct holder_helper<ref<T>> {
 PYBIND11_DECLARE_HOLDER_TYPE(T, ref<T>, true)
 PYBIND11_DECLARE_HOLDER_TYPE(T, const_only_shared_ptr<T>, true)
 PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_as_custom_holder<T>, )
+PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_without_element_type<T>, )
+PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_with_base_element_type<T>, )
+PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_with_mid_element_type<T>, )
 // The following is not required anymore for std::shared_ptr, but it should compile without error:
 PYBIND11_DECLARE_HOLDER_TYPE(T, std::shared_ptr<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, huge_unique_ptr<T>, )
@@ -575,6 +659,40 @@ TEST_SUBMODULE(smart_ptr, m) {
         m, "Issue6064UnsafePath");
     m.def("get_issue6064_unsafe_path_shared_ptr", []() { return Issue6064UnsafePath::create(); });
 
+    // test_shared_from_this_custom_holder
+    py::class_<SftCustomHolder, shared_ptr_without_element_type<SftCustomHolder>>(
+        m, "SftCustomHolder")
+        .def(py::init<>())
+        .def_static("get_existing", []() { return SftCustomHolder::existing().get(); })
+        .def_static("existing_use_count",
+                    []() { return SftCustomHolder::existing().use_count(); });
+
+    py::class_<SftElemDerived, shared_ptr_with_base_element_type<SftElemDerived>>(m,
+                                                                                  "SftElemDerived")
+        .def(py::init<>())
+        .def_static("get_existing", []() { return SftElemDerived::existing().get(); })
+        .def_static("existing_use_count", []() { return SftElemDerived::existing().use_count(); });
+
+    py::class_<SftElemLeaf, shared_ptr_with_mid_element_type<SftElemLeaf>>(m, "SftElemLeaf")
+        .def(py::init<>())
+        .def_static("get_existing", []() { return SftElemLeaf::existing().get(); })
+        .def_static("existing_use_count", []() { return SftElemLeaf::existing().use_count(); });
+
+    // test_shared_from_this_nonpolymorphic_virtual_base
+    using VirtualHolder = shared_ptr_without_element_type<SftWithNonPolymorphicVirtualBase>;
+    py::class_<SftWithNonPolymorphicVirtualBase, VirtualHolder>(m,
+                                                                "SftWithNonPolymorphicVirtualBase")
+        .def_static("get_existing",
+                    []() { return SftWithNonPolymorphicVirtualBase::existing().get(); })
+        .def_static("existing_use_count",
+                    []() { return SftWithNonPolymorphicVirtualBase::existing().use_count(); })
+        .def_static("holder_points_to_existing", [](const VirtualHolder &holder) {
+            return holder.get() == SftWithNonPolymorphicVirtualBase::existing().get();
+        });
+
+    // test_shared_from_this_unique_ptr_holder
+    py::class_<SftUniqueHolder>(m, "SftUniqueHolder").def(py::init<>());
+
     // test_shared_ptr_and_references
     using A = SharedPtrRef::A;
     py::class_<A, std::shared_ptr<A>>(m, "A");
@@ -702,6 +820,20 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<RetainNotifier, PyRetainNotifier, notifying_intrusive_ptr<RetainNotifier>>(
         m, "RetainNotifier")
         .def(py::init<>());
+
+    // test_custom_holder_with_handle_bound_child
+    py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");
+    py::class_<HandleHolderPolymorphic,
+               HandleHolderBase,
+               const_only_shared_ptr<HandleHolderPolymorphic>>
+        holder_parent(m, "HandleHolderPolymorphic");
+    py::class_<HandleHolderChild, const_only_shared_ptr<HandleHolderChild>>(
+        m, "HandleHolderChild", py::handle(holder_parent))
+        .def(py::init<>());
+    m.def(
+        "handle_holder_parent_value",
+        [](const HandleHolderPolymorphic &parent) { return parent.value; },
+        py::arg("parent").noconvert());
 
     holder_caster_traits_test::wrap(m);
 }

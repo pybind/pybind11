@@ -121,6 +121,39 @@ The ``call_go`` wrapper can also be simplified using the ``call_guard`` policy
 
     m.def("call_go", &call_go, py::call_guard<py::gil_scoped_release>());
 
+.. _gil_worker_threads:
+
+Long-lived C++ threads
+----------------------
+
+On a thread that Python did not create, the outermost
+:class:`gil_scoped_acquire` creates a Python thread state, and its destructor
+deletes that thread state. A worker thread that acquires the GIL in a loop
+does this on each iteration. The cost is small on a GIL-enabled build, but it
+can be the largest cost of the call on a free-threaded build.
+
+To keep one thread state for the life of the thread, acquire the GIL one time
+at the start of the thread and release it immediately:
+
+.. code-block:: cpp
+
+    void worker() {
+        py::gil_scoped_acquire keep; // creates the thread state
+        py::gil_scoped_release unlocked; // the GIL is not held from here
+
+        while (!done) {
+            py::gil_scoped_acquire acquire; // uses the same thread state again
+            call_python();
+        }
+    } // deletes the thread state
+
+Note that reusing the thread state can carry ``contextvars.ContextVar`` values
+and ``threading.local`` attributes into the next iteration. If tasks need isolation,
+clear or restore per-task state between iterations.
+
+The two objects must go out of scope on the thread that made them, and before
+the interpreter finalizes.
+
 
 .. _commongilproblems:
 
@@ -160,7 +193,7 @@ following checklist.
 Free-threading support
 ==================================================================
 
-pybind11 supports the experimental free-threaded builds of Python versions 3.13+.
+pybind11 supports free-threaded builds of CPython 3.14 and later.
 pybind11's internal data structures are thread safe. To enable your modules to be used with
 free-threading, pass the :class:`mod_gil_not_used` tag as the third argument to
 ``PYBIND11_MODULE``.
@@ -175,10 +208,9 @@ For example:
         // etc
     }
 
-Importantly, enabling your module to be used with free-threading is also your promise that
-your code is thread safe.  Modules must still be built against the Python free-threading branch to
-enable free-threading, even if they specify this tag.  Adding this tag does not break
-compatibility with non-free-threaded Python.
+Using this tag promises that your code is thread safe. To enable free-threading,
+build your module against headers from a free-threaded CPython build. The tag
+is also compatible with GIL-enabled Python.
 
 .. _misc_subinterp:
 
@@ -304,12 +336,7 @@ Python. You can have it lock one or two Python objects. You cannot nest it.
 
    When using a ``py::scoped_critical_section``, make sure it is not nested and
    that no other synchronization primitives (such as a ``std::mutex``) are
-   held, which could lead to deadlocks. In 3.13, taking the same lock causes it
-   to release then reacquire, which means you can't use it to, for example, read
-   and write to a dictionary, because the dictionary uses a critical section
-   internally in CPython. Use a ``std::mutex`` instead if you need this on
-   Python 3.13. In 3.14, taking a lock on a locked object no longer releases
-   and relocks as an optimization, which also fixes this case.
+   held, which could lead to deadlocks.
 
 .. code-block:: cpp
     :emphasize-lines: 1,4,8

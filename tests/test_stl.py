@@ -162,6 +162,38 @@ def test_string_view_life_support_for_nested_containers():
     assert len(destroyed) == 4
 
 
+def test_element_casters_kept_alive():
+    """#2527: elements can refer to data that their type casters own."""
+    # One string fits the small string optimization, one is on the heap.
+    strs = ["short", "a string that is too long for the small string optimization"]
+    assert m.load_vector_cstr(strs) == strs
+    assert m.load_vector_cstr(s.encode() for s in strs) == strs
+    assert m.load_vector_cstr(["a", None, "b"]) == ["a", None, "b"]
+    assert m.load_vector_wcstr(strs) == strs
+    assert m.load_vector_str_ptr(strs) == strs
+    assert m.load_vector_str_ref(strs) == strs
+    assert m.load_nested_vector_cstr([strs, strs[::-1]]) == [strs, strs[::-1]]
+    pairs = list(zip(strs, range(2)))
+    assert m.load_vector_pair_cstr(pairs) == pairs
+    assert m.load_array_cstr(strs) == strs
+    assert m.load_valarray_cstr(strs) == strs
+    assert sorted(m.load_set_cstr(set(strs))) == sorted(strs)
+    str_map = dict(zip(strs, strs[::-1]))
+    assert m.load_map_cstr(str_map) == str_map
+    str_lists = {"x": strs, "y": strs[::-1]}
+    assert m.load_map_array_cstr(str_lists) == str_lists
+    # A custom type caster that declares `refers_to_caster`
+    assert m.load_vector_span([[1, 2], [3, 4, 5]]) == [[1, 2], [3, 4, 5]]
+    if hasattr(m, "load_optional_cstr"):
+        assert m.load_optional_cstr(strs[0]) == strs[0]
+        assert m.load_optional_cstr(strs[1]) == strs[1]
+    if hasattr(m, "load_variant_vector_cstr"):
+        assert m.load_variant_vector_cstr(strs) == strs
+        # The type caster of a rejected alternative is released before the call
+        assert m.load_variant_token_view("x") == (0, 1)
+        assert m.load_variant_token_view(1) == (1, 0)
+
+
 def test_deque():
     """std::deque <-> list"""
     lst = m.cast_deque()
@@ -298,38 +330,6 @@ def test_optional():
     assert int(props.access_by_copy) == 42
 
 
-@pytest.mark.skipif(
-    not hasattr(m, "has_exp_optional"), reason="no <experimental/optional>"
-)
-def test_exp_optional():
-    assert m.double_or_zero_exp(None) == 0
-    assert m.double_or_zero_exp(42) == 84
-    pytest.raises(TypeError, m.double_or_zero_exp, "foo")
-
-    assert m.half_or_none_exp(0) is None
-    assert m.half_or_none_exp(42) == 21
-    pytest.raises(TypeError, m.half_or_none_exp, "foo")
-
-    assert m.test_nullopt_exp() == 42
-    assert m.test_nullopt_exp(None) == 42
-    assert m.test_nullopt_exp(42) == 42
-    assert m.test_nullopt_exp(43) == 43
-
-    assert m.test_no_assign_exp() == 42
-    assert m.test_no_assign_exp(None) == 42
-    assert m.test_no_assign_exp(m.NoAssign(43)) == 43
-    pytest.raises(TypeError, m.test_no_assign_exp, 43)
-
-    holder = m.OptionalExpHolder()
-    mvalue = holder.member
-    assert mvalue.initialized
-    assert holder.member_initialized()
-
-    props = m.OptionalExpProperties()
-    assert int(props.access_by_ref) == 42
-    assert int(props.access_by_copy) == 42
-
-
 @pytest.mark.skipif(not hasattr(m, "has_boost_optional"), reason="no <boost/optional>")
 def test_boost_optional():
     assert m.double_or_zero_boost(None) == 0
@@ -438,6 +438,31 @@ def test_fs_path():
 
 
 @pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize(
+    ("path_value", "wide"),
+    [(b"foo/bar", False), ("foo/bar", True)],
+    ids=["narrow", "wide"],
+)
+def test_fs_path_releases_references_when_assignment_throws(path_value, wide):
+    destroyed = []
+
+    class TrackedPath(type(path_value)):
+        def __del__(self):
+            destroyed.append(None)
+
+    class PathLike:
+        def __fspath__(self):
+            return TrackedPath(path_value)
+
+    with pytest.raises(RuntimeError, match="^path assignment failed$"):
+        m.throw_in_path_assignment(PathLike(), wide)
+
+    pytest.gc_collect()
+    assert destroyed == [None]
+
+
+@pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
 def test_path_typing(doc):
     # Single argument
     assert (
@@ -503,6 +528,50 @@ def test_variant_monostate(doc):
         doc(m.load_monostate_variant)
         == "load_monostate_variant(arg0: None | typing.SupportsInt | typing.SupportsIndex | str) -> str"
     )
+
+
+@pytest.mark.skipif(not hasattr(m, "load_assign_only_variant"), reason="no <variant>")
+def test_variant_assign_only():
+    """Custom variants can accept an alternative by assignment only"""
+    assert m.load_assign_only_variant(1) == "int"
+    assert m.load_assign_only_variant(1.5) == "double"
+    assert m.cast_assign_only_variant() == 2.5
+    # A derived caster can write `value` as the variant type.
+    assert m.load_direct_variant(1) == "int"
+    assert m.load_direct_variant(1.5) == "double"
+
+
+@pytest.mark.skipif(not hasattr(m, "load_no_default_variant"), reason="no <variant>")
+def test_variant_no_default_ctor():
+    obj = m.make_no_default_variant(7)
+    assert obj.val == 7
+    for f in (
+        m.load_no_default_variant,
+        m.load_no_default_variant_ref,
+        m.load_no_default_variant_rref,
+        m.load_no_default_variant_ptr,
+    ):
+        assert f(obj) == "NoDefaultCtor"
+        assert f("x") == "std::string"
+    with pytest.raises(TypeError):
+        m.load_no_default_variant(1)
+
+
+@pytest.mark.skipif(not hasattr(m, "VariantSource"), reason="no <variant>")
+def test_variant_no_default_ctor_self_alias():
+    class Source(m.VariantSource):
+        def __init__(self):
+            super().__init__()
+            self.obj = m.TrackedAlternative(3)
+
+        def get(self):
+            return self.obj
+
+    source = Source()
+    # The object now refers to the alternative in the override caster.
+    source.obj = m.variant_source_alternative(source)
+    assert m.variant_source_alternative(source).val == 3
+    assert m.tracked_dead_copies() == 0
 
 
 def test_vec_of_reference_wrapper():
@@ -799,6 +868,41 @@ def test_pass_std_map_int():
         fn(FakePyMappingItemsNotCallable())
     with pytest.raises(TypeError):
         fn(FakePyMappingItemsWithArg())
+
+
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize("when", ["key_conversion", "value_caster_construction"])
+def test_map_caster_item_life_support(when):
+    # Design background: PR #6096, "Why these lifetime tests are deliberately
+    # implementation-aware".
+    # Clearing the dict drops its reference to the mapped value. Assert before
+    # conversion resumes so a regression fails before a dangling pointer is used.
+    destroyed = []
+
+    class TrackedInt(int):
+        def __del__(self):
+            destroyed.append(None)
+
+    def clear_dict():
+        d.clear()
+        pytest.gc_collect()
+        assert not destroyed
+
+    class ClearDictOnIndex:
+        def __index__(self):
+            clear_dict()
+            return 1
+
+    if when == "key_conversion":
+        d = {ClearDictOnIndex(): TrackedInt(2)}
+        assert m.pass_std_map_int(d) == 1502
+    else:
+        d = {1: TrackedInt(2)}
+        assert m.load_map_with_caster_callback(d, clear_dict) == 2
+
+    assert d == {}
+    pytest.gc_collect()
+    assert destroyed == [None]
 
 
 @pytest.mark.parametrize(

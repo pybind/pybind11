@@ -82,6 +82,20 @@ def test_local_bindings():
     assert cm.local_value(i1) == 5
 
 
+def test_cross_module_handle_base():
+    """A zero-offset handle-bound child keeps loading across extension modules."""
+    import pybind11_cross_module_tests as cm
+
+    child = cm.CrossModuleHandleChild()
+    assert m.load_cross_module_handle_base(child) == 42
+
+    # Register a typed polymorphic sibling with the same base. This test only
+    # exercises the effect of that registration on the original child's load.
+    m.register_polymorphic_sibling()
+    assert m.PolymorphicSibling.__base__ is cm.CrossModuleHandleBase
+    assert m.load_cross_module_handle_base(child) == 42
+
+
 def test_nonlocal_failure():
     """Tests that attempting to register a non-local type in multiple modules fails"""
     import pybind11_cross_module_tests as cm

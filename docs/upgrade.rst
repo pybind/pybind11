@@ -8,6 +8,18 @@ to a new version. But it goes into more detail. This includes things like
 deprecated APIs and their replacements, build system changes, general code
 modernization and other useful information.
 
+v3.2
+====
+
+Free-threaded builds now require CPython 3.14 or later. CPython 3.13 with the
+GIL remains supported.
+
+``pybind11/stl.h`` no longer provides automatic conversions for
+``std::experimental::optional`` and ``std::experimental::nullopt``. Migrate to
+``std::optional`` and ``std::nullopt`` with C++17, or provide a
+:ref:`local caster specialization <cpp17_container_casters>` if your C++ API
+still uses ``std::experimental::optional``.
+
 .. _upgrade-guide-3.0:
 
 v3.0

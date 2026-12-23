@@ -201,6 +201,7 @@ set(PYBIND11_TEST_FILES
     test_unnamed_namespace_b
     test_vector_unique_ptr_member
     test_virtual_functions
+    test_virtual_override_lifetime
     test_warnings)
 
 # Invoking cmake with something like:
@@ -753,4 +754,8 @@ if(NOT PYBIND11_CUDA_TESTS)
 
   # Test visibility of common symbols across shared libraries
   add_subdirectory(test_cross_module_rtti)
+
+  # Optional OSS-Fuzz harness. The subdirectory is a no-op unless
+  # PYBIND11_BUILD_FUZZERS is ON.
+  add_subdirectory(fuzz)
 endif()

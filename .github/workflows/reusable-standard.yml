@@ -13,6 +13,10 @@ on:
       runs-on:
         required: true
         type: string
+      fuzz-replay:
+        required: false
+        type: boolean
+        default: false
 
 env:
   PYTHONDEVMODE: 1
@@ -47,14 +51,15 @@ jobs:
         id: boost
         background: true
         shell: bash
+        # Homebrew has no Intel bottles, so it builds from source there
         run: |
-          case "$RUNNER_OS" in
-            Linux) sudo apt-get update && sudo apt-get install -y libboost-dev ;;
-            macOS) brew install boost ;;
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-*) sudo apt-get update && sudo apt-get install -y libboost-dev ;;
+            macOS-ARM64) brew install boost ;;
           esac
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -106,6 +111,10 @@ jobs:
       - name: C++ tests
         timeout-minutes: 3
         run: cmake --build build --target cpptest
+
+      - name: Fuzz corpus replay
+        if: inputs.fuzz-replay
+        run: cmake --build build --target fuzz_replay
 
       - name: Visibility test
         run: cmake --build build --target test_cross_module_rtti

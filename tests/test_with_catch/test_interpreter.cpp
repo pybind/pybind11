@@ -212,6 +212,15 @@ PYBIND11_EMBEDDED_MODULE(enum_module, m, py::multiple_interpreters::per_interpre
         .value("value2", SomeEnum::value2);
 }
 
+class SomeCppException : public std::runtime_error { // Added for gh-6159
+    using std::runtime_error::runtime_error;
+};
+
+PYBIND11_EMBEDDED_MODULE(exception_module, m, py::multiple_interpreters::per_interpreter_gil()) {
+    py::register_exception<SomeCppException>(m, "SomeCppException");
+    m.def("raise_it", []() { throw SomeCppException("C++ Error"); });
+}
+
 PYBIND11_EMBEDDED_MODULE(throw_exception, , py::multiple_interpreters::not_supported()) {
     throw std::runtime_error("C++ Error");
 }
@@ -534,6 +543,78 @@ TEST_CASE("Enum module survives restart") { // Added in PR #6015
     REQUIRE(enum_mod.attr("SomeEnum").attr("value2").attr("name").cast<std::string>() == "value2");
 }
 
+#ifdef PYBIND11_HAS_SUBINTERPRETER_SUPPORT
+// Added for gh-6159: the per-interpreter storage is destroyed with the interpreter, therefore the
+// fast-path cache in `gil_safe_call_once_and_store` must be reset, too.
+PYBIND11_CONSTINIT static py::gil_safe_call_once_and_store<py::object> restart_test_storage;
+static int restart_test_call_count = 0;
+
+TEST_CASE("gil_safe_call_once_and_store survives restart") { // Added for gh-6159
+    auto import_sys_modules = []() {
+        restart_test_call_count++;
+        return py::module_::import("sys").attr("modules");
+    };
+
+    auto &first = restart_test_storage.call_once_and_store_result(import_sys_modules).get_stored();
+    REQUIRE(restart_test_call_count == 1);
+    REQUIRE(first.ptr() == py::module_::import("sys").attr("modules").ptr());
+
+    py::finalize_interpreter();
+    py::initialize_interpreter();
+
+    auto &second
+        = restart_test_storage.call_once_and_store_result(import_sys_modules).get_stored();
+    // The stored value belongs to the finalized interpreter, therefore it must be stored again.
+    REQUIRE(restart_test_call_count == 2);
+    REQUIRE(second.ptr() == py::module_::import("sys").attr("modules").ptr());
+}
+
+TEST_CASE("Exception module survives restart") { // Added for gh-6159
+    // Regression test for item 3 of gh-6159: `py::register_exception` stores the Python exception
+    // type in a `gil_safe_call_once_and_store`. Without the fix, the stale cache made the second
+    // import a no-op, and the module had no `SomeCppException` attribute (use after free).
+    {
+        // Scoped: the reference must not outlive the interpreter which owns it.
+        auto exc_mod = py::module_::import("exception_module");
+        REQUIRE(py::hasattr(exc_mod, "SomeCppException"));
+        REQUIRE_THROWS_WITH(exc_mod.attr("raise_it")(), "SomeCppException: C++ Error");
+    }
+
+    py::finalize_interpreter();
+    py::initialize_interpreter();
+
+    auto exc_mod = py::module_::import("exception_module");
+    REQUIRE(py::hasattr(exc_mod, "SomeCppException"));
+    REQUIRE_THROWS_WITH(exc_mod.attr("raise_it")(), "SomeCppException: C++ Error");
+}
+
+// A callback which runs during finalization can use the helper after the interpreter destroyed
+// its stored value. The value which that call stores is never destroyed, therefore it must not
+// go into the fast-path cache.
+PYBIND11_CONSTINIT static py::gil_safe_call_once_and_store<int> late_call_storage;
+static int late_call_count = 0;
+static int count_late_call() { return ++late_call_count; }
+
+TEST_CASE("gil_safe_call_once_and_store late call during finalization") {
+    auto late_call = [](int &) { late_call_storage.call_once_and_store_result(count_late_call); };
+
+    REQUIRE(late_call_storage.call_once_and_store_result(count_late_call, late_call).get_stored()
+            == 1);
+
+    py::finalize_interpreter();
+    REQUIRE(late_call_count == 2);
+    py::initialize_interpreter();
+
+    REQUIRE(late_call_storage.call_once_and_store_result(count_late_call).get_stored() == 3);
+}
+
+TEST_CASE("gil_safe_call_once_and_store get_stored without a stored value") {
+    PYBIND11_CONSTINIT static py::gil_safe_call_once_and_store<py::object> storage;
+    // No `call_once_and_store_result()` call: there is no value to return a reference to.
+    REQUIRE_THROWS_WITH(storage.get_stored(), Catch::Contains("no stored value"));
+}
+#endif
+
 TEST_CASE("Execution frame") {
     // When the interpreter is embedded, there is no execution frame, but `py::exec`
     // should still function by using reasonable globals: `__main__.__dict__`.
@@ -551,25 +632,12 @@ TEST_CASE("Threads") {
 
     {
         py::gil_scoped_release gil_release{};
-#if defined(Py_GIL_DISABLED) && PY_VERSION_HEX < 0x030E0000
-        std::mutex mutex;
-#endif
-
         auto threads = std::vector<std::thread>();
         for (auto i = 0; i < num_threads; ++i) {
             threads.emplace_back([&]() {
                 py::gil_scoped_acquire gil{};
 #ifdef Py_GIL_DISABLED
-#    if PY_VERSION_HEX < 0x030E0000
-                // This will not run with the GIL, so it won't deadlock. That's
-                // because of how we run our tests. Be more careful of
-                // deadlocks if the "free-threaded" GIL could be enabled (at
-                // runtime).
-                std::lock_guard<std::mutex> lock(mutex);
-#    else
-                // CPython's thread-safe API in no-GIL mode.
                 py::scoped_critical_section lock(locals);
-#    endif
 #endif
                 locals["count"] = locals["count"].cast<int>() + 1;
             });

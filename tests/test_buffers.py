@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import io
 import struct
+import sys
 
 import pytest
 
@@ -68,6 +69,47 @@ def test_format_descriptor_format_buffer_info_equiv(cpp_name, np_dtype):
             assert np_array_is_matching
         else:
             assert not np_array_is_matching
+
+
+def test_buffer_format_byte_order_prefix():
+    # Issue #1787: ctypes reports the native byte order explicitly
+    # (e.g. "<i" on little-endian hosts), which must be considered
+    # equivalent to the unprefixed C++ format ("i").
+    native_prefix = "<" if sys.byteorder == "little" else ">"
+    opposite_prefix = ">" if sys.byteorder == "little" else "<"
+
+    int32_array = (ctypes.c_int32 * 3)(1, 2, 3)
+    # Only the prefix is checked: the type code is platform dependent.
+    assert memoryview(int32_array).format.startswith(native_prefix)
+    _, is_matching = m.format_descriptor_format_buffer_info_equiv(
+        "std::int32_t", int32_array
+    )
+    assert is_matching
+
+    double_array = (ctypes.c_double * 2)(1.0, 2.0)
+    assert memoryview(double_array).format.startswith(native_prefix)
+    _, is_matching = m.format_descriptor_format_buffer_info_equiv(
+        "double", double_array
+    )
+    assert is_matching
+
+    # "@" denotes native byte order (with native alignment).
+    _, is_matching = m.format_descriptor_format_buffer_info_equiv(
+        "std::int32_t", memoryview(bytearray(4)).cast("@i")
+    )
+    assert is_matching
+
+    # Genuinely opposite-endian buffers must still be rejected, for both
+    # the integral and the generic (floating-point/complex) comparisons.
+    for cpp_name, dtype in [
+        ("std::int32_t", f"{opposite_prefix}i4"),
+        ("double", f"{opposite_prefix}f8"),
+        ("std::complex<double>", f"{opposite_prefix}c16"),
+    ]:
+        _, is_matching = m.format_descriptor_format_buffer_info_equiv(
+            cpp_name, np.array([1], dtype=dtype)
+        )
+        assert not is_matching
 
 
 def test_from_python():

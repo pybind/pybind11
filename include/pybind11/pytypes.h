@@ -83,6 +83,21 @@ template <>
 struct is_pyobject<const PyObject> : std::false_type {};
 #endif
 
+// py::int_ converts through long long or unsigned long long. Exclude wider integers
+// along with bool and character types that `cast` converts to Python strings.
+template <typename T>
+using is_integer_key = all_of<std::is_integral<T>,
+                              bool_constant<(sizeof(T) <= sizeof(unsigned long long))>,
+                              none_of<std::is_same<T, bool>, is_std_char_type<T>>>;
+
+#ifdef PYBIND11_HAS_STRING_VIEW
+template <typename T>
+using is_string_key = any_of<std::is_same<T, std::string>, std::is_same<T, std::string_view>>;
+#else
+template <typename T>
+using is_string_key = std::is_same<T, std::string>;
+#endif
+
 /** \rst
     A mixin class which adds common functions to `handle`, `object` and various accessors.
     The only requirement for `Derived` is to implement ``PyObject *Derived::ptr() const``.
@@ -113,6 +128,14 @@ public:
     item_accessor operator[](object &&key) const;
     /// See above (the only difference is that the key is provided as a string literal)
     item_accessor operator[](const char *key) const;
+    /// See above (the key is a C++ integer type no wider than unsigned long long).
+    /// Excludes bool and character types that cast to Python strings.
+    template <typename T, enable_if_t<is_integer_key<T>::value, int> = 0>
+    item_accessor operator[](T key) const;
+    /// See above (the key is a ``std::string`` or ``std::string_view``). A template, so that
+    /// types with an implicit conversion to these do not make the other overloads ambiguous.
+    template <typename T, enable_if_t<is_string_key<T>::value, int> = 0>
+    item_accessor operator[](const T &key) const;
 
     /** \rst
         Return an internal functor to access the object's attributes. Casting the
@@ -508,9 +531,15 @@ T reinterpret_steal(handle h) {
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 
+template <typename T>
+struct is_handle : std::false_type {};
+
+template <>
+struct is_handle<handle> : std::true_type {};
+
 #if !defined(Py_LIMITED_API)
-/// The `tp_name` of a type: `module.Name` for static and pybind11 types, `Name` for Python
-/// heap types. Empty if the type has no name.
+/// The `tp_name` of a type: `module.Name` for static types, `module.QualName` for pybind11
+/// types, `Name` for Python heap types. Empty if the type has no name.
 inline std::string get_tp_name(PyTypeObject *type) { return type->tp_name ? type->tp_name : ""; }
 
 /// True if `get_tp_name(type) == name`, without allocating in the common case.
@@ -540,14 +569,24 @@ inline std::string utf8_or_empty(const object &o) {
 }
 
 /// Reconstructs `tp_name`, which is not readable under the stable ABI, for messages:
-/// `__module__.__name__` for static types outside builtins and for pybind11 types, the bare
-/// `__name__` otherwise (builtins and Python heap types). Heap types of other C extensions come
+/// `__module__.__name__` for static types outside builtins, `__module__.__qualname__` for
+/// pybind11 types (so nested classes keep their enclosing class), the bare `__name__`
+/// otherwise (builtins and Python heap types). Heap types of other C extensions come
 /// out without their module; compare names with tp_name_is_one_of(), not with this.
+/// The attributes are read live: after an assignment to `__qualname__`, the result
+/// differs from `tp_name`, which CPython only rewrites on a `__name__` assignment.
 inline std::string get_tp_name(PyTypeObject *type) {
     std::string name = utf8_or_empty(reinterpret_steal<object>(PyType_GetName(type)));
-    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
-        && !type_is_directly_registered_in_our_internals(type)) {
+    const bool registered = PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
+                            && type_is_directly_registered_in_our_internals(type);
+    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE) && !registered) {
         return name;
+    }
+    if (registered) {
+        std::string qualname = utf8_or_empty(reinterpret_steal<object>(PyType_GetQualName(type)));
+        if (!qualname.empty()) {
+            name = std::move(qualname);
+        }
     }
     std::string module_ = utf8_or_empty(
         reinterpret_steal<object>(PyObject_GetAttrString((PyObject *) type, "__module__")));
@@ -767,14 +806,19 @@ bool isinstance(handle obj) {
     return T::check_(obj);
 }
 
-template <typename T, detail::enable_if_t<!std::is_base_of<object, T>::value, int> = 0>
+template <typename T,
+          detail::enable_if_t<!std::is_base_of<object, T>::value && !detail::is_handle<T>::value,
+                              int> = 0>
 bool isinstance(handle obj) {
     return detail::isinstance_native_enum<T>(obj, typeid(T))
            || detail::isinstance_generic(obj, typeid(T));
 }
 
-template <>
-bool isinstance<handle>(handle) = delete;
+template <typename T,
+          detail::enable_if_t<!std::is_base_of<object, T>::value && detail::is_handle<T>::value,
+                              int> = 0>
+bool isinstance(handle) = delete;
+
 template <>
 inline bool isinstance<object>(handle obj) {
     return obj.ptr() != nullptr;
@@ -939,6 +983,22 @@ inline PyObject *dict_getitemstringref(PyObject *v, const char *key) {
     if (rv == nullptr && PyErr_Occurred()) {
         throw error_already_set();
     }
+    Py_XINCREF(rv);
+    return rv;
+#endif
+}
+
+// PyDict_GetItemRef was added in Python 3.13.0a1 (limited API: 3.13).
+inline PyObject *dict_getitemref(PyObject *v, PyObject *key) {
+#if (defined(Py_LIMITED_API) && Py_LIMITED_API + 0 >= 0x030D0000)                                 \
+    || (!defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030D00A1)
+    PyObject *rv = nullptr;
+    if (PyDict_GetItemRef(v, key, &rv) < 0) {
+        throw error_already_set();
+    }
+    return rv;
+#else
+    PyObject *rv = dict_getitem(v, key);
     Py_XINCREF(rv);
     return rv;
 #endif
@@ -1902,9 +1962,26 @@ public:
     template <typename T, detail::enable_if_t<std::is_integral<T>::value, int> = 0>
     // NOLINTNEXTLINE(google-explicit-constructor)
     operator T() const {
-        return std::is_unsigned<T>::value  ? detail::as_unsigned<T>(m_ptr)
-               : sizeof(T) <= sizeof(long) ? (T) PyLong_AsLong(m_ptr)
-                                           : (T) PYBIND11_LONG_AS_LONGLONG(m_ptr);
+        using wide_t = detail::conditional_t<
+            std::is_unsigned<T>::value,
+            detail::conditional_t<sizeof(T) <= sizeof(unsigned long),
+                                  unsigned long,
+                                  unsigned long long>,
+            detail::conditional_t<sizeof(T) <= sizeof(long), long, long long>>;
+        // bool uses truthiness, so it has no range limit.
+        wide_t value = std::is_same<T, bool>::value ? static_cast<wide_t>(PyObject_IsTrue(m_ptr))
+                       : std::is_unsigned<T>::value ? detail::as_unsigned<wide_t>(m_ptr)
+                       : sizeof(T) <= sizeof(long)
+                           ? static_cast<wide_t>(PyLong_AsLong(m_ptr))
+                           : static_cast<wide_t>(PYBIND11_LONG_AS_LONGLONG(m_ptr));
+        if (value == static_cast<wide_t>(-1) && PyErr_Occurred()) {
+            throw error_already_set();
+        }
+        if (static_cast<wide_t>(static_cast<T>(value)) != value) {
+            PyErr_SetString(PyExc_OverflowError, "Python int too large to convert to C++ type");
+            throw error_already_set();
+        }
+        return static_cast<T>(value);
     }
 };
 
@@ -2047,7 +2124,7 @@ public:
     template <typename T = void>
     T *get_pointer() const {
         const auto *name = this->name();
-        T *result = static_cast<T *>(PyCapsule_GetPointer(m_ptr, name));
+        T *result = reinterpret_cast<T *>(PyCapsule_GetPointer(m_ptr, name));
         if (!result) {
             throw error_already_set();
         }
@@ -2174,6 +2251,20 @@ public:
         }
         return result == 1;
     }
+    /// Equivalent to Python's ``dict.get(key, default)``: one lookup, no ``KeyError``.
+    template <typename K, typename D>
+    object get(K &&key, D &&default_) const {
+        PyObject *rv
+            = detail::dict_getitemref(m_ptr, detail::object_or_cast(std::forward<K>(key)).ptr());
+        if (rv != nullptr) {
+            return reinterpret_steal<object>(rv);
+        }
+        return reinterpret_borrow<object>(detail::object_or_cast(std::forward<D>(default_)).ptr());
+    }
+    template <typename K>
+    object get(K &&key) const {
+        return get(std::forward<K>(key), none());
+    }
 
 private:
     /// Call the `dict` Python type -- always returns a new reference
@@ -2298,9 +2389,13 @@ public:
             pybind11_fail("Could not allocate set object!");
         }
     }
+    /// Throws on failure. The return value is always true; kept for compatibility.
     template <typename T>
     bool add(T &&val) /* py-non-const */ {
-        return PySet_Add(m_ptr, detail::object_or_cast(std::forward<T>(val)).ptr()) == 0;
+        if (PySet_Add(m_ptr, detail::object_or_cast(std::forward<T>(val)).ptr()) != 0) {
+            throw error_already_set();
+        }
+        return true;
     }
     void clear() /* py-non-const */ { PySet_Clear(m_ptr); }
 };
@@ -2543,6 +2638,16 @@ item_accessor object_api<D>::operator[](object &&key) const {
 }
 template <typename D>
 item_accessor object_api<D>::operator[](const char *key) const {
+    return {derived(), pybind11::str(key)};
+}
+template <typename D>
+template <typename T, enable_if_t<is_integer_key<T>::value, int>>
+item_accessor object_api<D>::operator[](T key) const {
+    return {derived(), pybind11::int_(key)};
+}
+template <typename D>
+template <typename T, enable_if_t<is_string_key<T>::value, int>>
+item_accessor object_api<D>::operator[](const T &key) const {
     return {derived(), pybind11::str(key)};
 }
 template <typename D>

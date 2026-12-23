@@ -30,6 +30,28 @@ def test_int(doc):
     assert doc(m.get_int) == "get_int() -> int"
 
 
+@pytest.mark.parametrize(
+    ("func", "lo", "hi"),
+    [
+        (m.int_to_int, -(2**31), 2**31 - 1),
+        (m.int_to_long_long, -(2**63), 2**63 - 1),
+        (m.int_to_unsigned, 0, 2**32 - 1),
+        (m.int_to_unsigned_long_long, 0, 2**64 - 1),
+    ],
+)
+def test_int_conversion_overflow(func, lo, hi):
+    assert func(lo) == lo
+    assert func(hi) == hi
+    for value in (lo - 1, hi + 1, 2**100, -(2**100)):
+        with pytest.raises(OverflowError):
+            func(value)
+
+
+@pytest.mark.parametrize("value", [0, 1, -1, 2**64 - 1, 2**100, -(2**100)])
+def test_int_conversion_bool(value):
+    assert m.int_to_bool(value) is bool(value)
+
+
 def test_iterator(doc):
     assert doc(m.get_iterator) == "get_iterator() -> collections.abc.Iterator"
 
@@ -160,6 +182,13 @@ def test_set(capture, doc):
     assert doc(m.print_anyset) == "print_anyset(arg0: set | frozenset) -> None"
 
 
+def test_set_add_unhashable():
+    s = set()
+    with pytest.raises(TypeError, match="unhashable"):
+        m.set_add(s, [])
+    assert s == set()
+
+
 def test_frozenset(capture, doc):
     s = m.get_frozenset()
     assert isinstance(s, frozenset)
@@ -203,6 +232,15 @@ def test_dict(capture, doc):
     assert not m.dict_contains({}, 42)
     assert m.dict_contains({42: None}, 42)
     assert m.dict_contains({"foo": None}, "foo")
+
+    assert m.dict_get({42: "x"}, 42) == "x"
+    assert m.dict_get({}, 42) is None
+    assert m.dict_get({42: None}, 42, "default") is None
+    assert m.dict_get({}, 42, "default") == "default"
+    assert m.dict_get_cast({"foo": "bar"}) == "bar"
+    assert m.dict_get_cast({}) == 42
+    with pytest.raises(TypeError, match="unhashable"):
+        m.dict_get({}, [])
 
     assert doc(m.get_dict) == "get_dict() -> dict"
     assert doc(m.print_dict) == "print_dict(arg0: dict) -> None"
@@ -314,6 +352,10 @@ def test_bytearray():
     assert m.bytearray_from_char_size_t().decode() == "@$!"
     assert m.bytearray_from_string().decode() == "foo"
     assert m.bytearray_size() == len("foo")
+
+
+def test_capsule_get_pointer_function_type():
+    assert m.capsule_get_pointer_function_type() == (42, 42)
 
 
 def test_capsule(capture):
@@ -433,6 +475,33 @@ def test_accessors():
     assert d["operator*"] == 7
     assert d["implicit_list"] == [1, 2, 3]
     assert all(x in TestObject.__dict__ for x in d["implicit_dict"])
+
+    assert m.accessor_int_key(((1, 2, 3), (4, 5, 6))) == {
+        1: "int",
+        0: "zero",
+        -1: "negative",
+        2: "size_t",
+        "read": "int",
+        "nested": 6,
+        "via_accessor": 4,
+        "list_object_key": 2,
+    }
+
+    assert m.accessor_string_key({"const": {"inner": 7}}) == {
+        "const": "lvalue",
+        "temp": "rvalue",
+        "nul\0key": "embedded",
+        "read": "lvalue",
+        "nested": 7,
+    }
+
+    if hasattr(m, "accessor_string_view_key"):
+        assert m.accessor_string_view_key({"view": {"inner": 7}}) == {
+            "view": "lvalue",
+            "nul\0key": "embedded",
+            "read": "lvalue",
+            "nested": 7,
+        }
 
     assert m.tuple_accessor(()) == (0, 1, 2)
 
@@ -1029,6 +1098,34 @@ def test_inplace_rshift(a, b):
     assert m.inplace_rshift(a, b) == expected
 
 
+def test_typing_handle_annotations(doc):
+    assert (
+        doc(m.annotate_handle_default)
+        == "annotate_handle_default(arg0: float) -> float"
+    )
+    assert (
+        doc(m.annotate_handle_nocast) == "annotate_handle_nocast(arg0: float) -> float"
+    )
+    assert (
+        doc(m.annotate_handle_cast)
+        == "annotate_handle_cast(arg0: typing.SupportsFloat | typing.SupportsIndex) -> typing.SupportsFloat | typing.SupportsIndex"
+    )
+
+
+def test_typing_object_annotations(doc):
+    assert (
+        doc(m.annotate_object_default)
+        == "annotate_object_default(arg0: float) -> float"
+    )
+    assert (
+        doc(m.annotate_object_nocast) == "annotate_object_nocast(arg0: float) -> float"
+    )
+    assert (
+        doc(m.annotate_object_cast)
+        == "annotate_object_cast(arg0: typing.SupportsFloat | typing.SupportsIndex) -> typing.SupportsFloat | typing.SupportsIndex"
+    )
+
+
 def test_tuple_nonempty_annotations(doc):
     assert (
         doc(m.annotate_tuple_float_str)
@@ -1480,3 +1577,17 @@ def test_arg_return_type_hints(doc, backport_typehints):
 def test_const_kwargs_ref_to_str():
     assert m.const_kwargs_ref_to_str() == "{}"
     assert m.const_kwargs_ref_to_str(a=1) == "{'a': 1}"
+
+
+@pytest.mark.skipif("env.PYPY or env.GRAALPY", reason="Needs CPython refcounts")
+def test_typing_wrapper_load_does_not_leak_type():
+    # Heap type: static types are immortal on 3.12+
+    class Cls:
+        pass
+
+    obj = Cls()
+    for func in (m.identity_union, m.identity_optional):
+        before = sys.getrefcount(Cls)
+        for _ in range(10):
+            func(obj)
+        assert sys.getrefcount(Cls) == before

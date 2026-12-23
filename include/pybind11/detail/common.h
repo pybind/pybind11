@@ -14,6 +14,10 @@
 #    error "PYTHON < 3.9 IS UNSUPPORTED. pybind11 v3.0 was the last to support Python 3.8."
 #endif
 
+#if defined(Py_GIL_DISABLED) && PY_VERSION_HEX < 0x030E00C1
+#    error "FREE-THREADED PYTHON < 3.14.0rc1 IS UNSUPPORTED. Use pybind11 v3.1 for Python 3.13t."
+#endif
+
 // Python stable ABI (PEP 384) support. Requires CPython 3.12+ (PyType_FromMetaclass) and a
 // matching Py_LIMITED_API value. See docs/advanced/stable_abi.rst for the feature matrix.
 #if defined(Py_LIMITED_API)
@@ -261,11 +265,6 @@
 // std::optional (but including it in c++14 mode isn't allowed)
 #    if defined(PYBIND11_CPP17) && __has_include(<optional>)
 #        define PYBIND11_HAS_OPTIONAL 1
-#    endif
-// std::experimental::optional (but not allowed in c++11 mode)
-#    if defined(PYBIND11_CPP14) && (__has_include(<experimental/optional>) && \
-                                 !__has_include(<optional>))
-#        define PYBIND11_HAS_EXP_OPTIONAL 1
 #    endif
 // std::variant
 #    if defined(PYBIND11_CPP17) && __has_include(<variant>)
@@ -846,9 +845,12 @@ struct instance {
     PyObject *dict;
 #endif
 
+    /// Allocates the non-simple storage for `tinfo`. The result is null for the simple layout.
+    static nonsimple_values_and_holders allocate_layout(const std::vector<type_info *> &tinfo);
+
     /// Initializes all of the above type/values/holders data (but not the instance values
-    /// themselves)
-    void allocate_layout();
+    /// themselves) and takes ownership of `storage` from allocate_layout()
+    void init_layout(const nonsimple_values_and_holders &storage) noexcept;
 
     /// Destroys/deallocates all of the above
     void deallocate_layout();
@@ -867,16 +869,20 @@ struct instance {
 static_assert(std::is_standard_layout<instance>::value,
               "Internal error: `pybind11::detail::instance` is not standard layout!");
 
+inline instance *get_instance(PyObject *obj, Py_ssize_t offset) noexcept {
+    return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + offset);
+}
+
 #if defined(PYBIND11_OPAQUE_PYOBJECT)
 /// Offset of the `instance` data (PEP 697 type data) from the start of the Python object.
 Py_ssize_t instance_data_offset();
-inline instance *get_instance(PyObject *obj) {
-    return reinterpret_cast<instance *>(reinterpret_cast<char *>(obj) + instance_data_offset());
-}
+inline instance *get_instance(PyObject *obj) { return get_instance(obj, instance_data_offset()); }
 inline PyObject *instance_object(instance *inst) {
     return reinterpret_cast<PyObject *>(reinterpret_cast<char *>(inst) - instance_data_offset());
 }
 #else
+// make_object_base_type() gives the instance a layout starting with PyObject_HEAD.
+constexpr Py_ssize_t instance_data_offset() noexcept { return 0; }
 inline instance *get_instance(PyObject *obj) { return reinterpret_cast<instance *>(obj); }
 inline PyObject *instance_object(instance *inst) { return reinterpret_cast<PyObject *>(inst); }
 #endif
@@ -1042,6 +1048,16 @@ using any_of = std::disjunction<Ts...>;
 #endif
 template <class... Ts>
 using none_of = negation<any_of<Ts...>>;
+
+template <typename CharT>
+using is_std_char_type = any_of<std::is_same<CharT, char>, /* std::string */
+#if defined(PYBIND11_HAS_U8STRING)
+                                std::is_same<CharT, char8_t>, /* std::u8string */
+#endif
+                                std::is_same<CharT, char16_t>, /* std::u16string */
+                                std::is_same<CharT, char32_t>, /* std::u32string */
+                                std::is_same<CharT, wchar_t>   /* std::wstring */
+                                >;
 
 template <class T, template <class> class... Predicates>
 using satisfies_all_of = all_of<Predicates<T>...>;
@@ -1360,8 +1376,8 @@ struct format_descriptor<
 PYBIND11_NAMESPACE_BEGIN(detail)
 // Returns the index of the given type in the type char array below, and in the list in numpy.h
 // The order here is: bool; 8 ints ((signed,unsigned)x(8,16,32,64)bits); float,double,long double;
-// complex float,double,long double.  Note that the long double types only participate when long
-// double is actually longer than double (it isn't under MSVC).
+// complex float,double,long double.  The indices for double and long double are distinct
+// even when the two types have the same size (as on MSVC).
 // NB: not only the string below but also complex.h and numpy.h rely on this order.
 template <typename T, typename SFINAE = void>
 struct is_fmt_numeric {
@@ -1371,15 +1387,15 @@ template <typename T>
 struct is_fmt_numeric<T, enable_if_t<std::is_arithmetic<T>::value>> {
     static constexpr bool value = true;
     static constexpr int index
-        = std::is_same<T, bool>::value
+        = std::is_same<remove_cv_t<T>, bool>::value
               ? 0
               : 1
                     + (std::is_integral<T>::value
                            ? detail::log2(sizeof(T)) * 2 + std::is_unsigned<T>::value
                            : 8
-                                 + (std::is_same<T, double>::value        ? 1
-                                    : std::is_same<T, long double>::value ? 2
-                                                                          : 0));
+                                 + (std::is_same<remove_cv_t<T>, double>::value        ? 1
+                                    : std::is_same<remove_cv_t<T>, long double>::value ? 2
+                                                                                       : 0));
 };
 PYBIND11_NAMESPACE_END(detail)
 
