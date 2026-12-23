@@ -220,7 +220,9 @@ def test_non_smart_holder_member_type_with_smart_holder_owner_aliases_member_mul
 
 ClassicFieldGetInt = "(self: m.class_sh_property.ClassicField) -> int"
 ClassicFieldSetInt = "(self: m.class_sh_property.ClassicField, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
-ClassicOuterGetField = "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField"
+ClassicOuterGetField = (
+    "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField"
+)
 ClassicOuterSetField = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField) -> None"
 ClassicOuterGetFieldNullable = "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField | None"
 ClassicOuterSetFieldNullable = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField | None) -> None"
@@ -248,8 +250,14 @@ def test_docstring(doc):
     assert doc(m.ClassicOuter.m_mptr_readwrite.fget) == ClassicOuterGetFieldNullable
     assert doc(m.ClassicOuter.m_mptr_readwrite.fset) == ClassicOuterSetFieldNullable
 
-    assert doc(m.ClassicOuter.m_mptr_property_nullable.fget) == ClassicOuterGetFieldNullable
-    assert doc(m.ClassicOuter.m_mptr_property_nullable.fset) == ClassicOuterSetFieldNullable
+    assert (
+        doc(m.ClassicOuter.m_mptr_property_nullable.fget)
+        == ClassicOuterGetFieldNullable
+    )
+    assert (
+        doc(m.ClassicOuter.m_mptr_property_nullable.fset)
+        == ClassicOuterSetFieldNullable
+    )
 
     assert doc(m.ClassicOuter.m_mptr_property.fget) == ClassicOuterGetField
     assert doc(m.ClassicOuter.m_mptr_property.fset) == ClassicOuterSetField
@@ -259,8 +267,14 @@ def test_docstring(doc):
     assert doc(m.ClassicOuter.m_cptr_readwrite.fget) == ClassicOuterGetFieldNullable
     assert doc(m.ClassicOuter.m_cptr_readwrite.fset) == ClassicOuterSetFieldNullable
 
-    assert doc(m.ClassicOuter.m_cptr_property_nullable.fget) == ClassicOuterGetFieldNullable
-    assert doc(m.ClassicOuter.m_cptr_property_nullable.fset) == ClassicOuterSetFieldNullable
+    assert (
+        doc(m.ClassicOuter.m_cptr_property_nullable.fget)
+        == ClassicOuterGetFieldNullable
+    )
+    assert (
+        doc(m.ClassicOuter.m_cptr_property_nullable.fset)
+        == ClassicOuterSetFieldNullable
+    )
 
     assert doc(m.ClassicOuter.m_cptr_property.fget) == ClassicOuterGetField
     assert doc(m.ClassicOuter.m_cptr_property.fset) == ClassicOuterSetField
