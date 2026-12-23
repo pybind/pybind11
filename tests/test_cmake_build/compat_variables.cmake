@@ -111,14 +111,7 @@ if(implementation STREQUAL "cpython")
   endif()
   run_configure("${MODE} PYBIND11_PYTHON_VERSION" ${MODE}_version ${mode_args}
                 "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
-  # A different version starts a new search, but does not replace an interpreter from the user
-  get_filename_component(venv_dir "${venv_python}" DIRECTORY)
-  set(ENV{VIRTUAL_ENV} "${WORK_DIR}/venv")
-  run_configure(
-    "${MODE} PYBIND11_PYTHON_VERSION (changed)" ${MODE}_version
-    "-DPYBIND11_PYTHON_VERSION=${full_version}" -DPython_FIND_VIRTUALENV=ONLY
-    "-DEXPECTED_DIR=${venv_dir}")
-  unset(ENV{VIRTUAL_ENV})
+  # An interpreter from the user is kept if the version changes
   run_configure("${MODE} PYTHON_EXECUTABLE (version changed)" ${MODE}_exe
                 "-DPYBIND11_PYTHON_VERSION=${version}")
   # As in classic mode, this is a minimum if there is no exact match. An unsupported version
@@ -133,4 +126,16 @@ if(implementation STREQUAL "cpython")
   endif()
   run_configure("${MODE} PYBIND11_PYTHON_VERSION (minimum)" ${MODE}_minimum ${mode_args}
                 "-DPYBIND11_PYTHON_VERSION=3.6")
+
+  # A different version starts a new search. The variables from setup-python have priority over
+  # the virtual environment, so remove them.
+  foreach(var IN ITEMS pythonLocation Python_ROOT_DIR Python3_ROOT_DIR)
+    unset(ENV{${var}})
+  endforeach()
+  set(ENV{VIRTUAL_ENV} "${WORK_DIR}/venv")
+  get_filename_component(venv_dir "${venv_python}" DIRECTORY)
+  run_configure(
+    "${MODE} PYBIND11_PYTHON_VERSION (changed)" ${MODE}_version
+    "-DPYBIND11_PYTHON_VERSION=${full_version}" -DPython_FIND_VIRTUALENV=ONLY
+    "-DEXPECTED_DIR=${venv_dir}")
 endif()
