@@ -17,9 +17,9 @@ struct ClassicOuter {
     ClassicField *m_mptr = nullptr;
     const ClassicField *m_cptr = nullptr;
 
-    ClassicField *get_m_mptr() { return m_mptr; }
+    ClassicField *get_m_mptr() const { return m_mptr; }
     void set_m_mptr(ClassicField *ptr) { m_mptr = ptr; }
-    const ClassicField *get_m_cptr() { return m_cptr; }
+    const ClassicField *get_m_cptr() const { return m_cptr; }
     void set_m_cptr(const ClassicField *ptr) { m_cptr = ptr; }
 };
 
@@ -36,17 +36,17 @@ struct Outer {
     std::shared_ptr<Field> m_shmp;
     std::shared_ptr<const Field> m_shcp;
 
-    Field *get_m_mptr() { return m_mptr; }
+    Field *get_m_mptr() const { return m_mptr; }
     void set_m_mptr(Field *ptr) { m_mptr = ptr; }
-    const Field *get_m_cptr() { return m_cptr; }
+    const Field *get_m_cptr() const { return m_cptr; }
     void set_m_cptr(const Field *ptr) { m_cptr = ptr; }
     std::unique_ptr<Field> get_m_uqmp() { return std::move(m_uqmp); }
     void set_m_uqmp(std::unique_ptr<Field> ptr) { m_uqmp = std::move(ptr); }
     std::unique_ptr<const Field> get_m_uqcp() { return std::move(m_uqcp); }
     void set_m_uqcp(std::unique_ptr<const Field> ptr) { m_uqcp = std::move(ptr); }
-    std::shared_ptr<Field> get_m_shmp() { return m_shmp; }
+    std::shared_ptr<Field> get_m_shmp() const { return m_shmp; }
     void set_m_shmp(std::shared_ptr<Field> ptr) { m_shmp = std::move(ptr); }
-    std::shared_ptr<const Field> get_m_shcp() { return m_shcp; }
+    std::shared_ptr<const Field> get_m_shcp() const { return m_shcp; }
     void set_m_shcp(std::shared_ptr<const Field> ptr) { m_shcp = std::move(ptr); }
 };
 
