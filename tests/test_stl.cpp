@@ -643,6 +643,10 @@ TEST_SUBMODULE(stl, m) {
                     : py::detail::path_caster<ThrowingPath<char>>{}.load(path, true);
     });
     m.def("parent_path", [](const std::filesystem::path &path) { return path.parent_path(); });
+    m.def(
+        "parent_path_noconvert",
+        [](const std::filesystem::path &path) { return path.parent_path(); },
+        py::arg("arg0").noconvert());
     m.def("parent_paths", [](const std::vector<std::filesystem::path> &paths) {
         std::vector<std::filesystem::path> result;
         result.reserve(paths.size());
