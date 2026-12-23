@@ -909,6 +909,28 @@ PYBIND11_INLINE void cpp_function::destruct(detail::function_record *rec, bool f
     }
 }
 
+PYBIND11_INLINE ssize_t cpp_function::keyword_index(PyObject *haystack, char const *needle) {
+    /* kwargs is usually very small (<= 5 entries).  The arg strings are typically interned.
+     * CPython itself implements the search this way, first comparing all pointers ... which is
+     * cheap and will work if the strings are interned.  If it fails, then it falls back to a
+     * second lexicographic check. This is wildly expensive for huge argument lists, but those
+     * are incredibly rare so we optimize for the vastly common case of just a couple of args.
+     */
+    auto n = detail::tuple_size(haystack);
+    auto s = reinterpret_steal<pybind11::str>(PyUnicode_InternFromString(needle));
+    for (ssize_t i = 0; i < n; ++i) {
+        if (detail::tuple_get_item(haystack, i) == s.ptr()) {
+            return i;
+        }
+    }
+    for (ssize_t i = 0; i < n; ++i) {
+        if (PyUnicode_Compare(detail::tuple_get_item(haystack, i), s.ptr()) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                                                    PyObject *const *args_in_arr,
                                                    Py_ssize_t nargs,
@@ -1475,6 +1497,47 @@ PYBIND11_INLINE void generic_type::mark_parents_nonsimple(PyTypeObject *value) {
         }
         mark_parents_nonsimple(reinterpret_cast<PyTypeObject *>(h.ptr()));
     }
+}
+
+PYBIND11_INLINE void generic_type::install_buffer_funcs(buffer_info *(*get_buffer)(PyObject *,
+                                                                                   void *),
+                                                        void *get_buffer_data) {
+    auto *type = reinterpret_cast<PyTypeObject *>(m_ptr);
+    auto *tinfo = detail::get_type_info(type);
+
+    // Stable-ABI builds require Python 3.12+, so defined(Py_LIMITED_API) is redundant.
+    // Retain it to document that these builds must use the public slot API.
+#if defined(Py_LIMITED_API) || PY_VERSION_HEX >= 0x030A0000
+    const bool has_getbuffer = PyType_GetSlot(type, Py_bf_getbuffer) != nullptr;
+#else
+    // PyType_GetSlot() does not see slots inherited through tp_as_buffer before Python 3.10.
+    const bool has_getbuffer
+        = type->tp_as_buffer != nullptr && type->tp_as_buffer->bf_getbuffer != nullptr;
+#endif
+    if (!has_getbuffer) {
+        pybind11_fail("To be able to register buffer protocol support for the type '"
+                      + get_fully_qualified_tp_name(tinfo->type)
+                      + "' the associated class<>(..) invocation must "
+                        "include the pybind11::buffer_protocol() annotation!");
+    }
+
+    tinfo->get_buffer = get_buffer;
+    tinfo->get_buffer_data = get_buffer_data;
+}
+
+PYBIND11_INLINE void generic_type::def_property_static_impl(const char *name,
+                                                            handle fget,
+                                                            handle fset,
+                                                            detail::function_record *rec_func) {
+    const auto is_static = (rec_func != nullptr) && !(rec_func->is_method && rec_func->scope);
+    const auto has_doc = (rec_func != nullptr) && (rec_func->doc != nullptr)
+                         && pybind11::options::show_user_defined_docstrings();
+    auto property = handle(reinterpret_cast<PyObject *>(
+        is_static ? get_internals().static_property_type : &PyProperty_Type));
+    attr(name) = property(fget.ptr() ? fget : none(),
+                          fset.ptr() ? fset : none(),
+                          /*deleter*/ none(),
+                          pybind11::str(has_doc ? rec_func->doc : ""));
 }
 
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void enum_base::init(bool is_arithmetic,

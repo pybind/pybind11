@@ -224,12 +224,14 @@ set(PYBIND11_HEADERS
     include/pybind11/detail/dynamic_raw_ptr_cast_if_possible.h
     include/pybind11/detail/exception_translation-inl.h
     include/pybind11/detail/exception_translation.h
+    include/pybind11/detail/function_record_pyobject-inl.h
     include/pybind11/detail/function_record_pyobject.h
     include/pybind11/detail/function_ref.h
     include/pybind11/detail/holder_caster_foreign_helpers.h
     include/pybind11/detail/init.h
     include/pybind11/detail/internals-inl.h
     include/pybind11/detail/internals.h
+    include/pybind11/detail/native_enum_data-inl.h
     include/pybind11/detail/native_enum_data.h
     include/pybind11/detail/pybind11_namespace_macros.h
     include/pybind11/detail/struct_smart_holder.h
