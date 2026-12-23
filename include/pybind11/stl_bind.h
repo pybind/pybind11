@@ -685,6 +685,8 @@ struct items_view {
     virtual size_t len() = 0;
     virtual iterator iter() = 0;
     virtual ~items_view() = default;
+    // Added after the destructor to keep the earlier vtable slots unchanged.
+    virtual bool contains(const handle &item) = 0;
 };
 
 template <typename Map>
@@ -715,8 +717,118 @@ struct ItemsViewImpl : public detail::items_view {
     explicit ItemsViewImpl(Map &map) : map(map) {}
     size_t len() override { return map.size(); }
     iterator iter() override { return make_iterator(map.begin(), map.end()); }
+    bool contains(const handle &item) override {
+        if (!isinstance<tuple>(item) || pybind11::len(item) != 2) {
+            return false;
+        }
+        auto key_value = reinterpret_borrow<tuple>(item);
+        auto it = map.end();
+        try {
+            it = map.find(key_value[0].template cast<typename Map::key_type>());
+        } catch (const cast_error &) {
+            return false;
+        }
+        if (it == map.end()) {
+            return false;
+        }
+        // The iterator is not used after this point; the comparison can run Python code.
+        auto value = reinterpret_steal<object>(make_caster<typename Map::mapped_type>::cast(
+            it->second, return_value_policy::reference, handle()));
+        return value.equal(key_value[1]);
+    }
     Map &map;
 };
+
+// The set operations below follow collections.abc.Set: they use membership tests where they
+// can, so only the items of a result are hashed. Each loop runs over a copy of its iterable,
+// because the loop body can run Python code that changes the map.
+
+inline bool view_is_abc_set(handle obj) {
+    // The exact check skips the import for the common case.
+    return PyAnySet_Check(obj.ptr()) != 0
+           || isinstance(obj, module_::import("collections.abc").attr("Set"));
+}
+
+inline void view_add(set &result, handle item) {
+    if (!result.add(item)) {
+        throw error_already_set();
+    }
+}
+
+// The items of `iterable` for which the membership test in `container` gives `present`.
+inline set view_filter(const object &iterable, handle container, bool present) {
+    set result;
+    for (handle item : list(iterable)) {
+        if (container.contains(item) == present) {
+            view_add(result, item);
+        }
+    }
+    return result;
+}
+
+// True if the membership test in `container` gives `present` for each item of `iterable`.
+inline bool view_all(const object &iterable, handle container, bool present) {
+    for (handle item : list(iterable)) {
+        if (container.contains(item) != present) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline object view_compare(const object &view, const object &other, int op) {
+    if (!view_is_abc_set(other)) {
+        return reinterpret_borrow<object>(Py_NotImplemented);
+    }
+    bool swap = op == Py_GT || op == Py_GE;
+    const object &subset = swap ? other : view;
+    const object &superset = swap ? view : other;
+    size_t a = len(subset);
+    size_t b = len(superset);
+    bool sizes_ok = op == Py_EQ ? a == b : (op == Py_LE || op == Py_GE) ? a <= b : a < b;
+    return bool_(sizes_ok && view_all(subset, superset, true));
+}
+
+inline set view_union(const object &view, const object &other) {
+    return set(list(view) + list(other));
+}
+
+// An iterable that is not a set has no usable membership test (it can be an iterator).
+inline object view_as_set(const object &other) {
+    return view_is_abc_set(other) ? other : object(set(other));
+}
+
+inline set view_symmetric_difference(const object &view, const object &other) {
+    object rhs = view_as_set(other);
+    set result = view_filter(view, rhs, false);
+    for (handle item : list(rhs)) {
+        if (!view.contains(item)) {
+            view_add(result, item);
+        }
+    }
+    return result;
+}
+
+// Set operations for KeysView / ItemsView. Like dict views, the results are plain sets.
+template <typename View>
+void add_view_set_operations(class_<View> &cl) {
+    using O = const object &;
+    cl.def("__and__", [](O view, O other) { return view_filter(other, view, true); });
+    cl.def("__rand__", [](O view, O other) { return view_filter(other, view, true); });
+    cl.def("__or__", &view_union);
+    cl.def("__ror__", &view_union);
+    cl.def("__sub__",
+           [](O view, O other) { return view_filter(view, view_as_set(other), false); });
+    cl.def("__rsub__", [](O view, O other) { return view_filter(other, view, false); });
+    cl.def("__xor__", &view_symmetric_difference);
+    cl.def("__rxor__", &view_symmetric_difference);
+    cl.def("__eq__", [](O view, O other) { return view_compare(view, other, Py_EQ); });
+    cl.def("__lt__", [](O view, O other) { return view_compare(view, other, Py_LT); });
+    cl.def("__le__", [](O view, O other) { return view_compare(view, other, Py_LE); });
+    cl.def("__gt__", [](O view, O other) { return view_compare(view, other, Py_GT); });
+    cl.def("__ge__", [](O view, O other) { return view_compare(view, other, Py_GE); });
+    cl.def("isdisjoint", [](O view, O other) { return view_all(other, view, false); });
+}
 
 inline str format_message_key_error_key_object(handle py_key) {
     str message = "pybind11::bind_map key";
@@ -775,6 +887,9 @@ class_<Map, holder_type> bind_map(handle scope, const std::string &name, Args &&
 
     Class_ cl(scope, name.c_str(), pybind11::module_local(local), std::forward<Args>(args)...);
 
+    // Registration makes isinstance() work, also for views from other modules
+    auto abc = module_::import("collections.abc");
+
     // Wrap KeysView if it wasn't already wrapped
     if (!detail::get_type_info(typeid(KeysView))) {
         class_<KeysView> keys_view(scope, "KeysView", pybind11::module_local(local));
@@ -784,6 +899,8 @@ class_<Map, holder_type> bind_map(handle scope, const std::string &name, Args &&
                       keep_alive<0, 1>() /* Essential: keep view alive while iterator exists */
         );
         keys_view.def("__contains__", &KeysView::contains);
+        detail::add_view_set_operations(keys_view);
+        abc.attr("KeysView").attr("register")(keys_view);
     }
     // Similarly for ValuesView:
     if (!detail::get_type_info(typeid(ValuesView))) {
@@ -793,6 +910,7 @@ class_<Map, holder_type> bind_map(handle scope, const std::string &name, Args &&
                         &ValuesView::iter,
                         keep_alive<0, 1>() /* Essential: keep view alive while iterator exists */
         );
+        abc.attr("ValuesView").attr("register")(values_view);
     }
     // Similarly for ItemsView:
     if (!detail::get_type_info(typeid(ItemsView))) {
@@ -802,6 +920,9 @@ class_<Map, holder_type> bind_map(handle scope, const std::string &name, Args &&
                        &ItemsView::iter,
                        keep_alive<0, 1>() /* Essential: keep view alive while iterator exists */
         );
+        items_view.def("__contains__", &ItemsView::contains);
+        detail::add_view_set_operations(items_view);
+        abc.attr("ItemsView").attr("register")(items_view);
     }
 
     cl.def(init<>());

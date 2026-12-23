@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections.abc
 import sys
 
 import pytest
@@ -228,6 +229,61 @@ def test_map_string_double():
     assert list(values) == [1, 2.5, -1]
     assert list(items) == [("a", 1), ("b", 2.5), ("c", -1)]
 
+
+def test_map_view_set_operations():
+    mm = m.MapStringDouble()
+    mm["a"] = 1
+    mm["b"] = 2.5
+    keys = mm.keys()
+    items = mm.items()
+
+    assert keys & {"a", "c"} == {"a"}
+    assert keys | {"c"} == {"a", "b", "c"}
+    assert keys - {"a"} == {"b"}
+    assert keys ^ {"a", "c"} == {"b", "c"}
+    assert {"a", "c"} & keys == {"a"}
+    assert {"c"} | keys == {"a", "b", "c"}
+    assert {"a", "c"} - keys == {"c"}
+    assert {"a", "c"} ^ keys == {"b", "c"}
+    assert isinstance(keys & {"a"}, set)
+    # Like dict views, any iterable is accepted
+    assert keys & ["a", "c"] == {"a"}
+    assert ["a", "c"] - keys == {"c"}
+    assert keys & keys == {"a", "b"}
+
+    assert keys == {"a", "b"}
+    assert {"a", "b"} == keys
+    assert keys == mm.keys()
+    assert keys != {"a"}
+    assert keys != ["a", "b"]
+    assert keys <= {"a", "b"}
+    assert keys < {"a", "b", "c"}
+    assert keys >= {"a"}
+    assert keys > {"a"}
+    assert not keys < {"a", "b"}
+    assert {"a"} < keys
+    assert keys <= mm.keys()
+    assert keys.isdisjoint({"c"})
+    assert not keys.isdisjoint(["a"])
+    with pytest.raises(TypeError):
+        _ = keys & 1
+    with pytest.raises(TypeError):
+        _ = keys < ["a", "b", "c"]
+
+    assert items & {("a", 1.0), ("c", 3.0)} == {("a", 1.0)}
+    assert items | {("c", 3.0)} == {("a", 1.0), ("b", 2.5), ("c", 3.0)}
+    assert items - {("a", 1.0)} == {("b", 2.5)}
+    assert items ^ {("a", 1.0)} == {("b", 2.5)}
+    assert {("a", 1.0)} - items == set()
+    assert items == {("a", 1.0), ("b", 2.5)}
+    assert items == dict(mm.items()).items()
+    assert items > {("a", 1.0)}
+    assert items.isdisjoint({("a", 2.0)})
+
+    # Results are snapshots, the views stay live
+    mm["c"] = -1
+    assert keys & {"a", "c"} == {"a", "c"}
+
     um = m.UnorderedMapStringDouble()
     um["ua"] = 1.1
     um["ub"] = 2.6
@@ -237,6 +293,96 @@ def test_map_string_double():
     assert sorted(um.items()) == [("ua", 1.1), ("ub", 2.6)]
     assert list(zip(um.keys(), um.values())) == list(um.items())
     assert "UnorderedMapStringDouble" in str(um)
+
+
+def test_map_items_view_unhashable_values():
+    # Like dict views, membership-based operations must not hash the items
+    mm = m.MapIntObject()
+    mm[1] = []
+    items = mm.items()
+    same = {1: []}.items()
+
+    assert items == same
+    assert same == items
+    assert items == mm.items()
+    assert (items != same) is False
+    assert items != {1: [0]}.items()
+    assert items <= same
+    assert items < {1: [], 2: 3}.items()
+    assert not items < same
+    assert items >= same
+    assert items > {}.items()
+    assert not items > same
+    assert items.isdisjoint([(2, [])])
+    assert not items.isdisjoint([(1, [])])
+    assert items & [(2, [])] == set()
+    assert [(2, [])] & items == set()
+    with pytest.raises(TypeError):
+        _ = items & [(1, [])]
+    with pytest.raises(TypeError):
+        _ = items | [(2, 3)]
+    with pytest.raises(TypeError):
+        _ = items < [(1, [])]
+
+    # Only the items in the result are hashed
+    assert items ^ mm.items() == set()
+    assert items - mm.items() == set()
+    with pytest.raises(TypeError):
+        _ = items & mm.items()
+    mm[2] = []
+    with pytest.raises(TypeError):
+        _ = items & mm.items()
+
+
+def test_map_view_abc():
+    mm = m.MapIntObject()
+    mm[1] = "a"
+    assert isinstance(mm.keys(), collections.abc.KeysView)
+    assert isinstance(mm.values(), collections.abc.ValuesView)
+    assert isinstance(mm.items(), collections.abc.ItemsView)
+
+    items = mm.items()
+    assert (1, "a") in items
+    assert (1, "b") not in items
+    assert (2, "a") not in items
+    assert ("x", "a") not in items
+    assert (1,) not in items
+    assert 1 not in items
+
+
+def test_map_view_mutation_during_set_operations():
+    mm = m.MapIntObject()
+
+    class Eraser:
+        def __eq__(self, other):
+            for k in list(mm):
+                del mm[k]
+            return True
+
+        def __hash__(self):
+            for k in list(mm):
+                del mm[k]
+            return 0
+
+    def fill():
+        for i in range(50):
+            mm[i] = Eraser()
+        return dict.fromkeys(range(50), 0).items()
+
+    for op in (
+        lambda a, b: a == b,
+        lambda a, b: b == a,
+        lambda a, b: a <= b,
+        lambda a, b: a >= b,
+        lambda a, b: a.isdisjoint(b),
+        lambda a, b: a & b,
+        lambda a, b: a | b,
+        lambda a, b: a - b,
+        lambda a, b: a ^ b,
+        lambda a, _: a ^ mm.items(),
+    ):
+        # Must not crash; the result is not specified
+        op(mm.items(), fill())
 
 
 def test_map_string_double_const():
