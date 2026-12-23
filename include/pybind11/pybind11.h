@@ -135,7 +135,6 @@ constexpr typename ReadableFunctionSignature<cast_in, cast_out, Return>::sig_typ
 template <typename cast_in, typename cast_out, typename Return>
 constexpr typename ReadableFunctionSignature<cast_in, cast_out, Return>::types_type
     ReadableFunctionSignature<cast_in, cast_out, Return>::kTypes;
-
 #    endif
 #endif
 
