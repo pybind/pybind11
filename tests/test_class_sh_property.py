@@ -220,6 +220,8 @@ def test_non_smart_holder_member_type_with_smart_holder_owner_aliases_member_mul
 
 ClassicFieldGetInt = "(self: m.class_sh_property.ClassicField) -> int"
 ClassicFieldSetInt = "(self: m.class_sh_property.ClassicField, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
+ClassicOuterGetField = "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField"
+ClassicOuterSetField = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField) -> None"
 ClassicOuterGetFieldNullable = "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField | None"
 ClassicOuterSetFieldNullable = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField | None) -> None"
 FieldGetInt = "(self: m.class_sh_property.Field) -> int"
@@ -246,10 +248,22 @@ def test_docstring(doc):
     assert doc(m.ClassicOuter.m_mptr_readwrite.fget) == ClassicOuterGetFieldNullable
     assert doc(m.ClassicOuter.m_mptr_readwrite.fset) == ClassicOuterSetFieldNullable
 
+    assert doc(m.ClassicOuter.m_mptr_property_nullable.fget) == ClassicOuterGetFieldNullable
+    assert doc(m.ClassicOuter.m_mptr_property_nullable.fset) == ClassicOuterSetFieldNullable
+
+    assert doc(m.ClassicOuter.m_mptr_property.fget) == ClassicOuterGetField
+    assert doc(m.ClassicOuter.m_mptr_property.fset) == ClassicOuterSetField
+
     assert doc(m.ClassicOuter.m_cptr_readonly.fget) == ClassicOuterGetFieldNullable
 
     assert doc(m.ClassicOuter.m_cptr_readwrite.fget) == ClassicOuterGetFieldNullable
     assert doc(m.ClassicOuter.m_cptr_readwrite.fset) == ClassicOuterSetFieldNullable
+
+    assert doc(m.ClassicOuter.m_cptr_property_nullable.fget) == ClassicOuterGetFieldNullable
+    assert doc(m.ClassicOuter.m_cptr_property_nullable.fset) == ClassicOuterSetFieldNullable
+
+    assert doc(m.ClassicOuter.m_cptr_property.fget) == ClassicOuterGetField
+    assert doc(m.ClassicOuter.m_cptr_property.fset) == ClassicOuterSetField
 
     # Smart holder
     assert doc(m.Field.num.fget) == FieldGetInt
@@ -265,23 +279,59 @@ def test_docstring(doc):
     assert doc(m.Outer.m_mptr_readwrite.fget) == OuterGetFieldNullable
     assert doc(m.Outer.m_mptr_readwrite.fset) == OuterSetFieldNullable
 
+    assert doc(m.Outer.m_mptr_property_nullable.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_mptr_property_nullable.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_mptr_property.fget) == OuterGetField
+    assert doc(m.Outer.m_mptr_property.fset) == OuterSetField
+
     assert doc(m.Outer.m_cptr_readonly.fget) == OuterGetFieldNullable
 
     assert doc(m.Outer.m_cptr_readwrite.fget) == OuterGetFieldNullable
     assert doc(m.Outer.m_cptr_readwrite.fset) == OuterSetFieldNullable
 
+    assert doc(m.Outer.m_cptr_property_nullable.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_cptr_property_nullable.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_cptr_property.fget) == OuterGetField
+    assert doc(m.Outer.m_cptr_property.fset) == OuterSetField
+
     assert doc(m.Outer.m_uqmp_readwrite.fget) == OuterGetFieldNullable
     assert doc(m.Outer.m_uqmp_readwrite.fset) == OuterSetFieldNullable
 
+    assert doc(m.Outer.m_uqmp_property_nullable.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_uqmp_property_nullable.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_uqmp_property.fget) == OuterGetField
+    assert doc(m.Outer.m_uqmp_property.fset) == OuterSetField
+
     assert doc(m.Outer.m_uqcp_readwrite.fget) == OuterGetFieldNullable
     assert doc(m.Outer.m_uqcp_readwrite.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_uqcp_property_nullable.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_uqcp_property_nullable.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_uqcp_property.fget) == OuterGetField
+    assert doc(m.Outer.m_uqcp_property.fset) == OuterSetField
 
     assert doc(m.Outer.m_shmp_readonly.fget) == OuterGetFieldNullable
 
     assert doc(m.Outer.m_shmp_readwrite.fget) == OuterGetFieldNullable
     assert doc(m.Outer.m_shmp_readwrite.fset) == OuterSetFieldNullable
 
+    assert doc(m.Outer.m_shmp_property_nullable.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_shmp_property_nullable.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_shmp_property.fget) == OuterGetField
+    assert doc(m.Outer.m_shmp_property.fset) == OuterSetField
+
     assert doc(m.Outer.m_shcp_readonly.fget) == OuterGetFieldNullable
 
     assert doc(m.Outer.m_shcp_readwrite.fget) == OuterGetFieldNullable
     assert doc(m.Outer.m_shcp_readwrite.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_shcp_property_nullable.fget) == OuterGetFieldNullable
+    assert doc(m.Outer.m_shcp_property_nullable.fset) == OuterSetFieldNullable
+
+    assert doc(m.Outer.m_shcp_property.fget) == OuterGetField
+    assert doc(m.Outer.m_shcp_property.fset) == OuterSetField
