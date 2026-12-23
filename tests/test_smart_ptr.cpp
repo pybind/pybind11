@@ -11,6 +11,8 @@
 #include "object.h"
 #include "pybind11_tests.h"
 
+#include <stdexcept>
+
 // This breaks on PYBIND11_DECLARE_HOLDER_TYPE
 PYBIND11_WARNING_DISABLE_GCC("-Wpedantic")
 
@@ -472,6 +474,28 @@ public:
     T *get() const { return ptr_; }
 };
 
+// test_holder_ctor_throws_in_old_style_init
+class RejectsNegative {
+public:
+    explicit RejectsNegative(int value) : value_(value) {}
+    void add_ref() {
+        if (value_ < 0) {
+            throw std::runtime_error("negative value");
+        }
+        ++ref_count_;
+    }
+    void release() {
+        if (--ref_count_ == 0) {
+            delete this;
+        }
+    }
+    int value() const { return value_; }
+
+private:
+    int value_;
+    int ref_count_ = 0;
+};
+
 } // namespace
 
 // ref<T> is a wrapper for 'Object' which uses intrusive reference counting
@@ -820,6 +844,16 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<RetainNotifier, PyRetainNotifier, notifying_intrusive_ptr<RetainNotifier>>(
         m, "RetainNotifier")
         .def(py::init<>());
+
+    // test_holder_ctor_throws_in_old_style_init
+    py::class_<RejectsNegative, notifying_intrusive_ptr<RejectsNegative>> rejects_negative(
+        m, "RejectsNegative");
+    ignoreOldStyleInitWarnings([&rejects_negative]() {
+        rejects_negative.def("__init__", [](RejectsNegative &self, int value) {
+            new (&self) RejectsNegative(value);
+        });
+    });
+    rejects_negative.def("value", &RejectsNegative::value);
 
     // test_custom_holder_with_handle_bound_child
     py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");

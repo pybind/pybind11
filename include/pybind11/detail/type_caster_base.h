@@ -232,6 +232,8 @@ PYBIND11_WARNING_PUSH
 PYBIND11_WARNING_DISABLE_GCC("-Wredundant-decls")
 // also forward-declared in pytypes.h
 bool isinstance_generic(handle obj, const std::type_info &tp);
+// also forward-declared in trampoline_self_life_support.h
+bool deregister_instance(instance *self, void *valptr, const type_info *tinfo);
 PYBIND11_WARNING_POP
 
 /// RAII helper preserving lazy value allocation for a constructor chain containing a deprecated
@@ -269,6 +271,11 @@ public:
             inst_->old_style_init_active = was_active_;
             for (auto &slot : empty_slots_) {
                 if (!slot.holder_constructed() && slot.value_ptr() != nullptr) {
+                    // A holder constructor that threw can leave the value registered.
+                    if (slot.instance_registered()) {
+                        deregister_instance(inst_, slot.value_ptr(), slot.type);
+                        slot.set_instance_registered(false);
+                    }
                     slot.type->dealloc(slot); // Frees the storage and nulls the value pointer.
                 }
             }
@@ -360,14 +367,6 @@ private:
 // Forward declarations
 void keep_alive_impl(handle nurse, handle patient);
 PyObject *make_new_instance(PyTypeObject *type);
-
-PYBIND11_WARNING_PUSH
-PYBIND11_WARNING_DISABLE_GCC("-Wredundant-decls")
-
-// PYBIND11:REMINDER: Needs refactoring of existing pybind11 code.
-bool deregister_instance(instance *self, void *valptr, const type_info *tinfo);
-
-PYBIND11_WARNING_POP
 
 PYBIND11_NAMESPACE_BEGIN(smart_holder_type_caster_support)
 
