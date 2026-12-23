@@ -35,10 +35,17 @@ if(PYBIND11_VERSION_PATCH MATCHES [[\.([a-zA-Z0-9]+)$]])
 endif()
 string(REGEX MATCH "^[0-9]+" PYBIND11_VERSION_PATCH "${PYBIND11_VERSION_PATCH}")
 
+set(_pybind11_project_extra_args)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3")
+  list(APPEND _pybind11_project_extra_args SPDX_LICENSE "BSD-3-Clause")
+endif()
+
 project(
   pybind11
   LANGUAGES CXX
-  VERSION "${PYBIND11_VERSION_MAJOR}.${PYBIND11_VERSION_MINOR}.${PYBIND11_VERSION_PATCH}")
+  VERSION "${PYBIND11_VERSION_MAJOR}.${PYBIND11_VERSION_MINOR}.${PYBIND11_VERSION_PATCH}"
+          ${_pybind11_project_extra_args})
+unset(_pybind11_project_extra_args)
 
 # Standard includes
 include(GNUInstallDirs)
@@ -329,6 +336,10 @@ if(NOT TARGET pybind11_headers)
   add_library(pybind11_headers INTERFACE)
   add_library(pybind11::pybind11_headers ALIAS pybind11_headers) # to match exported target
   add_library(pybind11::headers ALIAS pybind11_headers) # easier to use/remember
+
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.1")
+    set_property(TARGET pybind11_headers PROPERTY SPDX_LICENSE "BSD-3-Clause")
+  endif()
 
   target_include_directories(
     pybind11_headers ${pybind11_system} INTERFACE $<BUILD_INTERFACE:${pybind11_INCLUDE_DIR}>
