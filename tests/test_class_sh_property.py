@@ -220,13 +220,13 @@ def test_non_smart_holder_member_type_with_smart_holder_owner_aliases_member_mul
 
 ClassicFieldGetInt = "(self: m.class_sh_property.ClassicField) -> int"
 ClassicFieldSetInt = "(self: m.class_sh_property.ClassicField, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
-ClassicOuterGetFieldNullable = (
-    "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField | None"
-)
+ClassicOuterGetFieldNullable = "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField | None"
 ClassicOuterSetFieldNullable = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField | None) -> None"
 FieldGetInt = "(self: m.class_sh_property.Field) -> int"
 FieldSetInt = "(self: m.class_sh_property.Field, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
-OuterGetFieldNullable = "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field | None"
+OuterGetFieldNullable = (
+    "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field | None"
+)
 OuterSetFieldNullable = (
     "(self: m.class_sh_property.Outer, arg0: m.class_sh_property.Field | None) -> None"
 )
