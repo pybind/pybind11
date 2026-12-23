@@ -844,7 +844,7 @@ TEST_SUBMODULE(stl, m) {
     py::class_<Issue5558Base>(m, "Issue5558Base").def(py::init<>());
     py::class_<Issue5558Derived, Issue5558Base>(m, "Issue5558Derived")
         .def(py::init<>())
-        .def("__getitem__", [](Issue5558Derived &, py::object) -> py::object {
+        .def("__getitem__", [](Issue5558Derived &, const py::object &) -> py::object {
             throw py::key_error("map-like: no integer keys");
         });
     m.def("issue_5558_overload",
