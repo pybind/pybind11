@@ -64,12 +64,13 @@ endforeach()
 execute_process(
   COMMAND
     "${PYTHON}" -c
-    "import sys, sysconfig; print('%d.%d' % sys.version_info[:2]); print(sys.implementation.name + (getattr(sys, 'abiflags', '') or ('t' if sysconfig.get_config_var('Py_GIL_DISABLED') else '')))"
+    "import sys, sysconfig; print('%d.%d' % sys.version_info[:2]); print('%d.%d.%d' % sys.version_info[:3]); print(sys.implementation.name + (getattr(sys, 'abiflags', '') or ('t' if sysconfig.get_config_var('Py_GIL_DISABLED') else '')))"
   OUTPUT_VARIABLE python_info
   OUTPUT_STRIP_TRAILING_WHITESPACE)
 string(REGEX REPLACE "[\r\n]+" ";" python_info "${python_info}")
 list(GET python_info 0 version)
-list(GET python_info 1 implementation)
+list(GET python_info 1 full_version)
+list(GET python_info 2 implementation)
 
 if(MODE STREQUAL "installed")
   set(mode_args "-DCMAKE_PREFIX_PATH=${INSTALL_DIR}")
@@ -80,6 +81,10 @@ endif()
 set(exe_args "-DPYTHON_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
 run_configure("${MODE} PYTHON_EXECUTABLE" ${MODE}_exe ${mode_args} ${exe_args})
 run_configure("${MODE} PYTHON_EXECUTABLE (reconfigure)" ${MODE}_exe)
+
+# A normal variable in a subdirectory must also be visible in the parent project
+run_configure("${MODE} nested PYTHON_EXECUTABLE" ${MODE}_nested ${mode_args}
+              "-DNESTED_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
 
 # The outputs of the first run must not be used as inputs for the next run.
 run_configure("${MODE} Python_EXECUTABLE" ${MODE}_new ${mode_args} "-DPython_EXECUTABLE=${PYTHON}")
@@ -106,6 +111,16 @@ if(implementation STREQUAL "cpython")
   endif()
   run_configure("${MODE} PYBIND11_PYTHON_VERSION" ${MODE}_version ${mode_args}
                 "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
+  # A different version starts a new search, but does not replace an interpreter from the user
+  get_filename_component(venv_dir "${venv_python}" DIRECTORY)
+  set(ENV{VIRTUAL_ENV} "${WORK_DIR}/venv")
+  run_configure(
+    "${MODE} PYBIND11_PYTHON_VERSION (changed)" ${MODE}_version
+    "-DPYBIND11_PYTHON_VERSION=${full_version}" -DPython_FIND_VIRTUALENV=ONLY
+    "-DEXPECTED_DIR=${venv_dir}")
+  unset(ENV{VIRTUAL_ENV})
+  run_configure("${MODE} PYTHON_EXECUTABLE (version changed)" ${MODE}_exe
+                "-DPYBIND11_PYTHON_VERSION=${version}")
   # As in classic mode, this is a minimum if there is no exact match. An unsupported version
   # must not be selected, even if it is installed.
   if(NOT WIN32)

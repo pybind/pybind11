@@ -9,6 +9,15 @@ if(DEFINED EXPECTED_EXECUTABLE AND NOT PYTHON_EXECUTABLE STREQUAL EXPECTED_EXECU
   message(FATAL_ERROR "PYTHON_EXECUTABLE is '${PYTHON_EXECUTABLE}', not '${EXPECTED_EXECUTABLE}'")
 endif()
 
+if(DEFINED EXPECTED_DIR)
+  get_filename_component(python_dir "${PYTHON_EXECUTABLE}" DIRECTORY)
+  get_filename_component(python_dir "${python_dir}" REALPATH)
+  get_filename_component(expected_dir "${EXPECTED_DIR}" REALPATH)
+  if(NOT python_dir STREQUAL expected_dir)
+    message(FATAL_ERROR "PYTHON_EXECUTABLE is '${PYTHON_EXECUTABLE}', not in '${EXPECTED_DIR}'")
+  endif()
+endif()
+
 foreach(var IN ITEMS PYTHON_EXECUTABLE PYTHON_INCLUDE_DIRS PYTHON_VERSION PYTHON_VERSION_MAJOR
                      PYTHON_VERSION_MINOR PYTHON_MODULE_EXTENSION)
   if("${${var}}" STREQUAL "")

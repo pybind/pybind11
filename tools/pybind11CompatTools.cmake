@@ -9,6 +9,23 @@ message(
 
 # --------------------- Inputs -------------------------
 
+# FindPython caches the artifacts that it finds (Python_ARTIFACTS_INTERACTIVE), and does not search
+# again if they are set. If the requested version changes, remove the values that are the result of
+# a search (also a failed one), but keep the values from the user.
+set(_pybind11_compat_artifacts PYTHON_EXECUTABLE Python_EXECUTABLE Python_LIBRARY
+                               Python_SABI_LIBRARY Python_INCLUDE_DIR)
+if(NOT "${PYBIND11_PYTHON_VERSION}" STREQUAL "${_PYBIND11_COMPAT_VERSION_LAST}")
+  foreach(_pybind11_var IN LISTS _pybind11_compat_artifacts)
+    if("$CACHE{${_pybind11_var}}" STREQUAL "${_PYBIND11_COMPAT_FOUND_${_pybind11_var}}"
+       OR "$CACHE{${_pybind11_var}}" MATCHES "-NOTFOUND$")
+      unset(${_pybind11_var} CACHE)
+    endif()
+  endforeach()
+endif()
+set(_PYBIND11_COMPAT_VERSION_LAST
+    "${PYBIND11_PYTHON_VERSION}"
+    CACHE INTERNAL "PYBIND11_PYTHON_VERSION during the last CMake run")
+
 # The value exported by the previous run (the interpreter that pybind11NewTools.cmake recorded)
 # is an output, not a request from the user.
 set(_pybind11_compat_input "")
@@ -35,15 +52,20 @@ elseif(
   PYTHON_EXECUTABLE
   AND NOT _PYBIND11_CROSSCOMPILING
   AND NOT Python_EXECUTABLE
-  AND EXISTS "${PYTHON_EXECUTABLE}"
-  AND "${PYBIND11_PYTHON_VERSION}" STREQUAL "${_PYBIND11_COMPAT_VERSION_LAST}")
+  AND EXISTS "${PYTHON_EXECUTABLE}")
   # Keep the interpreter from the previous run. A new search can reject it (for example, if
   # it is free-threaded) and select a different one.
   set(Python_EXECUTABLE "${PYTHON_EXECUTABLE}")
 endif()
-set(_PYBIND11_COMPAT_VERSION_LAST
-    "${PYBIND11_PYTHON_VERSION}"
-    CACHE INTERNAL "PYBIND11_PYTHON_VERSION during the last CMake run")
+
+# Artifacts that are not set, or that a previous search found
+set(_pybind11_compat_searched "")
+foreach(_pybind11_var IN LISTS _pybind11_compat_artifacts)
+  if(NOT ${_pybind11_var} OR "${${_pybind11_var}}" STREQUAL
+                             "${_PYBIND11_COMPAT_FOUND_${_pybind11_var}}")
+    list(APPEND _pybind11_compat_searched ${_pybind11_var})
+  endif()
+endforeach()
 
 # Classic mode prefers this version, but also accepts a newer one
 set(_pybind11_preferred_version "${PYBIND11_PYTHON_VERSION}")
@@ -93,9 +115,22 @@ _pybind11_compat_export(PYTHON_VERSION "${Python_VERSION}")
 _pybind11_compat_export(PYTHON_VERSION_MAJOR "${Python_VERSION_MAJOR}")
 _pybind11_compat_export(PYTHON_VERSION_MINOR "${Python_VERSION_MINOR}")
 
-if(Python_EXECUTABLE AND NOT "${PYTHON_EXECUTABLE}" STREQUAL "${Python_EXECUTABLE}")
+# A normal variable can hide the cached value, so check both
+if(Python_EXECUTABLE AND NOT ("${PYTHON_EXECUTABLE}" STREQUAL "${Python_EXECUTABLE}"
+                              AND "$CACHE{PYTHON_EXECUTABLE}" STREQUAL "${Python_EXECUTABLE}"))
   _pybind11_compat_export(PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
 endif()
+
+# Record the search results for the next run
+foreach(_pybind11_var IN LISTS _pybind11_compat_artifacts)
+  if(_pybind11_var IN_LIST _pybind11_compat_searched)
+    set(_PYBIND11_COMPAT_FOUND_${_pybind11_var}
+        "$CACHE{${_pybind11_var}}"
+        CACHE INTERNAL "Result of the last Python search")
+  else()
+    unset(_PYBIND11_COMPAT_FOUND_${_pybind11_var} CACHE)
+  endif()
+endforeach()
 
 set(PYTHON_INCLUDE_DIR "${Python_INCLUDE_DIR}")
 set(PYTHON_LIBRARY "${Python_LIBRARY}")
