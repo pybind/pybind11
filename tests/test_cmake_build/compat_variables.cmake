@@ -31,6 +31,7 @@ function(run_configure label name)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/compat_variables" -B
             "${WORK_DIR}/${name}" ${configure_args} ${ARGN}
+    WORKING_DIRECTORY "${WORK_DIR}"
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE output)
@@ -81,6 +82,12 @@ endif()
 set(exe_args "-DPYTHON_EXECUTABLE=${venv_python}" "-DEXPECTED_EXECUTABLE=${venv_python}")
 run_configure("${MODE} PYTHON_EXECUTABLE" ${MODE}_exe ${mode_args} ${exe_args})
 run_configure("${MODE} PYTHON_EXECUTABLE (reconfigure)" ${MODE}_exe)
+
+# As in classic mode, a relative path from the command line is relative to the working directory
+file(RELATIVE_PATH relative_python "${WORK_DIR}" "${venv_python}")
+get_filename_component(venv_dir "${venv_python}" DIRECTORY)
+run_configure("${MODE} relative PYTHON_EXECUTABLE" ${MODE}_relative ${mode_args}
+              "-DPYTHON_EXECUTABLE=${relative_python}" "-DEXPECTED_DIR=${venv_dir}")
 
 # A normal variable in a subdirectory must also be visible in the parent project
 run_configure("${MODE} nested PYTHON_EXECUTABLE" ${MODE}_nested ${mode_args}
@@ -164,8 +171,19 @@ if(implementation STREQUAL "cpython")
                   "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
   endif()
 
+  # An interpreter that a search found must not stop a new search. With add_subdirectory,
+  # FindPython keeps Python_EXECUTABLE in the cache (in all modes).
+  if(NOT WIN32 AND MODE STREQUAL "installed")
+    file(WRITE "${WORK_DIR}/root/bin/python3"
+         "#!/bin/sh\nexec '${PYTHON}' '${new_dir}/new.py' \"$@\"\n")
+    execute_process(COMMAND chmod +x "${WORK_DIR}/root/bin/python3")
+    run_configure("${MODE} Python_ROOT_DIR" ${MODE}_root ${mode_args}
+                  -DPython_FIND_VIRTUALENV=STANDARD)
+    run_configure("${MODE} Python_ROOT_DIR (changed)" ${MODE}_root
+                  "-DPython_ROOT_DIR=${WORK_DIR}/root" -DEXPECTED_VERSION=3.99)
+  endif()
+
   set(ENV{VIRTUAL_ENV} "${WORK_DIR}/venv")
-  get_filename_component(venv_dir "${venv_python}" DIRECTORY)
   run_configure(
     "${MODE} PYBIND11_PYTHON_VERSION (changed)" ${MODE}_version
     "-DPYBIND11_PYTHON_VERSION=${full_version}" -DPython_FIND_VIRTUALENV=ONLY

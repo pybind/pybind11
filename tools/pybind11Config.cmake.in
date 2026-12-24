@@ -77,7 +77,9 @@ if FindPython was not used first. With ``add_subdirectory``, the default is
 If you set ``PYBIND11_FINDPYTHON`` to ``COMPAT``, pybind11 uses FindPython with
 the classic names (``PYTHON_*`` vs. the new ``Python_*`` names). It reads
 ``PYTHON_EXECUTABLE`` and ``PYBIND11_PYTHON_VERSION``, and sets the classic
-output variables, such as ``PYTHON_INCLUDE_DIRS``. If you are changing your
+output variables, such as ``PYTHON_INCLUDE_DIRS``. This only applies if pybind11
+does the Python search; if FindPython was used first, the classic variables are
+not set. If you are changing your
 CMakeLists anyway, please just use the ``ON`` mode. A future release may default
 to ``ON``.
 

@@ -44,25 +44,51 @@ if(PYTHON_EXECUTABLE
 
   # FindPython ignores a relative path or a bare name
   if(NOT IS_ABSOLUTE "${_pybind11_compat_input}")
-    find_program(_pybind11_compat_program NAMES "${PYTHON_EXECUTABLE}")
-    if(_pybind11_compat_program)
-      set(_pybind11_compat_input "${_pybind11_compat_program}")
-    elseif(NOT Python_EXECUTABLE)
-      message(FATAL_ERROR "PYTHON_EXECUTABLE not found: ${PYTHON_EXECUTABLE}")
+    set(_pybind11_compat_type "")
+    if(DEFINED CACHE{PYTHON_EXECUTABLE})
+      get_property(
+        _pybind11_compat_type
+        CACHE PYTHON_EXECUTABLE
+        PROPERTY TYPE)
     endif()
-    unset(_pybind11_compat_program CACHE)
+    if(_pybind11_compat_type STREQUAL "UNINITIALIZED"
+       AND _pybind11_compat_input MATCHES "[/\\]"
+       AND "$CACHE{PYTHON_EXECUTABLE}" STREQUAL "${_pybind11_compat_input}")
+      # As in classic mode, a path from the command line is relative to the working directory.
+      # CMake converts it when the cache entry gets a type.
+      set(PYTHON_EXECUTABLE
+          "${_pybind11_compat_input}"
+          CACHE FILEPATH "Python interpreter")
+      if(EXISTS "$CACHE{PYTHON_EXECUTABLE}")
+        set(_pybind11_compat_input "$CACHE{PYTHON_EXECUTABLE}")
+      endif()
+    else()
+      find_program(_pybind11_compat_program NAMES "${_pybind11_compat_input}")
+      if(_pybind11_compat_program)
+        set(_pybind11_compat_input "${_pybind11_compat_program}")
+      endif()
+      unset(_pybind11_compat_program CACHE)
+    endif()
+    if(NOT IS_ABSOLUTE "${_pybind11_compat_input}" AND NOT Python_EXECUTABLE)
+      message(FATAL_ERROR "PYTHON_EXECUTABLE not found: ${_pybind11_compat_input}")
+    endif()
   endif()
 
   if(NOT Python_EXECUTABLE)
     set(Python_EXECUTABLE "${_pybind11_compat_input}")
+    set(_PYBIND11_COMPAT_EXECUTABLE_REQUESTED
+        ON
+        CACHE INTERNAL "PYTHON_EXECUTABLE is a request from the user")
   endif()
 elseif(
   PYTHON_EXECUTABLE
+  AND _PYBIND11_COMPAT_EXECUTABLE_REQUESTED
   AND NOT _PYBIND11_CROSSCOMPILING
   AND NOT Python_EXECUTABLE
   AND EXISTS "${PYTHON_EXECUTABLE}")
-  # Keep the interpreter from the previous run. A new search can reject it (for example, if
-  # it is free-threaded) and select a different one.
+  # Keep the interpreter that the user requested in a previous run. A new search can reject it
+  # (for example, if it is free-threaded) and select a different one. An interpreter that a
+  # search found is not kept, so that a change to the search (such as Python_ROOT_DIR) is used.
   set(Python_EXECUTABLE "${PYTHON_EXECUTABLE}")
 endif()
 
