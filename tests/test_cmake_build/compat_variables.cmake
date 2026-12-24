@@ -35,6 +35,13 @@ function(run_configure label name)
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE output)
+  if(expect_error)
+    if(result EQUAL 0 OR NOT output MATCHES "${expect_error}")
+      message(FATAL_ERROR "${label} did not fail with '${expect_error}':\n${output}")
+    endif()
+    message(STATUS "${label}: OK")
+    return()
+  endif()
   if(NOT result EQUAL 0)
     message(FATAL_ERROR "${label} failed:\n${output}")
   endif()
@@ -123,6 +130,14 @@ if(implementation STREQUAL "cpython")
   # An interpreter from the user is kept if the version changes
   run_configure("${MODE} PYTHON_EXECUTABLE (version changed)" ${MODE}_exe
                 "-DPYBIND11_PYTHON_VERSION=${version}")
+  # Old versions of FindPython cannot match a patch version, so pybind11 searches without it.
+  # The patch version is still a minimum.
+  if(CMAKE_VERSION VERSION_LESS 3.17.3)
+    set(expect_error "is older than PYBIND11_PYTHON_VERSION")
+    run_configure("${MODE} PYBIND11_PYTHON_VERSION (patch too new)" ${MODE}_patch ${mode_args}
+                  "-DPYBIND11_PYTHON_VERSION=${version}.999")
+    set(expect_error "")
+  endif()
   # As in classic mode, this is a minimum if there is no exact match. An unsupported version
   # must not be selected, even if it is installed.
   if(NOT WIN32)

@@ -108,14 +108,22 @@ endforeach()
 
 # Classic mode prefers this version, but also accepts a newer one
 set(_pybind11_preferred_version "${PYBIND11_PYTHON_VERSION}")
-# FindPython before CMake 3.17 only reads the major and minor version of the interpreter, so a
-# request with a patch version never matches.
-if(CMAKE_VERSION VERSION_LESS 3.17 AND _pybind11_preferred_version MATCHES "^([0-9]+\\.[0-9]+)\\.")
+# FindPython before CMake 3.17.3 only reads the major and minor version of the interpreter, so a
+# request with a patch version never matches. Search without it; the check is below.
+if(CMAKE_VERSION VERSION_LESS 3.17.3 AND _pybind11_preferred_version MATCHES
+                                         "^([0-9]+\\.[0-9]+)\\.")
   set(_pybind11_preferred_version "${CMAKE_MATCH_1}")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/pybind11NewTools.cmake")
 unset(_pybind11_preferred_version)
+
+if(PYBIND11_PYTHON_VERSION
+   AND Python_VERSION
+   AND Python_VERSION VERSION_LESS PYBIND11_PYTHON_VERSION)
+  message(FATAL_ERROR "Python ${Python_VERSION} (${Python_EXECUTABLE}) is older than "
+                      "PYBIND11_PYTHON_VERSION (${PYBIND11_PYTHON_VERSION}).")
+endif()
 
 # --------------------- Outputs -------------------------
 
