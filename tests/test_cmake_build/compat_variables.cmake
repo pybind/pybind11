@@ -88,6 +88,8 @@ file(RELATIVE_PATH relative_python "${WORK_DIR}" "${venv_python}")
 get_filename_component(venv_dir "${venv_python}" DIRECTORY)
 run_configure("${MODE} relative PYTHON_EXECUTABLE" ${MODE}_relative ${mode_args}
               "-DPYTHON_EXECUTABLE=${relative_python}" "-DEXPECTED_DIR=${venv_dir}")
+run_configure("${MODE} relative PYTHON_EXECUTABLE:FILEPATH" ${MODE}_relative_type ${mode_args}
+              "-DPYTHON_EXECUTABLE:FILEPATH=${relative_python}" "-DEXPECTED_DIR=${venv_dir}")
 
 # A normal variable in a subdirectory must also be visible in the parent project
 run_configure("${MODE} nested PYTHON_EXECUTABLE" ${MODE}_nested ${mode_args}
@@ -172,14 +174,24 @@ if(implementation STREQUAL "cpython")
   endif()
 
   # An interpreter that a search found must not stop a new search. With add_subdirectory,
-  # FindPython keeps Python_EXECUTABLE in the cache (in all modes).
-  if(NOT WIN32 AND MODE STREQUAL "installed")
+  # FindPython keeps Python_EXECUTABLE in the cache (in all modes). FindPython from CMake 3.15
+  # does not search again.
+  if(NOT WIN32
+     AND MODE STREQUAL "installed"
+     AND NOT CMAKE_VERSION VERSION_LESS 3.16)
     file(WRITE "${WORK_DIR}/root/bin/python3"
          "#!/bin/sh\nexec '${PYTHON}' '${new_dir}/new.py' \"$@\"\n")
     execute_process(COMMAND chmod +x "${WORK_DIR}/root/bin/python3")
     run_configure("${MODE} Python_ROOT_DIR" ${MODE}_root ${mode_args}
                   -DPython_FIND_VIRTUALENV=STANDARD)
     run_configure("${MODE} Python_ROOT_DIR (changed)" ${MODE}_root
+                  "-DPython_ROOT_DIR=${WORK_DIR}/root" -DEXPECTED_VERSION=3.99)
+
+    # This is also true after the user removes a request for an interpreter
+    run_configure("${MODE} PYTHON_EXECUTABLE (to remove)" ${MODE}_removed ${mode_args}
+                  "-DPYTHON_EXECUTABLE=${venv_python}" -DPython_FIND_VIRTUALENV=STANDARD)
+    run_configure("${MODE} PYTHON_EXECUTABLE (removed)" ${MODE}_removed -UPYTHON_EXECUTABLE)
+    run_configure("${MODE} PYTHON_EXECUTABLE (removed, Python_ROOT_DIR)" ${MODE}_removed
                   "-DPython_ROOT_DIR=${WORK_DIR}/root" -DEXPECTED_VERSION=3.99)
   endif()
 

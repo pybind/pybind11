@@ -51,11 +51,13 @@ if(PYTHON_EXECUTABLE
         CACHE PYTHON_EXECUTABLE
         PROPERTY TYPE)
     endif()
-    if(_pybind11_compat_type STREQUAL "UNINITIALIZED"
+    if(_pybind11_compat_type
+       AND NOT _pybind11_compat_type STREQUAL "INTERNAL"
        AND _pybind11_compat_input MATCHES "[/\\]"
        AND "$CACHE{PYTHON_EXECUTABLE}" STREQUAL "${_pybind11_compat_input}")
       # As in classic mode, a path from the command line is relative to the working directory.
-      # CMake converts it when the cache entry gets a type.
+      # CMake converts it when a cache entry without a type gets one.
+      set_property(CACHE PYTHON_EXECUTABLE PROPERTY TYPE UNINITIALIZED)
       set(PYTHON_EXECUTABLE
           "${_pybind11_compat_input}"
           CACHE FILEPATH "Python interpreter")
@@ -90,6 +92,9 @@ elseif(
   # (for example, if it is free-threaded) and select a different one. An interpreter that a
   # search found is not kept, so that a change to the search (such as Python_ROOT_DIR) is used.
   set(Python_EXECUTABLE "${PYTHON_EXECUTABLE}")
+elseif(NOT PYTHON_EXECUTABLE)
+  # The user removed the request
+  unset(_PYBIND11_COMPAT_EXECUTABLE_REQUESTED CACHE)
 endif()
 
 # Artifacts that are not set, or that a previous search found
@@ -103,6 +108,11 @@ endforeach()
 
 # Classic mode prefers this version, but also accepts a newer one
 set(_pybind11_preferred_version "${PYBIND11_PYTHON_VERSION}")
+# FindPython before CMake 3.17 only reads the major and minor version of the interpreter, so a
+# request with a patch version never matches.
+if(CMAKE_VERSION VERSION_LESS 3.17 AND _pybind11_preferred_version MATCHES "^([0-9]+\\.[0-9]+)\\.")
+  set(_pybind11_preferred_version "${CMAKE_MATCH_1}")
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/pybind11NewTools.cmake")
 unset(_pybind11_preferred_version)
