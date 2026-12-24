@@ -1017,3 +1017,26 @@ def test_issue_5558_getitem_without_len_is_not_a_sequence():
 
     with pytest.raises(TypeError, match="incompatible function arguments"):
         m.roundtrip_std_vector_int(GetItemOnly())
+
+    class OldStyleSequence:
+        # Old-style sequence protocol: integer __getitem__ ending in
+        # IndexError, but no __len__.
+        def __getitem__(self, index):
+            if index in (0, 1):
+                return index + 1
+            raise IndexError(index)
+
+    # std::deque/std::list only iterate, so they keep accepting this;
+    # std::vector/std::array call size() and must reject it cleanly.
+    assert m.roundtrip_std_deque_int(OldStyleSequence()) == [1, 2]
+    assert m.roundtrip_std_list_int(OldStyleSequence()) == [1, 2]
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.roundtrip_std_vector_int(OldStyleSequence())
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.load_array(OldStyleSequence())
+
+    # __len__ is a special method: an instance attribute does not count.
+    instance_len = OldStyleSequence()
+    instance_len.__len__ = lambda: 2
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.roundtrip_std_vector_int(instance_len)

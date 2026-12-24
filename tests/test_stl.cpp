@@ -850,4 +850,6 @@ TEST_SUBMODULE(stl, m) {
     m.def("issue_5558_overload",
           [](const std::vector<Issue5558Base> &) { return "vector<Issue5558Base>"; });
     m.def("issue_5558_overload", [](const Issue5558Derived &) { return "Issue5558Derived"; });
+    m.def("roundtrip_std_deque_int", [](const std::deque<int> &v) { return v; });
+    m.def("roundtrip_std_list_int", [](const std::list<int> &v) { return v; });
 }
