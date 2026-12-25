@@ -184,6 +184,32 @@ def test_conduit_with_empty_type_info_cache():
     assert home_planet.get_luggage(proxy) == "proxy"
 
 
+def test_conduit_capsule_for_another_type_is_rejected():
+    # The capsule name tells the consumer which C++ type the pointer is for. A conduit that
+    # hands back a pointer to something else must not be taken at its word: reading
+    # PremiumTraveler::points through a Traveler pointer goes past the end of the object,
+    # and an unrelated capsule points at a completely unrelated C++ object.
+    class WrongTraveler:
+        def __init__(self, traveler):
+            self.traveler = traveler
+
+        def _pybind11_conduit_v1_(self, abi_id, _cpp_type_info_capsule, pointer_kind):
+            return self.traveler._pybind11_conduit_v1_(
+                abi_id, home_planet.cpp_type_info_capsule_Traveler, pointer_kind
+            )
+
+    class AnyCapsule:
+        def _pybind11_conduit_v1_(self, *_args):
+            return home_planet.cpp_type_info_capsule_int
+
+    wrong_traveler = WrongTraveler(home_planet.Traveler("home"))
+    assert home_planet.get_luggage(wrong_traveler) == "home"
+    with pytest.raises(TypeError):
+        home_planet.get_points(wrong_traveler)
+    with pytest.raises(TypeError):
+        home_planet.get_luggage(AnyCapsule())
+
+
 def test_home_planet_wrap_very_lonely_traveler():
     # This does not exercise the cpp_conduit feature, but is here to
     # demonstrate that the cpp_conduit feature does not solve

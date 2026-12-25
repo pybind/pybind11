@@ -80,7 +80,15 @@ try_raw_pointer_ephemeral_from_cpp_conduit(handle src, const std::type_info *cpp
                                     cpp_type_info_capsule,
                                     bytes("raw_pointer_ephemeral"));
         if (isinstance<capsule>(cpp_conduit)) {
-            return reinterpret_borrow<capsule>(cpp_conduit).get_pointer();
+            // The capsule name is the second layer of protection against C++ ABI mismatches
+            // (see conduit/pybind11_conduit_v1.h): the pointer is only meaningful as
+            // `cpp_type_info` if the producer labeled it with that type's name. Anything
+            // else, including a capsule handed over by arbitrary Python code, is not it.
+            void *raw_ptr = PyCapsule_GetPointer(cpp_conduit.ptr(), cpp_type_info->name());
+            if (raw_ptr == nullptr) {
+                PyErr_Clear();
+            }
+            return raw_ptr;
         }
     }
     return nullptr;
