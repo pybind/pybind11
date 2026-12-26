@@ -627,6 +627,11 @@ private:
         if (PyByteArray_Check(src.ptr())) {
             // We were passed a bytearray; accept it into a std::string or char*
             // without any encoding attempt.
+#if !defined(PYPY_VERSION) && !defined(GRAALVM_PYTHON)
+            if (IsView) {
+                return load_bytearray_view(src);
+            }
+#endif
             const char *bytearray = PyByteArray_AsString(src.ptr());
             if (!bytearray) {
                 pybind11_fail("Unexpected PyByteArray_AsString() failure.");
@@ -645,6 +650,39 @@ private:
     bool load_raw(enable_if_t<!std::is_same<C, char>::value, handle>) {
         return false;
     }
+
+#if !defined(PYPY_VERSION) && !defined(GRAALVM_PYTHON)
+    // Resizing a bytearray can reallocate its storage. Hold a buffer export while the view is in
+    // use, so that resizing raises BufferError instead.
+    bool load_bytearray_view(handle src) {
+        // Use the slots of `bytearray` itself: a subclass can override `__buffer__`.
+        struct release_export {
+            void operator()(Py_buffer *view) const {
+                if (view->obj != nullptr) {
+                    PyByteArray_Type.tp_as_buffer->bf_releasebuffer(view->obj, view);
+                    Py_CLEAR(view->obj);
+                }
+                delete view;
+            }
+        };
+        std::unique_ptr<Py_buffer, release_export> view(new Py_buffer());
+        if (PyByteArray_Type.tp_as_buffer->bf_getbuffer(src.ptr(), view.get(), PyBUF_SIMPLE)
+            != 0) {
+            view->obj = nullptr;
+            PyErr_Clear();
+            return false;
+        }
+        // Read the pointer and size only after the export has locked the storage.
+        value = StringType(static_cast<const CharT *>(view->buf), static_cast<size_t>(view->len));
+        if (loader_life_support::is_active()) {
+            capsule owner(view.get(),
+                          [](void *ptr) { release_export()(static_cast<Py_buffer *>(ptr)); });
+            view.release();
+            loader_life_support::add_patient(owner);
+        }
+        return true;
+    }
+#endif
 };
 
 template <typename CharT, class Traits, class Allocator>
