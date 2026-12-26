@@ -1246,9 +1246,14 @@ public:
         const auto *tinfo = srcs.result.tinfo;
         if (ptr != nullptr && tinfo != nullptr
             && tinfo->holder_enum_v == holder_enum_t::std_shared_ptr) {
+            // This check intentionally applies to all deleters, including non-owning ones
+            // such as py::nodelete.
             throw cast_error("Unable to convert std::unique_ptr<T> to Python when the bound type "
                              "uses std::shared_ptr as its holder type");
         }
+        // A non-empty std::unique_ptr can still reach a custom-holder initializer.
+        // Reading src as that holder type can cause undefined behavior. The holder enum
+        // cannot establish compatibility, so binding authors must avoid these mismatches.
         return type_caster_base<type>::cast_holder(srcs, &src);
     }
 
