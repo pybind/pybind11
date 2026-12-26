@@ -1362,6 +1362,10 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         set_error(PyExc_TypeError, msg.c_str());
         return nullptr;
     }
+    if (result.ptr() == PYBIND11_STOP_ITERATION) {
+        PyErr_SetNone(PyExc_StopIteration);
+        return nullptr;
+    }
     if (!result) {
         std::string msg = "Unable to convert function return value to a "
                           "Python type! The signature was\n\t";

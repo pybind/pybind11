@@ -460,6 +460,8 @@
     extern "C" PYBIND11_EXPORT PyObject *PyInit_##name()
 
 #define PYBIND11_TRY_NEXT_OVERLOAD ((PyObject *) 1) // special failure return code
+// Special return code of the `__next__` of make_iterator: raise StopIteration without a C++ throw
+#define PYBIND11_STOP_ITERATION ((PyObject *) 2)
 #define PYBIND11_STRINGIFY(x) #x
 #define PYBIND11_TOSTRING(x) PYBIND11_STRINGIFY(x)
 #define PYBIND11_CONCAT(first, second) first##second
