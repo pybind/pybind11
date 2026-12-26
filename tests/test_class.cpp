@@ -415,7 +415,8 @@ TEST_SUBMODULE(class_, m) {
         .def("value", &MigrationBase::value);
     py::class_<MigrationDerived, MigrationBase, py::smart_holder>(
         m, "MigrationDerived", py::allow_unsafe_holder_mismatch{});
-    m.def("make_migration_derived", []() { return std::make_unique<MigrationDerived>(); });
+    m.def("make_migration_derived",
+          []() { return std::unique_ptr<MigrationDerived>(new MigrationDerived()); });
     m.def("read_migration_base", [](const MigrationBase &base) { return base.value(); });
 
     // test_cast_unregistered_type
