@@ -53,6 +53,14 @@ std::shared_ptr<T> get_shared() {
     return instance;
 }
 
+template <typename T>
+struct custom_shared_ptr {
+    std::shared_ptr<T> ptr;
+    custom_shared_ptr() = default;
+    explicit custom_shared_ptr(T *p) : ptr(p) {}
+    T *get() const { return ptr.get(); }
+};
+
 // The stable-ABI pymutex is a critical section on a plain object: a native thread without a
 // thread state cannot hold it.
 #if defined(Py_GIL_DISABLED) && !defined(PYBIND11_OPAQUE_PYOBJECT)
@@ -195,6 +203,8 @@ PyMethodDef internals_lock_methods[]
 
 } // namespace
 
+PYBIND11_DECLARE_HOLDER_TYPE(T, custom_shared_ptr<T>, )
+
 TEST_SUBMODULE(thread, m) {
     py::class_<IntStruct>(m, "IntStruct").def(py::init([](const int i) { return IntStruct(i); }));
 
@@ -243,6 +253,15 @@ TEST_SUBMODULE(thread, m) {
             return instance;
         },
         py::return_value_policy::reference_internal);
+    using SharedObjectCustom = SharedObject<2>;
+    py::class_<SharedObjectCustom, custom_shared_ptr<SharedObjectCustom>>(m, "SharedObjectCustom")
+        .def("value", &SharedObjectCustom::value);
+    m.def("get_shared_object_custom", []() {
+        static const custom_shared_ptr<SharedObjectCustom> instance(new SharedObjectCustom());
+        return instance;
+    });
+    m.def("take_shared_object_custom",
+          [](const custom_shared_ptr<SharedObjectCustom> &obj) { return obj.get()->value(); });
 
 #if defined(PYBIND11_HAS_STD_BARRIER)
     // In the free-threaded build, during PyThreadState_Clear, removing the thread from the biased

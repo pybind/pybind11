@@ -1775,19 +1775,45 @@ private:
         // by the critical section inside `get_type_info`.
         gil_scoped_acquire gil;
         auto v_h = inst->get_value_and_holder(detail::get_type_info(typeid(type)));
-        // Registering publishes `inst` to other threads, so it should come last. Holders that
-        // may run user code still register first, since that code can look `inst` up on this
-        // thread (e.g. via PYBIND11_OVERRIDE). Other threads can then find such an instance before
-        // its holder is constructed. A custom unique_ptr deleter counts as user code.
-        constexpr bool register_first = !std::is_same<holder_type, std::unique_ptr<type>>::value
-                                        && !detail::is_shared_ptr<holder_type>::value;
-        if (register_first) {
+        // Registering publishes `inst` to other threads, so it should come last. Holders that may
+        // run user code (anything other than single-arg std::unique_ptr or std::shared_ptr) can
+        // look `inst` up on this thread during init_holder() (e.g. via PYBIND11_OVERRIDE). On
+        // free-threaded builds, keep single-offset-base instances in a thread-local pending list
+        // during init_holder() so other threads never see uninitialized flags or holder storage.
+        // Types with offset MI bases (!simple_ancestors) still pre-register so reentrant base
+        // lookups work.
+        constexpr bool custom_holder = !std::is_same<holder_type, std::unique_ptr<type>>::value
+                                       && !detail::is_shared_ptr<holder_type>::value;
+#if defined(Py_GIL_DISABLED)
+        if (custom_holder && !v_h.instance_registered() && v_h.type->simple_ancestors) {
+            // Set the flag before the map entry exists, so that a nested __init__ is ignored on
+            // every thread. The entry must then be added even if init_holder() throws: user code
+            // may have kept a reference to `inst`, and deallocation expects the entry.
+            v_h.set_instance_registered();
+            try {
+                detail::pending_instance_registration pending(inst, v_h.value_ptr());
+                init_holder(inst, v_h, (const holder_type *) holder_ptr, v_h.value_ptr<type>());
+            } catch (...) {
+                register_instance(inst, v_h.value_ptr(), v_h.type);
+                throw;
+            }
+            register_instance(inst, v_h.value_ptr(), v_h.type);
+        } else {
+            if (custom_holder) {
+                register_instance_once(inst, v_h);
+            }
+            init_holder(inst, v_h, (const holder_type *) holder_ptr, v_h.value_ptr<type>());
+            register_instance_once(inst, v_h);
+        }
+#else
+        if (custom_holder) {
             register_instance_once(inst, v_h);
         }
         init_holder(inst, v_h, (const holder_type *) holder_ptr, v_h.value_ptr<type>());
-        if (!register_first) {
+        if (!custom_holder) {
             register_instance_once(inst, v_h);
         }
+#endif
     }
 
     template <typename WrappedType>

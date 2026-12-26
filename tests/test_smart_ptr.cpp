@@ -11,6 +11,8 @@
 #include "object.h"
 #include "pybind11_tests.h"
 
+#include <stdexcept>
+
 // This breaks on PYBIND11_DECLARE_HOLDER_TYPE
 PYBIND11_WARNING_DISABLE_GCC("-Wpedantic")
 
@@ -436,9 +438,15 @@ struct ElementList {
 // test_holder_ctor_calls_python_override
 class RetainNotifier {
 public:
+    explicit RetainNotifier(bool throw_on_retain = false) : throw_on_retain_(throw_on_retain) {}
+    RetainNotifier(const RetainNotifier &) = delete;
+    RetainNotifier &operator=(const RetainNotifier &) = delete;
     virtual ~RetainNotifier() = default;
     virtual void on_retain() {}
     void add_ref() {
+        if (throw_on_retain_) {
+            throw std::runtime_error("boom");
+        }
         ++ref_count_;
         on_retain();
     }
@@ -450,6 +458,7 @@ public:
 
 private:
     int ref_count_ = 0;
+    bool throw_on_retain_;
 };
 
 class PyRetainNotifier : public RetainNotifier {
@@ -819,7 +828,16 @@ TEST_SUBMODULE(smart_ptr, m) {
     // test_holder_ctor_calls_python_override
     py::class_<RetainNotifier, PyRetainNotifier, notifying_intrusive_ptr<RetainNotifier>>(
         m, "RetainNotifier")
-        .def(py::init<>());
+        .def(py::init<>())
+        .def(py::init([](const std::string &) {
+            return notifying_intrusive_ptr<RetainNotifier>(new PyRetainNotifier());
+        }))
+        .def("cast_self", [](RetainNotifier *self) { return py::cast(self); });
+    m.def("make_throwing_retain_notifier", []() { return new RetainNotifier(true); });
+#if defined(Py_GIL_DISABLED)
+    m.def("has_pending_instance_registration",
+          []() { return py::detail::pending_instance_registration::head() != nullptr; });
+#endif
 
     // test_custom_holder_with_handle_bound_child
     py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");

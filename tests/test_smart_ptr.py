@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sys
+import threading
+
 import pytest
 
 import env  # noqa: F401
@@ -430,11 +433,78 @@ def test_custom_holder_with_handle_bound_child():
 
 
 def test_holder_ctor_calls_python_override():
-    calls = []
+    events = []
+    outer = None
 
     class PyNotifier(m.RetainNotifier):
         def on_retain(self):
-            calls.append("retain")
+            nonlocal outer
+            assert self.cast_self() is self
+            if outer is None:
+                outer = self
+                inner = PyNotifier()
+                assert inner is not self
+                assert self.cast_self() is self
+                events.append("outer")
+            else:
+                # Lookup traverses past the inner pending frame to the outer one.
+                assert outer.cast_self() is outer
+                events.append("inner")
 
     PyNotifier()
-    assert calls == ["retain"]
+    assert events == ["inner", "outer"]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        m.make_throwing_retain_notifier()
+    if hasattr(m, "has_pending_instance_registration"):
+        assert not m.has_pending_instance_registration()
+
+
+def test_holder_ctor_nested_init_ignored():
+    calls = []
+
+    class PyReinit(m.RetainNotifier):
+        def on_retain(self):
+            calls.append(self)
+            if len(calls) == 1:
+                PyReinit()
+            elif len(calls) == 2:
+                # Re-initialize the outer object while the inner one is the newest pending entry.
+                m.RetainNotifier.__init__(calls[0])
+
+    PyReinit()
+    assert len(calls) == 2
+
+
+@pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
+def test_holder_ctor_init_from_other_thread_ignored():
+    calls = []
+
+    class PyReinit(m.RetainNotifier):
+        def on_retain(self):
+            calls.append(self)
+            if len(calls) == 1:
+                thread = threading.Thread(
+                    target=m.RetainNotifier.__init__, args=(self,)
+                )
+                thread.start()
+                thread.join()
+
+    obj = PyReinit()
+    assert len(calls) == 1
+    assert obj.cast_self() is obj
+
+
+def test_holder_ctor_throws_keeps_instance_registered():
+    saved = []
+
+    class PyRaises(m.RetainNotifier):
+        def on_retain(self):
+            saved.append(self)
+            raise ValueError("on_retain failed")
+
+    with pytest.raises(ValueError, match="on_retain failed"):
+        PyRaises("from holder")
+    assert len(saved) == 1
+    # A second wrapper would also own the C++ object.
+    assert saved[0].cast_self() is saved[0]
