@@ -126,4 +126,12 @@ TEST_SUBMODULE(modules, m) {
     });
 
     m.def("def_submodule", [](py::module_ m, const char *name) { return m.def_submodule(name); });
+
+    m.def("is_python_version_compatible", [](const char *compiled, const py::object &runtime) {
+        if (runtime.is_none()) {
+            return py::detail::is_python_version_compatible(compiled, nullptr);
+        }
+        return py::detail::is_python_version_compatible(compiled,
+                                                        runtime.cast<std::string>().c_str());
+    });
 }

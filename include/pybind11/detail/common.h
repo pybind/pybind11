@@ -492,17 +492,8 @@
 #if !defined(Py_LIMITED_API)
 #    define PYBIND11_CHECK_PYTHON_VERSION                                                         \
         {                                                                                         \
-            const char *compiled_ver                                                              \
-                = PYBIND11_TOSTRING(PY_MAJOR_VERSION) "." PYBIND11_TOSTRING(PY_MINOR_VERSION);    \
-            const char *runtime_ver = Py_GetVersion();                                            \
-            size_t len = std::strlen(compiled_ver);                                               \
-            if (std::strncmp(runtime_ver, compiled_ver, len) != 0                                 \
-                || (runtime_ver[len] >= '0' && runtime_ver[len] <= '9')) {                        \
-                PyErr_Format(PyExc_ImportError,                                                   \
-                             "Python version mismatch: module was compiled for Python %s, "       \
-                             "but the interpreter version is incompatible: %s.",                  \
-                             compiled_ver,                                                        \
-                             runtime_ver);                                                        \
+            if (!::pybind11::detail::check_python_version(PYBIND11_TOSTRING(                      \
+                    PY_MAJOR_VERSION) "." PYBIND11_TOSTRING(PY_MINOR_VERSION))) {                 \
                 return nullptr;                                                                   \
             }                                                                                     \
         }
@@ -1619,6 +1610,27 @@ inline void silence_unused_warnings(Args &&...) {}
 #if PY_VERSION_HEX < 0x030B0000 || defined(PYPY_VERSION)
 #    define PYBIND11_BACKWARD_COMPATIBILITY_TP_DICTOFFSET
 #endif
+
+inline bool is_python_version_compatible(const char *compiled_ver, const char *runtime_ver) {
+    const std::string compiled(compiled_ver != nullptr ? compiled_ver : "");
+    const std::string runtime(runtime_ver != nullptr ? runtime_ver : "");
+    return runtime.compare(0, compiled.size(), compiled) == 0
+           && !(runtime.size() > compiled.size() && runtime[compiled.size()] >= '0'
+                && runtime[compiled.size()] <= '9');
+}
+
+inline bool check_python_version(const char *compiled_ver) {
+    const char *runtime_ver = Py_GetVersion();
+    if (!is_python_version_compatible(compiled_ver, runtime_ver)) {
+        PyErr_Format(PyExc_ImportError,
+                     "Python version mismatch: module was compiled for Python %s, "
+                     "but the interpreter version is incompatible: %s.",
+                     compiled_ver != nullptr ? compiled_ver : "<unknown>",
+                     runtime_ver != nullptr ? runtime_ver : "<unknown>");
+        return false;
+    }
+    return true;
+}
 
 PYBIND11_NAMESPACE_END(detail)
 PYBIND11_NAMESPACE_END(PYBIND11_NAMESPACE)

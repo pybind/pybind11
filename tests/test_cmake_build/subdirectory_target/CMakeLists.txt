@@ -15,6 +15,14 @@ set_target_properties(test_subdirectory_target PROPERTIES OUTPUT_NAME test_cmake
 
 target_link_libraries(test_subdirectory_target PRIVATE pybind11::module)
 
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag("-Werror=unsafe-buffer-usage" PYBIND11_HAS_UNSAFE_BUFFER_USAGE)
+  if(PYBIND11_HAS_UNSAFE_BUFFER_USAGE)
+    target_compile_options(test_subdirectory_target PRIVATE -Werror=unsafe-buffer-usage)
+  endif()
+endif()
+
 # If a pybind11 option is on, main.cpp checks that the matching macro reached this
 # consumer target via the pybind11_headers usage requirements.
 foreach(opt IN ITEMS PYBIND11_DISABLE_HANDLE_TYPE_NAME_DEFAULT_IMPLEMENTATION

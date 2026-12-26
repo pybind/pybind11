@@ -163,3 +163,14 @@ def test_def_submodule_failures():
     # Meant to trigger PyImport_AddModule() failure:
     with pytest.raises(UnicodeDecodeError):
         m.def_submodule(sm, malformed_utf8)
+
+
+def test_python_version_compatibility_check():
+    assert m.is_python_version_compatible("3.14", "3.14.5 (main)")
+    assert m.is_python_version_compatible("3.14", "3.14")
+    assert m.is_python_version_compatible("3.14", "3.14.0a1")
+    assert not m.is_python_version_compatible("3.1", "3.10.1")
+    assert not m.is_python_version_compatible("3.14", "3.13.2")
+    assert not m.is_python_version_compatible("3.14", "3.1")
+    assert not m.is_python_version_compatible("3.14", "")
+    assert not m.is_python_version_compatible("3.14", None)
