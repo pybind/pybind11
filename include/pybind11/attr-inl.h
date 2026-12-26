@@ -26,6 +26,17 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE type_record::type_record()
       module_local(false), is_final(false), release_gil_before_calling_cpp_dtor(false) {}
 
 PYBIND11_INLINE void type_record::check_holder_compat(const type_info &base_info) const {
+    // Check unique/non-unique pairs first to preserve the legacy diagnostic.
+    bool this_has_unique_ptr_holder = (holder_enum_v == holder_enum_t::std_unique_ptr);
+    bool base_has_unique_ptr_holder = (base_info.holder_enum_v == holder_enum_t::std_unique_ptr);
+    if (this_has_unique_ptr_holder != base_has_unique_ptr_holder) {
+        auto tname = clean_type_id(base_info.cpptype->name());
+        pybind11_fail("generic_type: type \"" + std::string(name) + "\" "
+                      + (this_has_unique_ptr_holder ? "does not have" : "has")
+                      + " a non-default holder type while its base \"" + tname + "\" "
+                      + (base_has_unique_ptr_holder ? "does not" : "does"));
+    }
+
     // A derived binding can opt in to leaf-first migration from a shared-held base.
     if (allow_unsafe_holder_mismatch && holder_enum_v == holder_enum_t::smart_holder
         && base_info.holder_enum_v == holder_enum_t::std_shared_ptr) {
@@ -63,17 +74,6 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void type_record::add_base(const std::typ
                       + "\" referenced unknown base type \"" + tname + "\"");
     }
 
-    bool this_has_unique_ptr_holder = (holder_enum_v == holder_enum_t::std_unique_ptr);
-    bool base_has_unique_ptr_holder = (base_info->holder_enum_v == holder_enum_t::std_unique_ptr);
-    if (this_has_unique_ptr_holder != base_has_unique_ptr_holder) {
-        std::string tname(base.name());
-        detail::clean_type_id(tname);
-        pybind11_fail("generic_type: type \"" + std::string(name) + "\" "
-                      + (this_has_unique_ptr_holder ? "does not have" : "has")
-                      + " a non-default holder type while its base \"" + tname + "\" "
-                      + (base_has_unique_ptr_holder ? "does not" : "does"));
-    }
-
     check_holder_compat(*base_info);
 
     bases.append(reinterpret_cast<PyObject *>(base_info->type));
@@ -89,6 +89,15 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void type_record::add_base(const std::typ
     if (caster) {
         base_info->implicit_casts.emplace_back(type, caster);
     }
+}
+
+PYBIND11_INLINE void type_record::add_base(handle base) {
+    if (base && PyType_Check(base.ptr())) {
+        if (auto *base_info = get_type_info(reinterpret_cast<PyTypeObject *>(base.ptr()))) {
+            check_holder_compat(*base_info);
+        }
+    }
+    bases.append(base);
 }
 
 PYBIND11_NAMESPACE_END(detail)

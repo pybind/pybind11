@@ -364,6 +364,7 @@ struct type_record {
     void check_holder_compat(const type_info &base_info) const;
 
     void add_base(const std::type_info &base, void *(*caster)(void *) );
+    void add_base(handle base);
 };
 
 inline function_call::function_call(const function_record &f, handle p) : func(f), parent(p) {
@@ -559,7 +560,7 @@ struct process_attribute<pos_only> : process_attribute_default<pos_only> {
 template <typename T>
 struct process_attribute<T, enable_if_t<is_pyobject<T>::value>>
     : process_attribute_default<handle> {
-    static void init(const handle &h, type_record *r) { r->bases.append(h); }
+    static void init(const handle &h, type_record *r) { r->add_base(h); }
 };
 
 /// Process a parent class attribute (deprecated, does not support multiple inheritance)
