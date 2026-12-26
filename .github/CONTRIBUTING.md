@@ -24,6 +24,9 @@ Contributions are submitted, reviewed, and accepted using GitHub pull requests.
 Please refer to [this article][using pull requests] for details and adhere to
 the following rules to make the process as smooth as possible:
 
+* If you open a PR and there's already an open PR fixing the same issue, you
+  must acknowledge the open PR(s) and explain why your solution is better. Search
+  first and check linked PRs.
 * Make a new branch for every feature you're working on.
 * Make small and clean pull requests that are easy to review but make sure they
   do add value by themselves.
