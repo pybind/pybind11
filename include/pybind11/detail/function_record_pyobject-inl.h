@@ -178,9 +178,12 @@ PYBIND11_INLINE PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *)
             if (!importlib) {
                 return nullptr;
             }
-            return make_tuple(importlib.attr("import_module"), make_tuple(scope_module))
-                .release()
-                .ptr();
+            auto import_module = reinterpret_steal<object>(
+                PyObject_GetAttrString(importlib.ptr(), "import_module"));
+            if (!import_module) {
+                return nullptr;
+            }
+            return make_tuple(import_module, make_tuple(scope_module)).release().ptr();
         }
     }
     set_error(PyExc_RuntimeError, repr(self) + str(" is not pickleable."));
