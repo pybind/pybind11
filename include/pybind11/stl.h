@@ -98,10 +98,24 @@ inline bool object_is_generator(PyObject *obj) {
 #endif
 }
 
-inline bool object_is_convertible_to_std_vector(const handle &src) {
+inline bool object_is_convertible_to_std_vector(const handle &src, bool require_len = true) {
     // Allow sequence-like objects, but not (byte-)string-like objects.
     if (PySequence_Check(src.ptr()) != 0) {
-        return !PyUnicode_Check(src.ptr()) && !PyBytes_Check(src.ptr());
+        if (PyUnicode_Check(src.ptr()) != 0 || PyBytes_Check(src.ptr()) != 0) {
+            return false;
+        }
+        // PySequence_Check only checks for `__getitem__` (the sq_item slot), so it
+        // also matches map-like objects that have no `__len__`. Those do not follow
+        // the sequence protocol (collections.abc.Sequence requires `__len__` too),
+        // and probing them as sequences raises instead of letting the dispatcher
+        // try the next overload (issue #5558). Only containers whose caster calls
+        // size() (std::vector via reserve, std::array/std::valarray) need `__len__`;
+        // std::deque/std::list only iterate, which works with the old-style
+        // `__getitem__` sequence protocol, so they must not be rejected here.
+        // list/tuple skip the attribute lookup, and special methods are looked
+        // up on the type, not the instance.
+        return !require_len || PyList_Check(src.ptr()) != 0 || PyTuple_Check(src.ptr()) != 0
+               || hasattr(type::handle_of(src), "__len__");
     }
     // Allow generators, set/frozenset and several common iterable types.
     return object_is_generator(src.ptr()) || (PyAnySet_Check(src.ptr()) != 0)
@@ -360,13 +374,15 @@ public:
                              + const_name("]"));
 };
 
-template <typename Type, typename Value>
+template <typename Type, typename Value, bool RequireLen = false>
 struct list_caster {
     using value_conv = make_caster<Value>;
     static constexpr bool refers_to_caster = cast_refers_to_caster<Value>::value;
 
     bool load(handle src, bool convert) {
-        if (!object_is_convertible_to_std_vector(src)) {
+        // Only std::vector (RequireLen) calls size() on the sequence, via
+        // reserve(); std::deque/std::list iterate without needing `__len__`.
+        if (!object_is_convertible_to_std_vector(src, RequireLen)) {
             return false;
         }
         if (isinstance<sequence>(src)) {
@@ -433,7 +449,8 @@ public:
 };
 
 template <typename Type, typename Alloc>
-struct type_caster<std::vector<Type, Alloc>> : list_caster<std::vector<Type, Alloc>, Type> {};
+struct type_caster<std::vector<Type, Alloc>> : list_caster<std::vector<Type, Alloc>, Type, true> {
+};
 
 template <typename Type, typename Alloc>
 struct type_caster<std::deque<Type, Alloc>> : list_caster<std::deque<Type, Alloc>, Type> {};
