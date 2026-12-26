@@ -12,7 +12,9 @@
 #include "pybind11_tests.h"
 
 #include <chrono>
+#include <exception>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -104,7 +106,56 @@ TEST_SUBMODULE(gil_scoped, m) {
     py::class_<VirtClass, PyVirtClass>(m, "VirtClass")
         .def(py::init<>())
         .def("virtual_func", &VirtClass::virtual_func)
-        .def("pure_virtual_func", &VirtClass::pure_virtual_func);
+        .def("pure_virtual_func", &VirtClass::pure_virtual_func)
+        .def("pure_virtual_func_gil_released",
+             &VirtClass::pure_virtual_func,
+             py::call_guard<py::gil_scoped_release>());
+
+    m.def("test_pybind11_fail_gil_released", [](bool use_string) {
+        py::gil_scoped_release no_gil;
+        if (use_string) {
+            py::pybind11_fail(std::string("pybind11_fail without GIL"));
+        }
+        py::pybind11_fail("pybind11_fail without GIL");
+    });
+
+    m.def("test_pybind11_fail_no_thread_state", []() {
+        std::exception_ptr error;
+        {
+            py::gil_scoped_release no_gil;
+            std::thread([&error]() {
+                try {
+                    py::pybind11_fail("pybind11_fail without thread state");
+                } catch (const std::runtime_error &) {
+                    error = std::current_exception();
+                }
+            }).join();
+        }
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    });
+
+    m.def("test_pybind11_fail_other_thread_holds_gil", []() {
+        std::exception_ptr error;
+        {
+            struct ClearPythonError {
+                ~ClearPythonError() { PyErr_Clear(); }
+            } clear_python_error;
+            // Before CPython 3.12, an unattached thread can see this thread's state.
+            PyErr_SetString(PyExc_ValueError, "main thread error");
+            std::thread([&error]() {
+                try {
+                    py::pybind11_fail("pybind11_fail while another thread holds GIL");
+                } catch (const std::runtime_error &) {
+                    error = std::current_exception();
+                }
+            }).join();
+        }
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    });
 
     py::class_<SlowInit>(m, "SlowInit")
         .def(py::init([](int state) {

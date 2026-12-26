@@ -18,13 +18,43 @@
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 
+#if !defined(NDEBUG)
+PYBIND11_NAMESPACE_BEGIN(detail)
+
+PYBIND11_INLINE bool has_attached_thread_state() {
+#    if defined(PYPY_VERSION) || defined(GRAALVM_PYTHON)
+    // Check GIL ownership directly: on PyPy, Py_IsInitialized() acquires the GIL via cpyext.
+    return PyGILState_Check() != 0;
+#    else
+    if (Py_IsInitialized() == 0) {
+        return false;
+    }
+#        if defined(Py_LIMITED_API)
+    // pybind11's limited API requires CPython 3.12+, with thread-local thread state.
+    // This is safe to call without an attached thread state.
+    return PyThreadState_GetDict() != nullptr;
+#        elif PY_VERSION_HEX < 0x030C0000
+    // Before CPython 3.12, the current thread state is shared across threads.
+    auto *tstate = _PyThreadState_UncheckedGet();
+    return tstate != nullptr && tstate == PyGILState_GetThisThreadState();
+#        elif PY_VERSION_HEX < 0x030D0000
+    return _PyThreadState_UncheckedGet() != nullptr;
+#        else
+    return PyThreadState_GetUnchecked() != nullptr;
+#        endif
+#    endif
+}
+
+PYBIND11_NAMESPACE_END(detail)
+#endif
+
 [[noreturn]] PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void pybind11_fail(const char *reason) {
-    assert(!PyErr_Occurred());
+    assert(!detail::has_attached_thread_state() || PyErr_Occurred() == nullptr);
     throw std::runtime_error(reason);
 }
 
 [[noreturn]] PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void pybind11_fail(const std::string &reason) {
-    assert(!PyErr_Occurred());
+    assert(!detail::has_attached_thread_state() || PyErr_Occurred() == nullptr);
     throw std::runtime_error(reason);
 }
 
