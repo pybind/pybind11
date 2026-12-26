@@ -103,6 +103,72 @@ def test_vector_delitem_slice_step_zero():
     assert list(v) == list(range(8))
 
 
+class ResizeOnIndex:
+    """Resizes the container from __index__, i.e. while the slice is being unpacked."""
+
+    def __init__(self, container, index, resize):
+        self.container = container
+        self.index = index
+        self.resize = resize
+
+    def __index__(self):
+        self.resize(self.container)
+        return self.index
+
+
+def test_vector_slice_bound_shrinks_vector():
+    def clear(c):
+        c.clear()
+
+    got = m.VectorInt(range(8))
+    assert list(got[ResizeOnIndex(got, 0, clear) : 8]) == []
+
+    ref = list(range(8))
+    assert ref[ResizeOnIndex(ref, 0, clear) : 8] == []
+
+    got = m.VectorInt(range(8))
+    got[ResizeOnIndex(got, 0, clear) : 8] = m.VectorInt()
+    assert list(got) == []
+
+    got = m.VectorInt(range(8))
+    del got[ResizeOnIndex(got, 0, clear) : 8]
+    assert list(got) == []
+
+
+def test_vector_slice_bound_grows_vector():
+    def append(c):
+        c.append(20)
+
+    got = m.VectorInt([10])
+    assert list(got[ResizeOnIndex(got, 0, append) : 1]) == [10]
+
+    ref = [10]
+    assert ref[ResizeOnIndex(ref, 0, append) : 1] == [10]
+
+    got = m.VectorInt([10])
+    assert list(got[ResizeOnIndex(got, 0, append) :]) == [10, 20]
+
+    ref = [10]
+    assert ref[ResizeOnIndex(ref, 0, append) :] == [10, 20]
+
+    got = m.VectorInt([10])
+    del got[ResizeOnIndex(got, 0, append) :]
+    assert list(got) == []
+
+
+def test_vector_extend_iterable_clears_vector():
+    v = m.VectorInt(range(8))
+
+    def items():
+        yield 1
+        v.clear()
+        yield "not an int"
+
+    with pytest.raises(RuntimeError):
+        v.extend(items())
+    assert len(v) == 0
+
+
 # Older PyPy's failed here, related to the PyPy's buffer protocol.
 def test_vector_buffer():
     b = bytearray([1, 2, 3, 4])

@@ -137,6 +137,34 @@ void vector_if_equal_operator(Class_ &cl) {
         "Return true the container contains ``x``");
 }
 
+// Resolve a slice against the size `v` has *after* the slice is unpacked.
+//
+// Unpacking runs __index__ on the slice bounds, which is arbitrary Python code, and through
+// the bindings below that code can resize `v`. slice::compute() is PySlice_GetIndicesEx(),
+// which unpacks and clamps in one call and therefore has to be handed a size read before any
+// of that runs; the indices it returns can then address elements that no longer exist.
+// Splitting the two steps is what CPython's own list does: PySlice_Unpack() is the part that
+// can call back into Python, and PySlice_AdjustIndices() clamps the unpacked bounds to a
+// length without running any Python code, so it is safe to read v.size() in between.
+template <typename Vector, typename IndexType>
+void compute_slice_indices(const slice &sl,
+                           const Vector &v,
+                           IndexType *start,
+                           IndexType *stop,
+                           IndexType *step,
+                           IndexType *slicelength) {
+    ssize_t start_ssize = 0, stop_ssize = 0, step_ssize = 0;
+    if (PySlice_Unpack(sl.ptr(), &start_ssize, &stop_ssize, &step_ssize) < 0) {
+        throw error_already_set();
+    }
+    const ssize_t length = PySlice_AdjustIndices(
+        static_cast<ssize_t>(v.size()), &start_ssize, &stop_ssize, step_ssize);
+    *start = static_cast<IndexType>(start_ssize);
+    *stop = static_cast<IndexType>(stop_ssize);
+    *step = static_cast<IndexType>(step_ssize);
+    *slicelength = static_cast<IndexType>(length);
+}
+
 // Vector modifiers -- requires a copyable vector_type:
 // (Technically, some of these (pop and __delitem__) don't actually require copyability, but it
 // seems silly to allow deletion but not insertion, so include them here too.)
@@ -190,8 +218,12 @@ void vector_modifiers(
                     v.push_back(h.cast<T>());
                 }
             } catch (const cast_error &) {
-                v.erase(v.begin() + static_cast<typename Vector::difference_type>(old_size),
-                        v.end());
+                // The iterable runs Python code too, so it can shrink v past old_size;
+                // erasing from a stale offset would be an invalid range.
+                if (v.size() > old_size) {
+                    v.erase(v.begin() + static_cast<typename Vector::difference_type>(old_size),
+                            v.end());
+                }
                 try {
                     v.shrink_to_fit();
                 } catch (const std::exception &) { // NOLINT(bugprone-empty-catch)
@@ -252,10 +284,7 @@ void vector_modifiers(
         "__getitem__",
         [](const Vector &v, const slice &slice) -> Vector * {
             size_t start = 0, stop = 0, step = 0, slicelength = 0;
-
-            if (!slice.compute(v.size(), &start, &stop, &step, &slicelength)) {
-                throw error_already_set();
-            }
+            compute_slice_indices(slice, v, &start, &stop, &step, &slicelength);
 
             auto *seq = new Vector();
             seq->reserve(slicelength);
@@ -273,9 +302,7 @@ void vector_modifiers(
         "__setitem__",
         [](Vector &v, const slice &slice, const Vector &value) {
             size_t start = 0, stop = 0, step = 0, slicelength = 0;
-            if (!slice.compute(v.size(), &start, &stop, &step, &slicelength)) {
-                throw error_already_set();
-            }
+            compute_slice_indices(slice, v, &start, &stop, &step, &slicelength);
 
             if (slicelength != value.size()) {
                 throw std::runtime_error(
@@ -301,11 +328,7 @@ void vector_modifiers(
         "__delitem__",
         [](Vector &v, const slice &slice) {
             ssize_t start = 0, stop = 0, step = 0, slicelength = 0;
-
-            if (!slice.compute(
-                    static_cast<ssize_t>(v.size()), &start, &stop, &step, &slicelength)) {
-                throw error_already_set();
-            }
+            compute_slice_indices(slice, v, &start, &stop, &step, &slicelength);
 
             if (step == 1) {
                 v.erase(v.begin() + (DiffType) start, v.begin() + DiffType(start + slicelength));
