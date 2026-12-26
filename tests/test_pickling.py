@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import os
 import pickle
 import re
@@ -72,6 +73,14 @@ def test_pickle_simple_callable_module_name_is_not_evaluated(protocol):
     with contextlib.suppress(Exception):
         pickle.loads(serialized)
     assert marker not in sys.modules
+
+
+@pytest.mark.skipif("env.PYPY", reason="PyPy does not pickle the function record")
+def test_pickle_simple_callable_import_module_missing(monkeypatch):
+    # The error must propagate as a Python exception, not as a C++ exception that aborts.
+    monkeypatch.delattr(importlib, "import_module")
+    with pytest.raises(AttributeError, match="import_module"):
+        pickle.dumps(m.simple_callable)
 
 
 @pytest.mark.parametrize("protocol", all_pickle_protocols())
