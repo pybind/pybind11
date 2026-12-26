@@ -498,19 +498,10 @@
             }                                                                                     \
         }
 #else
-// A stable-ABI module runs on every CPython from the Py_LIMITED_API version on (abi3).
 #    define PYBIND11_CHECK_PYTHON_VERSION                                                         \
         {                                                                                         \
-            const unsigned long want_major = (Py_LIMITED_API) >> 24;                              \
-            const unsigned long want_minor = ((Py_LIMITED_API) >> 16) & 0xFF;                     \
-            if ((Py_Version >> 24) != want_major || ((Py_Version >> 16) & 0xFF) < want_minor) {   \
-                PyErr_Format(PyExc_ImportError,                                                   \
-                             "Python version mismatch: module was compiled for the Python "       \
-                             "%lu.%lu stable ABI, but the interpreter version is incompatible: "  \
-                             "%s.",                                                               \
-                             want_major,                                                          \
-                             want_minor,                                                          \
-                             Py_GetVersion());                                                    \
+            if (!::pybind11::detail::check_python_version((Py_LIMITED_API) >> 24,                 \
+                                                          ((Py_LIMITED_API) >> 16) & 0xFF)) {     \
                 return nullptr;                                                                   \
             }                                                                                     \
         }
@@ -744,6 +735,16 @@ enum class return_value_policy : uint8_t {
 };
 
 PYBIND11_NAMESPACE_BEGIN(detail)
+
+bool is_python_version_compatible(const char *compiled_ver, const char *runtime_ver);
+
+// Sets ImportError and returns false if the running interpreter is incompatible. The caller passes
+// the version it was compiled for, so the check applies to the caller's translation unit.
+#if !defined(Py_LIMITED_API)
+bool check_python_version(const char *compiled_ver);
+#else
+bool check_python_version(unsigned long want_major, unsigned long want_minor);
+#endif
 
 static constexpr int log2(size_t n, int k = 0) { return (n <= 1) ? k : log2(n >> 1, k + 1); }
 
@@ -1610,27 +1611,6 @@ inline void silence_unused_warnings(Args &&...) {}
 #if PY_VERSION_HEX < 0x030B0000 || defined(PYPY_VERSION)
 #    define PYBIND11_BACKWARD_COMPATIBILITY_TP_DICTOFFSET
 #endif
-
-inline bool is_python_version_compatible(const char *compiled_ver, const char *runtime_ver) {
-    const std::string compiled(compiled_ver != nullptr ? compiled_ver : "");
-    const std::string runtime(runtime_ver != nullptr ? runtime_ver : "");
-    return runtime.compare(0, compiled.size(), compiled) == 0
-           && !(runtime.size() > compiled.size() && runtime[compiled.size()] >= '0'
-                && runtime[compiled.size()] <= '9');
-}
-
-inline bool check_python_version(const char *compiled_ver) {
-    const char *runtime_ver = Py_GetVersion();
-    if (!is_python_version_compatible(compiled_ver, runtime_ver)) {
-        PyErr_Format(PyExc_ImportError,
-                     "Python version mismatch: module was compiled for Python %s, "
-                     "but the interpreter version is incompatible: %s.",
-                     compiled_ver != nullptr ? compiled_ver : "<unknown>",
-                     runtime_ver != nullptr ? runtime_ver : "<unknown>");
-        return false;
-    }
-    return true;
-}
 
 PYBIND11_NAMESPACE_END(detail)
 PYBIND11_NAMESPACE_END(PYBIND11_NAMESPACE)
