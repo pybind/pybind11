@@ -360,6 +360,60 @@ def test_redirect_reentry(capfd):
     assert not stderr
 
 
+def test_redirect_out_of_order_exit(capfd):
+    # ``__enter__``/``__exit__`` are plain methods, so Python can tear two ``ostream_redirect``
+    # objects down in any order. Exiting the outer one first destroys the buffer that the inner
+    # one captured as the streambuf to restore, and before the fix exiting the inner one then
+    # installed that freed ``pythonbuf`` on std::cout, so the next write was a use-after-free.
+    outer = m.ostream_redirect(stdout=True, stderr=False)
+    inner = m.ostream_redirect(stdout=True, stderr=False)
+    outer.__enter__()
+    inner.__enter__()
+    outer.__exit__()
+    inner.__exit__()
+    m.raw_output("alive")
+    stdout, stderr = capfd.readouterr()
+    assert stdout == "alive"
+    assert not stderr
+
+
+def test_redirect_out_of_order_exit_reentry(capfd):
+    # Re-entering the middle of three redirects releases its buffer from under the innermost
+    # one, so two live redirects end up recording the same displaced buffer. Unwinding in yet
+    # another order then left whichever of the two was not fixed up pointing at a destroyed
+    # ``pythonbuf``, which the next write to std::cout installed and used.
+    a = m.ostream_redirect(stdout=True, stderr=False)
+    b = m.ostream_redirect(stdout=True, stderr=False)
+    c = m.ostream_redirect(stdout=True, stderr=False)
+    a.__enter__()
+    b.__enter__()
+    c.__enter__()
+    b.__enter__()
+    a.__exit__()
+    c.__exit__()
+    b.__exit__()
+    m.raw_output("alive")
+    stdout, stderr = capfd.readouterr()
+    assert stdout == "alive"
+    assert not stderr
+
+
+def test_redirect_out_of_order_exit_both_streams(capfd):
+    # The same out-of-order teardown with both streams redirected: std::cout and std::cerr are
+    # tracked separately, so neither chain can hand a buffer to a redirect on the other stream.
+    outer = m.ostream_redirect(stdout=True, stderr=True)
+    inner = m.ostream_redirect(stdout=True, stderr=True)
+    outer.__enter__()
+    inner.__enter__()
+    outer.__exit__()
+    inner.__exit__()
+    m.raw_output("out_alive")
+    m.raw_err("err_alive")
+    stdout, stderr = capfd.readouterr()
+    assert stdout == "out_alive"
+    assert stderr == "err_alive"
+
+
 def test_move_redirect(capsys):
     m.move_redirect_output("before_move", "after_move")
     stdout, stderr = capsys.readouterr()
