@@ -838,8 +838,16 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<HandleHolderChild, const_only_shared_ptr<HandleHolderChild>>(
         m, "HandleHolderChild", py::handle(holder_parent))
         .def(py::init<>());
-    m.def("bind_unique_holder_handle_child", [holder_parent]() {
+    m.def("bind_unique_holder_handle_child", [holder_parent](bool allow_unsafe) {
         auto mod = py::module_::import("__main__");
+        if (allow_unsafe) {
+            py::class_<HandleHolderUniqueChild, std::unique_ptr<HandleHolderUniqueChild>>(
+                mod,
+                "HandleHolderUniqueChild",
+                py::handle(holder_parent),
+                py::allow_unsafe_holder_mismatch{});
+            return;
+        }
         py::class_<HandleHolderUniqueChild, std::unique_ptr<HandleHolderUniqueChild>>(
             mod, "HandleHolderUniqueChild", py::handle(holder_parent));
     });

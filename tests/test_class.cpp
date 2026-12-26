@@ -410,14 +410,33 @@ TEST_SUBMODULE(class_, m) {
     struct MigrationDerived : MigrationBase {
         int value() const override { return 42; }
     };
+    struct MigrationHandleDerivedBefore : MigrationBase {};
+    struct MigrationHandleDerivedAfter : MigrationBase {};
 
-    py::class_<MigrationBase, std::shared_ptr<MigrationBase>>(m, "MigrationBase")
-        .def("value", &MigrationBase::value);
+    auto migration_base
+        = py::class_<MigrationBase, std::shared_ptr<MigrationBase>>(m, "MigrationBase")
+              .def("value", &MigrationBase::value);
     py::class_<MigrationDerived, MigrationBase, py::smart_holder>(
         m, "MigrationDerived", py::allow_unsafe_holder_mismatch{});
     m.def("make_migration_derived",
           []() { return std::unique_ptr<MigrationDerived>(new MigrationDerived()); });
     m.def("read_migration_base", [](const MigrationBase &base) { return base.value(); });
+    m.def("bind_migration_derived_with_python_base",
+          [migration_base](bool marker_first) -> py::object {
+              auto mod = py::module_::import("__main__");
+              if (marker_first) {
+                  return py::class_<MigrationHandleDerivedBefore, py::smart_holder>(
+                      mod,
+                      "MigrationHandleDerivedBefore",
+                      py::allow_unsafe_holder_mismatch{},
+                      py::handle(migration_base));
+              }
+              return py::class_<MigrationHandleDerivedAfter, py::smart_holder>(
+                  mod,
+                  "MigrationHandleDerivedAfter",
+                  py::handle(migration_base),
+                  py::allow_unsafe_holder_mismatch{});
+          });
 
     // test_mismatched_holder_python_base
     struct MismatchBaseHandle {};

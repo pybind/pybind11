@@ -565,6 +565,12 @@ def test_opt_in_to_leaf_first_holder_migration():
     assert derived.value() == m.read_migration_base(derived) == 42
 
 
+@pytest.mark.parametrize("marker_first", [False, True])
+def test_opt_in_to_holder_migration_with_python_base(marker_first):
+    derived = m.bind_migration_derived_with_python_base(marker_first)
+    assert derived.__bases__ == (m.MigrationBase,)
+
+
 def test_mismatched_holder_python_base():
     with pytest.raises(
         RuntimeError,
