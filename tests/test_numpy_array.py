@@ -634,6 +634,18 @@ def test_array_resize():
     assert b.shape == (8, 8)
 
 
+def test_array_resize_too_many_dims():
+    maxdims = 64 if int(np.__version__.split(".")[0]) >= 2 else 32
+    a = np.zeros(1)
+    m.array_resize_shape(a, [1] * maxdims)
+    assert a.shape == (1,) * maxdims
+    # PyArray_Resize does not check this and overflows a stack buffer.
+    for ndim in (maxdims + 1, 1000):
+        with pytest.raises(ValueError, match="maximum supported dimension"):
+            m.array_resize_shape(a, [1] * ndim)
+    assert a.shape == (1,) * maxdims
+
+
 @pytest.mark.xfail("env.PYPY or env.GRAALPY")
 def test_array_create_and_resize():
     a = m.create_and_resize(2)
