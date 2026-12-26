@@ -398,8 +398,25 @@ TEST_SUBMODULE(class_, m) {
         py::class_<MismatchBaseSmart, py::smart_holder>(mod, "MismatchBaseSmart");
         py::class_<MismatchDerivedShared,
                    std::shared_ptr<MismatchDerivedShared>,
-                   MismatchBaseSmart>(mod, "MismatchDerivedShared");
+                   MismatchBaseSmart>(
+            mod, "MismatchDerivedShared", py::allow_unsafe_holder_mismatch{});
     });
+
+    // test_opt_in_to_leaf_first_holder_migration
+    struct MigrationBase {
+        virtual ~MigrationBase() = default;
+        virtual int value() const { return 0; }
+    };
+    struct MigrationDerived : MigrationBase {
+        int value() const override { return 42; }
+    };
+
+    py::class_<MigrationBase, std::shared_ptr<MigrationBase>>(m, "MigrationBase")
+        .def("value", &MigrationBase::value);
+    py::class_<MigrationDerived, MigrationBase, py::smart_holder>(
+        m, "MigrationDerived", py::allow_unsafe_holder_mismatch{});
+    m.def("make_migration_derived", []() { return std::make_unique<MigrationDerived>(); });
+    m.def("read_migration_base", [](const MigrationBase &base) { return base.value(); });
 
     // test_cast_unregistered_type
     struct Unregistered {};

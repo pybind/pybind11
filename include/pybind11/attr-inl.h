@@ -26,6 +26,12 @@ PYBIND11_NOINLINE_ATTR PYBIND11_INLINE type_record::type_record()
       module_local(false), is_final(false), release_gil_before_calling_cpp_dtor(false) {}
 
 PYBIND11_INLINE void type_record::check_holder_compat(const type_info &base_info) const {
+    // A derived binding can opt in to leaf-first migration from a shared-held base.
+    if (allow_unsafe_holder_mismatch && holder_enum_v == holder_enum_t::smart_holder
+        && base_info.holder_enum_v == holder_enum_t::std_shared_ptr) {
+        return;
+    }
+
     const auto holder_name = [](holder_enum_t holder) -> const char * {
         switch (holder) {
             case holder_enum_t::std_unique_ptr:

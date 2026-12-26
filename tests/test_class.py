@@ -559,6 +559,12 @@ def test_mismatched_smart_holder():
         m.mismatched_holder_smart_base_shared_derived()
 
 
+def test_opt_in_to_leaf_first_holder_migration():
+    derived = m.make_migration_derived()
+    assert isinstance(derived, m.MigrationBase)
+    assert derived.value() == m.read_migration_base(derived) == 42
+
+
 def test_override_static():
     """#511: problem with inheritance + overwritten def_static"""
     b = m.MyBase.make()
