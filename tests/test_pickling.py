@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import pickle
 import re
@@ -42,12 +43,35 @@ def test_pickle_simple_callable(protocol):
     # `pybind11::detail::function_record` C++ type is.
 
     # @rainwoodman suggested that the unusual pickle roundtrip behavior could be
-    # avoided by changing `reduce_ex_impl()` to produce, e.g.:
-    # `"__import__('importlib').import_module('pybind11_tests.pickling').simple_callable.__self__"`
-    # as the argument for the `eval()` function, and adding a getter to the
-    # `function_record_PyTypeObject` that returns `self`. However, the additional code complexity
-    # for this is deemed warranted only if the unusual pickle roundtrip behavior actually
-    # creates issues.
+    # avoided by changing `reduce_ex_impl()` to reconstruct, e.g.:
+    # `importlib.import_module("pybind11_tests.pickling").simple_callable.__self__`
+    # and adding a getter to the `function_record_PyTypeObject` that returns `self`.
+    # However, the additional code complexity for this is deemed warranted only if the
+    # unusual pickle roundtrip behavior actually creates issues.
+
+
+@pytest.mark.parametrize("protocol", all_pickle_protocols())
+def test_pickle_simple_callable_module_name_is_not_evaluated(protocol):
+    # `__name__` is writable, so the reduction must not paste it into source text that the
+    # pickle evaluates on load: that puts an arbitrary expression into the pickle.
+    marker = "pybind11_test_pickling_injection_marker"
+    injected = (
+        "pybind11_tests.pickling') if __import__('sys').modules.__setitem__('"
+        + marker
+        + "', 1) else __import__('importlib').import_module('pybind11_tests.pickling"
+    )
+    sys.modules.pop(marker, None)
+    original_name = m.__name__
+    try:
+        m.__name__ = injected
+        serialized = pickle.dumps(m.simple_callable, protocol=protocol)
+    finally:
+        m.__name__ = original_name
+    assert b"eval" not in serialized
+    # Loading fails (there is no such module), but it must not run the injected expression.
+    with contextlib.suppress(Exception):
+        pickle.loads(serialized)
+    assert marker not in sys.modules
 
 
 @pytest.mark.parametrize("protocol", all_pickle_protocols())

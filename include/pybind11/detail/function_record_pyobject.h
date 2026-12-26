@@ -198,11 +198,12 @@ inline PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *) {
         && PyModule_Check(rec->scope.ptr()) != 0) {
         object scope_module = get_scope_module(rec->scope);
         if (scope_module) {
-            auto builtins = reinterpret_borrow<dict>(PyEval_GetBuiltins());
-            auto builtins_eval = builtins["eval"];
-            auto reconstruct_args = make_tuple(str("__import__('importlib').import_module('")
-                                               + scope_module + str("')"));
-            return make_tuple(std::move(builtins_eval), std::move(reconstruct_args))
+            // Pass the module name as data: `__name__` is writable, so it must never be evaluated.
+            auto importlib = reinterpret_steal<object>(PyImport_ImportModule("importlib"));
+            if (!importlib) {
+                return nullptr;
+            }
+            return make_tuple(importlib.attr("import_module"), make_tuple(scope_module))
                 .release()
                 .ptr();
         }
