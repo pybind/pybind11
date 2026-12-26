@@ -76,6 +76,10 @@ struct keep_alive {};
 /// Annotation indicating that a class is involved in a multiple inheritance relationship
 struct multiple_inheritance {};
 
+/// Permit a smart-held class to register with a shared-held base during migration.
+/// This does not make holder conversions through that base safe.
+struct allow_unsafe_holder_mismatch {};
+
 /// Annotation which enables dynamic attributes, i.e. adds `__dict__` to a class
 struct dynamic_attr {};
 
@@ -355,6 +359,10 @@ struct type_record {
 
     holder_enum_t holder_enum_v = holder_enum_t::undefined;
 
+    bool allow_unsafe_holder_mismatch = false;
+
+    void check_holder_compat(const type_info &base_info) const;
+
     void add_base(const std::type_info &base, void *(*caster)(void *) );
 };
 
@@ -559,6 +567,11 @@ template <typename T>
 struct process_attribute<base<T>> : process_attribute_default<base<T>> {
     static void init(const base<T> &, type_record *r) { r->add_base(typeid(T), nullptr); }
 };
+
+// The class_ constructor reads the tag before registering any bases.
+template <>
+struct process_attribute<allow_unsafe_holder_mismatch>
+    : process_attribute_default<allow_unsafe_holder_mismatch> {};
 
 /// Process a multiple inheritance attribute
 template <>

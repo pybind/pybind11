@@ -1357,6 +1357,9 @@ public:
 
         set_operator_new<type>(&record);
 
+        record.allow_unsafe_holder_mismatch
+            = any_of<std::is_same<allow_unsafe_holder_mismatch, Extra>...>::value;
+
         /* Register base classes specified via template arguments to class_, if any */
         PYBIND11_EXPAND_SIDE_EFFECTS(add_base<options>(record));
 

@@ -20,6 +20,14 @@ GIL remains supported.
 :ref:`local caster specialization <cpp17_container_casters>` if your C++ API
 still uses ``std::experimental::optional``.
 
+Registering a C++ base and derived class with mixed ``std::shared_ptr`` and
+``py::smart_holder`` holders now raises an error during class registration,
+typically at module import. This can affect modules that previously imported
+successfully with a mixed hierarchy. Use the same holder family throughout the
+bound hierarchy. For example, add ``py::smart_holder`` to each ``py::class_``
+binding. If the base binding cannot migrate at the same time, see
+:ref:`mixed_holder_migration`.
+
 .. _upgrade-guide-3.0:
 
 v3.0

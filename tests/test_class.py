@@ -543,6 +543,28 @@ def test_mismatched_holder():
     )
 
 
+def test_mismatched_smart_holder():
+    with pytest.raises(
+        RuntimeError,
+        match='generic_type: type "MismatchDerivedSmart" uses py::smart_holder '
+        'as its holder type while its base ".*MismatchBaseShared" uses std::shared_ptr',
+    ):
+        m.mismatched_holder_shared_base_smart_derived()
+
+    with pytest.raises(
+        RuntimeError,
+        match='generic_type: type "MismatchDerivedShared" uses std::shared_ptr '
+        'as its holder type while its base ".*MismatchBaseSmart" uses py::smart_holder',
+    ):
+        m.mismatched_holder_smart_base_shared_derived()
+
+
+def test_opt_in_to_leaf_first_holder_migration():
+    derived = m.make_migration_derived()
+    assert isinstance(derived, m.MigrationBase)
+    assert derived.value() == m.read_migration_base(derived) == 42
+
+
 def test_override_static():
     """#511: problem with inheritance + overwritten def_static"""
     b = m.MyBase.make()

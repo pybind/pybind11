@@ -380,6 +380,45 @@ TEST_SUBMODULE(class_, m) {
             mod, "MismatchDerived2");
     });
 
+    // test_mismatched_smart_holder
+    struct MismatchBaseShared {};
+    struct MismatchDerivedSmart : MismatchBaseShared {};
+    struct MismatchBaseSmart {};
+    struct MismatchDerivedShared : MismatchBaseSmart {};
+
+    m.def("mismatched_holder_shared_base_smart_derived", []() {
+        auto mod = py::module_::import("__main__");
+        py::class_<MismatchBaseShared, std::shared_ptr<MismatchBaseShared>>(mod,
+                                                                            "MismatchBaseShared");
+        py::class_<MismatchDerivedSmart, py::smart_holder, MismatchBaseShared>(
+            mod, "MismatchDerivedSmart");
+    });
+    m.def("mismatched_holder_smart_base_shared_derived", []() {
+        auto mod = py::module_::import("__main__");
+        py::class_<MismatchBaseSmart, py::smart_holder>(mod, "MismatchBaseSmart");
+        py::class_<MismatchDerivedShared,
+                   std::shared_ptr<MismatchDerivedShared>,
+                   MismatchBaseSmart>(
+            mod, "MismatchDerivedShared", py::allow_unsafe_holder_mismatch{});
+    });
+
+    // test_opt_in_to_leaf_first_holder_migration
+    struct MigrationBase {
+        virtual ~MigrationBase() = default;
+        virtual int value() const { return 0; }
+    };
+    struct MigrationDerived : MigrationBase {
+        int value() const override { return 42; }
+    };
+
+    py::class_<MigrationBase, std::shared_ptr<MigrationBase>>(m, "MigrationBase")
+        .def("value", &MigrationBase::value);
+    py::class_<MigrationDerived, MigrationBase, py::smart_holder>(
+        m, "MigrationDerived", py::allow_unsafe_holder_mismatch{});
+    m.def("make_migration_derived",
+          []() { return std::unique_ptr<MigrationDerived>(new MigrationDerived()); });
+    m.def("read_migration_base", [](const MigrationBase &base) { return base.value(); });
+
     // test_cast_unregistered_type
     struct Unregistered {};
     m.def("cast_unregistered_type", []() { py::cast(Unregistered{}); });
