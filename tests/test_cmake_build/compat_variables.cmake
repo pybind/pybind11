@@ -133,7 +133,7 @@ if(implementation STREQUAL "cpython")
   # Old versions of FindPython cannot match a patch version, so pybind11 searches without it.
   # The patch version is still a minimum.
   if(CMAKE_VERSION VERSION_LESS 3.17.3)
-    set(expect_error "is older than PYBIND11_PYTHON_VERSION")
+    set(expect_error "is[ \r\n]+older[ \r\n]+than[ \r\n]+PYBIND11_PYTHON_VERSION")
     run_configure("${MODE} PYBIND11_PYTHON_VERSION (patch too new)" ${MODE}_patch ${mode_args}
                   "-DPYBIND11_PYTHON_VERSION=${version}.999")
     set(expect_error "")
@@ -182,10 +182,12 @@ if(implementation STREQUAL "cpython")
     file(WRITE "${new_dir}/python3.99" "#!/bin/sh\nexec '${PYTHON}' '${new_dir}/new.py' \"$@\"\n")
     execute_process(COMMAND chmod +x "${new_dir}/python3.99")
     set(ENV{PATH} "${new_dir}:$ENV{PATH}")
-    run_configure("${MODE} PYBIND11_PYTHON_VERSION (newer)" ${MODE}_older ${mode_args}
-                  -DPYBIND11_PYTHON_VERSION=3.99 -DEXPECTED_VERSION=3.99)
-    run_configure("${MODE} PYBIND11_PYTHON_VERSION (older)" ${MODE}_older
-                  "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}")
+    run_configure(
+      "${MODE} PYBIND11_PYTHON_VERSION (newer)" ${MODE}_older ${mode_args}
+      -DPYBIND11_PYTHON_VERSION=3.99 -DEXPECTED_VERSION=3.99 "-DPython_ROOT_DIR=${new_dir}")
+    run_configure(
+      "${MODE} PYBIND11_PYTHON_VERSION (older)" ${MODE}_older
+      "-DPYBIND11_PYTHON_VERSION=${version}" "-DEXPECTED_VERSION=${version}" -UPython_ROOT_DIR)
   endif()
 
   # An interpreter that a search found must not stop a new search. With add_subdirectory,
