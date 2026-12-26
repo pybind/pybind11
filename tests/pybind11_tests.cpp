@@ -76,6 +76,13 @@ const char *cpp_std() {
 #endif
 }
 
+// Regression guard: ensure PYBIND11_MODULE expands cleanly under -Wunsafe-buffer-usage.
+// Keep enabled to EOF (popping inside the module body suppresses Clang's diagnostic).
+#if defined(__clang__) && defined(__has_warning)
+#    if __has_warning("-Wunsafe-buffer-usage")
+#        pragma clang diagnostic error "-Wunsafe-buffer-usage"
+#    endif
+#endif
 PYBIND11_MODULE(pybind11_tests, m, py::mod_gil_not_used()) {
     m.doc() = "pybind11 test module";
 
