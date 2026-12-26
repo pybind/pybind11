@@ -140,7 +140,7 @@ cmake_dependent_option(
 
 set(PYBIND11_FINDPYTHON
     ${_pybind11_findpython_default}
-    CACHE STRING "Force new FindPython - NEW, OLD, COMPAT")
+    CACHE STRING "Force new FindPython - ON, OFF, COMPAT")
 
 if(PYBIND11_MASTER_PROJECT)
 
@@ -410,6 +410,7 @@ if(PYBIND11_INSTALL)
           tools/pybind11Common.cmake
           tools/pybind11Tools.cmake
           tools/pybind11NewTools.cmake
+          tools/pybind11CompatTools.cmake
           tools/pybind11GuessPythonExtSuffix.cmake
     DESTINATION ${PYBIND11_CMAKECONFIG_INSTALL_DIR})
 

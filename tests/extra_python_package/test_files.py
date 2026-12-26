@@ -126,6 +126,7 @@ stl_headers = {
 cmake_files = {
     "share/cmake/pybind11/FindPythonLibsNew.cmake",
     "share/cmake/pybind11/pybind11Common.cmake",
+    "share/cmake/pybind11/pybind11CompatTools.cmake",
     "share/cmake/pybind11/pybind11Config.cmake",
     "share/cmake/pybind11/pybind11ConfigVersion.cmake",
     "share/cmake/pybind11/pybind11GuessPythonExtSuffix.cmake",
