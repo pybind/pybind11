@@ -1274,6 +1274,13 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                 }
             }
         }
+
+        // The holder constructor can run user code, so its exceptions need translation too.
+        if (overloads->is_constructor && result && result.ptr() != PYBIND11_TRY_NEXT_OVERLOAD
+            && !self_value_and_holder.holder_constructed()) {
+            auto *pi = get_instance(parent.ptr());
+            self_value_and_holder.type->init_instance(pi, nullptr);
+        }
     } catch (error_already_set &e) {
         e.restore();
         return nullptr;
@@ -1397,10 +1404,6 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         }
         set_error(PyExc_TypeError, msg.c_str());
         return nullptr;
-    }
-    if (overloads->is_constructor && !self_value_and_holder.holder_constructed()) {
-        auto *pi = get_instance(parent.ptr());
-        self_value_and_holder.type->init_instance(pi, nullptr);
     }
     return result.ptr();
 }

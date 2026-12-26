@@ -438,3 +438,21 @@ def test_holder_ctor_calls_python_override():
 
     PyNotifier()
     assert calls == ["retain"]
+
+
+def test_holder_ctor_throws():
+    class PyRaises(m.RetainNotifier):
+        def on_retain(self):
+            raise ValueError("on_retain failed")
+
+    with pytest.raises(ValueError, match="on_retain failed"):
+        PyRaises()
+
+
+def test_holder_ctor_throws_in_old_style_init():
+    obj = m.RejectsNegative.__new__(m.RejectsNegative)
+    with pytest.raises(RuntimeError, match="negative value"):
+        obj.__init__(-1)
+    # The failed value is freed and deregistered, so __init__ can run again.
+    obj.__init__(1)
+    assert obj.value() == 1
