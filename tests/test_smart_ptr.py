@@ -437,6 +437,15 @@ def test_custom_holder_with_handle_bound_child():
     assert m.handle_holder_parent_value(child) == 42
 
 
+def test_unique_holder_with_custom_holder_base_handle():
+    with pytest.raises(
+        RuntimeError,
+        match='generic_type: type "HandleHolderUniqueChild" does not have a non-default '
+        'holder type while its base ".*HandleHolderPolymorphic" does',
+    ):
+        m.bind_unique_holder_handle_child()
+
+
 def test_holder_ctor_calls_python_override():
     calls = []
 
