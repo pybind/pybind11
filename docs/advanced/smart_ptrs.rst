@@ -111,6 +111,30 @@ Compared to using ``py::class_<Example, py::smart_holder>``, there are two notew
   behavior, although it works as expected in most situations.
 
 
+.. _mixed_holder_migration:
+
+Staged migration to ``py::smart_holder``
+========================================
+
+Use the same holder family throughout a bound hierarchy. If another package
+owns a base binding that still uses ``std::shared_ptr``, a smart-held derived
+binding can explicitly opt in to registration during migration:
+
+.. code-block:: cpp
+
+    py::class_<Square, Shape, py::smart_holder>(
+        m, "Square", py::allow_unsafe_holder_mismatch{});
+
+This only bypasses the registration check for a smart-held derived class with a
+shared-held base. For example, a factory can return ``std::unique_ptr<Square>``
+to Python, and a function can borrow a live ``Square`` as ``const Shape &`` in
+ordinary single inheritance. Passing that Python object to C++ as a
+``std::shared_ptr<Shape>`` can still cause undefined behavior. Borrowed base
+access also requires the object to remain alive and owned, so avoid it after
+disowning the Python object. Audit base-class conversions before using the
+tag, and remove it once the base binding migrates.
+
+
 .. _smart_pointers:
 
 Custom smart pointers
