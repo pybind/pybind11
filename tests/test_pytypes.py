@@ -121,11 +121,16 @@ def test_len_hint():
         (types.SimpleNamespace(__length_hint__=lambda: 4), 0),
         (Hint, 0),
     ):
-        assert m.len_hint(obj) == operator.length_hint(obj, 0) == expected
+        assert m.len_hint(obj) == expected
+        if not env.GRAALPY:
+            # GraalPy's pure-Python operator.length_hint diverges from PyObject_LengthHint.
+            assert operator.length_hint(obj, 0) == expected
 
     for value, expected in ((NotImplemented, 0), (True, 1), (IntSubclass(5), 5)):
         obj = type("Hint", (), {"__length_hint__": lambda _self, value=value: value})()
-        assert m.len_hint(obj) == operator.length_hint(obj, 0) == expected
+        assert m.len_hint(obj) == expected
+        if not env.GRAALPY:
+            assert operator.length_hint(obj, 0) == expected
 
 
 @pytest.mark.parametrize("with_hint", [False, True])
@@ -219,9 +224,12 @@ class IndexOnly:
 )
 def test_len_hint_invalid_result(method, value, error_type):
     obj = type("Length", (), {method: lambda _self: value})()
-    for length_hint in (operator.length_hint, m.len_hint):
+    with pytest.raises(error_type):
+        m.len_hint(obj)
+    if not env.GRAALPY:
+        # GraalPy's pure-Python operator.length_hint does not check Py_ssize_t overflow.
         with pytest.raises(error_type):
-            length_hint(obj)
+            operator.length_hint(obj)
 
 
 @pytest.mark.parametrize("method", ["__len__", "__length_hint__"])
@@ -233,6 +241,13 @@ def test_len_hint_descriptor_exception(method, error_type):
         raise error
 
     obj = type("Length", (), {method: property(raise_error)})()
+    if env.GRAALPY and method == "__length_hint__":
+        # GraalPy's pure-Python operator.length_hint accesses type(obj).__length_hint__
+        # without invoking descriptors, unlike its C-API PyObject_LengthHint.
+        with pytest.raises(error_type) as excinfo:
+            m.len_hint(obj)
+        assert excinfo.value is error
+        return
     # Descriptor lookup and method invocation can have different error semantics.
     try:
         expected = operator.length_hint(obj, 0)
