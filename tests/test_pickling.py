@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import importlib
 import os
 import pickle
 import re
@@ -42,12 +44,43 @@ def test_pickle_simple_callable(protocol):
     # `pybind11::detail::function_record` C++ type is.
 
     # @rainwoodman suggested that the unusual pickle roundtrip behavior could be
-    # avoided by changing `reduce_ex_impl()` to produce, e.g.:
-    # `"__import__('importlib').import_module('pybind11_tests.pickling').simple_callable.__self__"`
-    # as the argument for the `eval()` function, and adding a getter to the
-    # `function_record_PyTypeObject` that returns `self`. However, the additional code complexity
-    # for this is deemed warranted only if the unusual pickle roundtrip behavior actually
-    # creates issues.
+    # avoided by changing `reduce_ex_impl()` to reconstruct, e.g.:
+    # `importlib.import_module("pybind11_tests.pickling").simple_callable.__self__`
+    # and adding a getter to the `function_record_PyTypeObject` that returns `self`.
+    # However, the additional code complexity for this is deemed warranted only if the
+    # unusual pickle roundtrip behavior actually creates issues.
+
+
+@pytest.mark.parametrize("protocol", all_pickle_protocols())
+def test_pickle_simple_callable_module_name_is_not_evaluated(protocol):
+    # `__name__` is writable, so the reduction must not paste it into source text that the
+    # pickle evaluates on load: that puts an arbitrary expression into the pickle.
+    marker = "pybind11_test_pickling_injection_marker"
+    injected = (
+        "pybind11_tests.pickling') if __import__('sys').modules.__setitem__('"
+        + marker
+        + "', 1) else __import__('importlib').import_module('pybind11_tests.pickling"
+    )
+    sys.modules.pop(marker, None)
+    original_name = m.__name__
+    try:
+        m.__name__ = injected
+        serialized = pickle.dumps(m.simple_callable, protocol=protocol)
+    finally:
+        m.__name__ = original_name
+    assert b"eval" not in serialized
+    # Loading fails (there is no such module), but it must not run the injected expression.
+    with contextlib.suppress(Exception):
+        pickle.loads(serialized)
+    assert marker not in sys.modules
+
+
+@pytest.mark.skipif("env.PYPY", reason="PyPy does not pickle the function record")
+def test_pickle_simple_callable_import_module_missing(monkeypatch):
+    # The error must propagate as a Python exception, not as a C++ exception that aborts.
+    monkeypatch.delattr(importlib, "import_module")
+    with pytest.raises(AttributeError, match="import_module"):
+        pickle.dumps(m.simple_callable)
 
 
 @pytest.mark.parametrize("protocol", all_pickle_protocols())
@@ -73,6 +106,17 @@ def test_roundtrip(cls_name, protocol):
     assert p2.value() == p.value()
     assert p2.extra1() == p.extra1()
     assert p2.extra2() == p.extra2()
+
+
+@pytest.mark.parametrize("cls_name", ["Pickleable", "PickleableNew"])
+def test_setstate_on_initialized_instance(cls_name):
+    # Issue #1450: this was a silent no-op.
+    cls = getattr(m, cls_name)
+    p = cls("first")
+    state = cls("second").__getstate__()
+    with pytest.raises(TypeError, match="already-initialized"):
+        p.__setstate__(state)
+    assert p.value() == "first"
 
 
 @pytest.mark.xfail("env.PYPY")

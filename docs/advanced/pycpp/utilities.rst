@@ -66,10 +66,23 @@ redirects output to the corresponding Python streams:
 
 This method respects flushes on the output streams and will flush if needed
 when the scoped guard is destroyed. This allows the output to be redirected in
-real time, such as to a Jupyter notebook. The two arguments, the C++ stream and
-the Python output, are optional, and default to standard output if not given. An
-extra type, ``py::scoped_estream_redirect <scoped_estream_redirect>``, is identical
-except for defaulting to ``std::cerr`` and ``sys.stderr``; this can be useful with
+real time, such as to a Jupyter notebook.
+
+The redirect decodes buffered output as UTF-8 and replaces malformed sequences
+in decoded chunks with ``U+FFFD``. A trailing sequence that appears incomplete
+stays buffered across flushes so a later write can complete it. Any such bytes
+still buffered when the guard is destroyed are discarded.
+
+The redirect submits each decoded chunk to the Python stream's ``write()``
+once, even if ``write()`` or the subsequent ``flush()`` raises an exception.
+An exception during an explicit ``std::ostream::flush()`` sets
+``std::ios::badbit``. The C++ stream's exception mask controls whether the
+exception propagates.
+
+The two arguments, the C++ stream and the Python output, are optional, and
+default to standard output if not given. An extra type,
+``py::scoped_estream_redirect <scoped_estream_redirect>``, is identical except for
+defaulting to ``std::cerr`` and ``sys.stderr``; this can be useful with
 ``py::call_guard``, which allows multiple items, but uses the default constructor:
 
 .. code-block:: cpp

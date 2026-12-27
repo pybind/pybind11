@@ -513,6 +513,10 @@ the ``Child`` or ``Parent`` C++ implementations (e.g. using
 ``return_value_policy::reference_internal``. What is the best approach
 depends on the exact situation.
 
+The ``enable_shared_from_this`` approach relies on the
+``std::shared_ptr<Child>`` holder shown above to recover the existing shared
+owner.
+
 A highly effective way to stay in the clear — even in pure C++, but
 especially when binding C++ code to Python — is to consistently prefer
 ``std::shared_ptr`` or ``std::unique_ptr`` over passing raw pointers.

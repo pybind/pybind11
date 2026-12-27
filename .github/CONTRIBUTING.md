@@ -121,7 +121,7 @@ if you want to use a specific version of Python (or any other config option) or
 build only one of the valid targets (listed below).
 
 ```bash
-cmake --preset venv -DPYBIND11_CREATE_WITH_UV=3.13t
+cmake --preset venv -DPYBIND11_CREATE_WITH_UV=3.14t
 cmake --build --preset venv
 cmake --build --preset venv -t cpptest
 ```

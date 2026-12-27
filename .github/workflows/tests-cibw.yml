@@ -37,7 +37,7 @@ jobs:
         only: cp314-pyodide_wasm32
 
   build-ios:
-    name: iOS wheel ${{ matrix.runs-on }}
+    name: iOS wheel • ${{ matrix.runs-on }}
     runs-on: ${{ matrix.runs-on }}
     strategy:
       fail-fast: false
@@ -64,7 +64,7 @@ jobs:
         package-dir: tests
 
   build-android:
-    name: Android wheel ${{ matrix.runs-on }}
+    name: Android wheel • ${{ matrix.runs-on }}
     runs-on: ${{ matrix.runs-on }}
     strategy:
       fail-fast: false

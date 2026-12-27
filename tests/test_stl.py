@@ -413,38 +413,6 @@ def test_optional():
     assert int(props.access_by_copy) == 42
 
 
-@pytest.mark.skipif(
-    not hasattr(m, "has_exp_optional"), reason="no <experimental/optional>"
-)
-def test_exp_optional():
-    assert m.double_or_zero_exp(None) == 0
-    assert m.double_or_zero_exp(42) == 84
-    pytest.raises(TypeError, m.double_or_zero_exp, "foo")
-
-    assert m.half_or_none_exp(0) is None
-    assert m.half_or_none_exp(42) == 21
-    pytest.raises(TypeError, m.half_or_none_exp, "foo")
-
-    assert m.test_nullopt_exp() == 42
-    assert m.test_nullopt_exp(None) == 42
-    assert m.test_nullopt_exp(42) == 42
-    assert m.test_nullopt_exp(43) == 43
-
-    assert m.test_no_assign_exp() == 42
-    assert m.test_no_assign_exp(None) == 42
-    assert m.test_no_assign_exp(m.NoAssign(43)) == 43
-    pytest.raises(TypeError, m.test_no_assign_exp, 43)
-
-    holder = m.OptionalExpHolder()
-    mvalue = holder.member
-    assert mvalue.initialized
-    assert holder.member_initialized()
-
-    props = m.OptionalExpProperties()
-    assert int(props.access_by_ref) == 42
-    assert int(props.access_by_copy) == 42
-
-
 @pytest.mark.skipif(not hasattr(m, "has_boost_optional"), reason="no <boost/optional>")
 def test_boost_optional():
     assert m.double_or_zero_boost(None) == 0
@@ -550,6 +518,31 @@ def test_fs_path():
         "key2": Path("foo"),
         "key3": Path("foo"),
     }
+
+
+@pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize(
+    ("path_value", "wide"),
+    [(b"foo/bar", False), ("foo/bar", True)],
+    ids=["narrow", "wide"],
+)
+def test_fs_path_releases_references_when_assignment_throws(path_value, wide):
+    destroyed = []
+
+    class TrackedPath(type(path_value)):
+        def __del__(self):
+            destroyed.append(None)
+
+    class PathLike:
+        def __fspath__(self):
+            return TrackedPath(path_value)
+
+    with pytest.raises(RuntimeError, match="^path assignment failed$"):
+        m.throw_in_path_assignment(PathLike(), wide)
+
+    pytest.gc_collect()
+    assert destroyed == [None]
 
 
 @pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
@@ -981,6 +974,41 @@ def test_pass_std_map_int():
         fn(FakePyMappingItemsNotCallable())
     with pytest.raises(TypeError):
         fn(FakePyMappingItemsWithArg())
+
+
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+@pytest.mark.parametrize("when", ["key_conversion", "value_caster_construction"])
+def test_map_caster_item_life_support(when):
+    # Design background: PR #6096, "Why these lifetime tests are deliberately
+    # implementation-aware".
+    # Clearing the dict drops its reference to the mapped value. Assert before
+    # conversion resumes so a regression fails before a dangling pointer is used.
+    destroyed = []
+
+    class TrackedInt(int):
+        def __del__(self):
+            destroyed.append(None)
+
+    def clear_dict():
+        d.clear()
+        pytest.gc_collect()
+        assert not destroyed
+
+    class ClearDictOnIndex:
+        def __index__(self):
+            clear_dict()
+            return 1
+
+    if when == "key_conversion":
+        d = {ClearDictOnIndex(): TrackedInt(2)}
+        assert m.pass_std_map_int(d) == 1502
+    else:
+        d = {1: TrackedInt(2)}
+        assert m.load_map_with_caster_callback(d, clear_dict) == 2
+
+    assert d == {}
+    pytest.gc_collect()
+    assert destroyed == [None]
 
 
 @pytest.mark.parametrize(

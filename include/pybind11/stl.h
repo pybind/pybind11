@@ -29,8 +29,6 @@
 // See `detail/common.h` for implementation of these guards.
 #if defined(PYBIND11_HAS_OPTIONAL)
 #    include <optional>
-#elif defined(PYBIND11_HAS_EXP_OPTIONAL)
-#    include <experimental/optional>
 #endif
 
 #if defined(PYBIND11_HAS_VARIANT)
@@ -300,11 +298,15 @@ private:
         value_casters.clear();
         reserve_maybe(d, &value);
         for (const auto &it : d) {
+            // `py::dict` iteration yields borrowed references. Retain both before
+            // constructing or using a caster, which can run Python code that removes the item.
+            const auto key = reinterpret_borrow<object>(it.first);
+            const auto mapped = reinterpret_borrow<object>(it.second);
             typename element_casters<Key>::slot kslot(key_casters);
             typename element_casters<Value>::slot vslot(value_casters);
             key_conv &kconv = kslot.caster;
             value_conv &vconv = vslot.caster;
-            if (!kconv.load(it.first.ptr(), convert) || !vconv.load(it.second.ptr(), convert)) {
+            if (!kconv.load(key, convert) || !vconv.load(mapped, convert)) {
                 return false;
             }
             value.emplace(cast_op<Key &&>(std::move(kconv)), cast_op<Value &&>(std::move(vconv)));
@@ -656,7 +658,7 @@ template <typename Key, typename Value, typename Hash, typename Equal, typename 
 struct type_caster<std::unordered_map<Key, Value, Hash, Equal, Alloc>>
     : map_caster<std::unordered_map<Key, Value, Hash, Equal, Alloc>, Key, Value> {};
 
-// This type caster is intended to be used for std::optional and std::experimental::optional
+// Shared by std::optional and custom optional-like types.
 template <typename Type, typename Value = typename Type::value_type>
 struct optional_caster {
     using value_conv = make_caster<Value>;
@@ -704,16 +706,6 @@ struct type_caster<std::optional<T>> : public optional_caster<std::optional<T>> 
 
 template <>
 struct type_caster<std::nullopt_t> : public void_caster<std::nullopt_t> {};
-#endif
-
-#if defined(PYBIND11_HAS_EXP_OPTIONAL)
-template <typename T>
-struct type_caster<std::experimental::optional<T>>
-    : public optional_caster<std::experimental::optional<T>> {};
-
-template <>
-struct type_caster<std::experimental::nullopt_t>
-    : public void_caster<std::experimental::nullopt_t> {};
 #endif
 
 /// Visit a variant and cast any found type to Python

@@ -402,6 +402,37 @@ private:
 } // namespace detail
 } // namespace PYBIND11_NAMESPACE
 
+// test_map_caster_item_life_support
+struct MapValueWithCasterCallback {
+    int value = 0;
+};
+
+static thread_local const py::function *map_value_caster_callback = nullptr;
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<MapValueWithCasterCallback> {
+    PYBIND11_TYPE_CASTER(MapValueWithCasterCallback, const_name("int"));
+
+    type_caster() {
+        if (map_value_caster_callback != nullptr) {
+            (*map_value_caster_callback)();
+        }
+    }
+
+    bool load(handle src, bool convert) {
+        make_caster<int> caster;
+        if (!caster.load(src, convert)) {
+            return false;
+        }
+        value.value = cast_op<int>(caster);
+        return true;
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
 template <typename Container>
 py::list copy_strings(const Container &c) {
     py::list out;
@@ -410,6 +441,15 @@ py::list copy_strings(const Container &c) {
     }
     return out;
 }
+
+#ifdef PYBIND11_HAS_FILESYSTEM
+template <typename Char>
+struct ThrowingPath {
+    using value_type = Char;
+
+    void operator=(const Char *) { throw std::runtime_error("path assignment failed"); }
+};
+#endif
 
 TEST_SUBMODULE(stl, m) {
     // test_vector
@@ -675,37 +715,6 @@ TEST_SUBMODULE(stl, m) {
         .def_property_readonly("access_by_copy", &opt_props::access_by_copy);
 #endif
 
-#ifdef PYBIND11_HAS_EXP_OPTIONAL
-    // test_exp_optional
-    m.attr("has_exp_optional") = true;
-
-    using exp_opt_int = std::experimental::optional<int>;
-    using exp_opt_no_assign = std::experimental::optional<NoAssign>;
-    m.def("double_or_zero_exp", [](const exp_opt_int &x) -> int { return x.value_or(0) * 2; });
-    m.def("half_or_none_exp",
-          [](int x) -> exp_opt_int { return x ? exp_opt_int(x / 2) : exp_opt_int(); });
-    m.def(
-        "test_nullopt_exp",
-        [](exp_opt_int x) { return x.value_or(42); },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-    m.def(
-        "test_no_assign_exp",
-        [](const exp_opt_no_assign &x) { return x ? x->value : 42; },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-
-    using opt_exp_holder = OptionalHolder<std::experimental::optional, MoveOutDetector>;
-    py::class_<opt_exp_holder>(m, "OptionalExpHolder", "Class with optional member")
-        .def(py::init<>())
-        .def_readonly("member", &opt_exp_holder::member)
-        .def("member_initialized", &opt_exp_holder::member_initialized);
-
-    using opt_exp_props = OptionalProperties<std::experimental::optional>;
-    pybind11::class_<opt_exp_props>(m, "OptionalExpProperties")
-        .def(pybind11::init<>())
-        .def_property_readonly("access_by_ref", &opt_exp_props::access_by_ref)
-        .def_property_readonly("access_by_copy", &opt_exp_props::access_by_copy);
-#endif
-
 #if defined(PYBIND11_TEST_BOOST)
     // test_boost_optional
     m.attr("has_boost_optional") = true;
@@ -771,6 +780,10 @@ TEST_SUBMODULE(stl, m) {
 #ifdef PYBIND11_HAS_FILESYSTEM
     // test_fs_path
     m.attr("has_filesystem") = true;
+    m.def("throw_in_path_assignment", [](py::handle path, bool wide) {
+        return wide ? py::detail::path_caster<ThrowingPath<wchar_t>>{}.load(path, true)
+                    : py::detail::path_caster<ThrowingPath<char>>{}.load(path, true);
+    });
     m.def("parent_path", [](const std::filesystem::path &path) { return path.parent_path(); });
     m.def("parent_paths", [](const std::vector<std::filesystem::path> &paths) {
         std::vector<std::filesystem::path> result;
@@ -914,9 +927,6 @@ TEST_SUBMODULE(stl, m) {
     m.def("tpl_ctor_set", [](std::unordered_set<TplCtorClass> &) {});
 #if defined(PYBIND11_HAS_OPTIONAL)
     m.def("tpl_constr_optional", [](std::optional<TplCtorClass> &) {});
-#endif
-#if defined(PYBIND11_HAS_EXP_OPTIONAL)
-    m.def("tpl_constr_optional_exp", [](std::experimental::optional<TplCtorClass> &) {});
 #endif
 #if defined(PYBIND11_TEST_BOOST)
     m.def("tpl_constr_optional_boost", [](boost::optional<TplCtorClass> &) {});
@@ -1113,6 +1123,14 @@ TEST_SUBMODULE(stl, m) {
             zum += p.first * 1000 + p.second;
         }
         return zum;
+    });
+    m.def("load_map_with_caster_callback", [](const py::dict &d, const py::function &callback) {
+        struct CallbackGuard {
+            const py::function *previous;
+            ~CallbackGuard() { map_value_caster_callback = previous; }
+        } guard{map_value_caster_callback};
+        map_value_caster_callback = &callback;
+        return d.cast<std::map<int, MapValueWithCasterCallback>>().at(1).value;
     });
     m.def("roundtrip_std_vector_int", [](const std::vector<int> &v) { return v; });
     m.def("roundtrip_std_map_str_int", [](const std::map<std::string, int> &m) { return m; });

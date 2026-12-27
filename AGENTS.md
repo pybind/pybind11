@@ -17,7 +17,7 @@ cmake --workflow venv          # set up a .venv and run all tests (config + buil
 Break it apart to control Python version or target:
 
 ```bash
-cmake --preset venv -DPYBIND11_CREATE_WITH_UV=3.13t   # configure (e.g. free-threaded 3.13)
+cmake --preset venv -DPYBIND11_CREATE_WITH_UV=3.14t   # configure (e.g. free-threaded 3.14)
 cmake --build --preset venv                           # build the test extension modules
 cmake --build --preset venv -t cpptest                # build/run just the C++ (Catch2) tests
 ```
@@ -87,7 +87,7 @@ Packaging produces two distributions: the normal `pybind11` (headers live inside
 
 ## CMake tooling (`tools/`)
 
-`pybind11Common.cmake`, `pybind11Tools.cmake` (classic FindPythonLibs path), and `pybind11NewTools.cmake` (CMake 3.12+ FindPython path, selected with `-DPYBIND11_FINDPYTHON=ON`) implement the `pybind11_add_module()` interface and the `pybind11::*` interface targets that downstream `CMakeLists.txt` files consume.
+`pybind11Common.cmake`, `pybind11Tools.cmake` (classic FindPythonLibs path), and `pybind11NewTools.cmake` (CMake 3.12+ FindPython path, selected with `-DPYBIND11_FINDPYTHON=ON`; `pybind11CompatTools.cmake` adds the classic `PYTHON_*` variables for `COMPAT`) implement the `pybind11_add_module()` interface and the `pybind11::*` interface targets that downstream `CMakeLists.txt` files consume.
 
 ## Conventions
 
