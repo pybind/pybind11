@@ -502,11 +502,10 @@ private:
         return convert_elements(seq, convert, assign_elements{});
     }
 
-    // Returns a default-constructed array for `size` elements, or `nullptr` if `size` is not
-    // acceptable. `ArrayType()` rather than `ArrayType{}`: the latter is ill-formed for `Value`
-    // types with an explicit default constructor.
+    // Returns storage for `size` elements, or `nullptr` if `size` is not acceptable.
     static std::unique_ptr<ArrayType> make_array(size_t size, std::true_type /*Resizable*/) {
-        std::unique_ptr<ArrayType> array(new ArrayType());
+        // Custom resizable arrays may rely on an initializer-list constructor.
+        std::unique_ptr<ArrayType> array(new ArrayType{});
         array->resize(size);
         return array;
     }

@@ -306,6 +306,10 @@ def test_array_custom_type():
         m.fixed_array3_cast_sequence([1, 2])
 
 
+def test_array_custom_resizable_type():
+    assert m.load_resizable_array([1, 2, 3]) == [1, 2, 3]
+
+
 def test_valarray(doc):
     """std::valarray <-> list"""
     lst = m.cast_valarray()

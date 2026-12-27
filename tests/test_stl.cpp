@@ -21,6 +21,7 @@
 
 #include <array>
 #include <complex>
+#include <initializer_list>
 #include <numeric>
 #include <set>
 #include <stdexcept>
@@ -212,6 +213,22 @@ namespace PYBIND11_NAMESPACE {
 namespace detail {
 template <>
 struct type_caster<FixedArray3> : array_caster<FixedArray3, double, false, 3> {};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
+struct ResizableArray {
+    explicit ResizableArray(std::initializer_list<int> items) : values(items) {}
+
+    void resize(size_t size) { values.resize(size); }
+    int &operator[](size_t index) { return values[index]; }
+
+    std::vector<int> values;
+};
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<ResizableArray> : array_caster<ResizableArray, int, true> {};
 } // namespace detail
 } // namespace PYBIND11_NAMESPACE
 
@@ -574,6 +591,9 @@ TEST_SUBMODULE(stl, m) {
 
     // test_array_custom_type
     m.def("fixed_array3_cast_sequence", [](FixedArray3 x) { return x; });
+
+    // test_array_custom_resizable_type
+    m.def("load_resizable_array", [](const ResizableArray &a) { return a.values; });
 
     // test_valarray
     m.def("cast_valarray", []() { return std::valarray<int>{1, 4, 9}; });
