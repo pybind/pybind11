@@ -217,7 +217,7 @@ struct type_caster<FixedArray3> : array_caster<FixedArray3, double, false, 3> {}
 } // namespace PYBIND11_NAMESPACE
 
 struct ResizableArray {
-    explicit ResizableArray(std::initializer_list<int> items) : values(items) {}
+    ResizableArray(std::initializer_list<int> items) : values(items) {}
 
     void resize(size_t size) { values.resize(size); }
     int &operator[](size_t index) { return values[index]; }
