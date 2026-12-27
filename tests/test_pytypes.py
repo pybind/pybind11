@@ -201,8 +201,8 @@ class IndexOnly:
             IndexOnly(),
             TypeError,
             marks=pytest.mark.skipif(
-                env.GRAALPY,
-                reason="GraalPy's PyObject_LengthHint accepts __index__ results",
+                env.PYPY or env.GRAALPY,
+                reason="PyPy and GraalPy accept __index__ results from __length_hint__",
             ),
         ),
         pytest.param(
