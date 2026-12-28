@@ -31,7 +31,6 @@
 #include <new>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <type_traits>
 #include <typeindex>
 #include <typeinfo>

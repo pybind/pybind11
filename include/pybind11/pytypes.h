@@ -15,6 +15,7 @@
 #include <assert.h>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <frameobject.h>
 #include <initializer_list>

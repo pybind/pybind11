@@ -11,6 +11,7 @@
 
 #include "detail/common.h"
 
+#include <cstring>
 #include <string>
 #include <type_traits>
 #include <utility>

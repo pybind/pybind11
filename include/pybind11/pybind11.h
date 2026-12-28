@@ -30,6 +30,8 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <typeindex>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 

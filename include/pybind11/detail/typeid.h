@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "common.h"
+
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -27,8 +29,6 @@
 #if defined(PYBIND11_HAS_CXXABI_H)
 #    include <cxxabi.h>
 #endif
-
-#include "common.h"
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)

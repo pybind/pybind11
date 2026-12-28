@@ -22,8 +22,6 @@
 #include <utility>
 #include <vector>
 
-#include <Eigen/Core>
-
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER)
 static_assert(__GNUC__ > 5, "Eigen Tensor support in pybind11 requires GCC > 5.0");
 #endif
@@ -36,6 +34,7 @@ PYBIND11_WARNING_DISABLE_MSVC(4127)
 PYBIND11_WARNING_DISABLE_GCC("-Wmaybe-uninitialized")
 #endif
 
+#include <Eigen/Core>
 #include <unsupported/Eigen/CXX11/Tensor>
 
 PYBIND11_WARNING_POP

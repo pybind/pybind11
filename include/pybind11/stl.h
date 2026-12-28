@@ -27,13 +27,17 @@
 #include <memory>
 #include <ostream>
 #include <set>
-#include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <valarray>
 #include <vector>
+
+#if defined(PYBIND11_HAS_STRING_VIEW)
+#    include <string_view>
+#endif
 
 // See `detail/common.h` for implementation of these guards.
 #if defined(PYBIND11_HAS_OPTIONAL)

@@ -17,13 +17,15 @@
 #include "pytypes.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <ratio>
+#include <type_traits>
 #if !defined(Py_LIMITED_API)
 #    include <datetime.h>
 #endif
-#include <ratio>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)
