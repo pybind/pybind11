@@ -14,6 +14,7 @@
 #include "attr.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <type_traits>
 

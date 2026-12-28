@@ -19,7 +19,6 @@
 #include <array>
 #include <cassert>
 #include <complex>
-#include <cstring>
 #include <deque>
 #include <initializer_list>
 #include <list>
