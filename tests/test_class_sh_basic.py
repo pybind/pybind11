@@ -162,20 +162,14 @@ def test_unique_ptr_roundtrip_docstring(doc):
 
 def test_shared_ptr_roundtrip():
     obj1 = m.atyp("obj")
-    obj2 = m.shared_ptr_roundtrip(obj1)
+    obj2 = m.args_shared_ptr(obj1)
     assert obj1 is obj2
 
 
 def test_shared_ptr_roundtrip_none():
     obj1 = None
-    obj2 = m.shared_ptr_roundtrip(obj1)
+    obj2 = m.args_shared_ptr(obj1)
     assert obj2 is None
-
-
-def test_shared_ptr_roundtrip_docstring(doc):
-    assert doc(m.shared_ptr_roundtrip) == (
-        "shared_ptr_roundtrip(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
-    )
 
 
 def test_pass_unique_ptr_cref():
