@@ -1157,7 +1157,10 @@ protected:
 
 /// Specialize for the common std::shared_ptr, so users don't need to
 template <typename T>
-class type_caster<std::shared_ptr<T>> : public copyable_holder_caster<T, std::shared_ptr<T>> {};
+class type_caster<std::shared_ptr<T>> : public copyable_holder_caster<T, std::shared_ptr<T>> {
+public:
+	static constexpr auto name = copyable_holder_caster<T, std::shared_ptr<T>>::name + const_name(" | None");
+};
 
 PYBIND11_NAMESPACE_END(detail)
 
@@ -1359,7 +1362,10 @@ public:
 
 template <typename type, typename deleter>
 class type_caster<std::unique_ptr<type, deleter>>
-    : public move_only_holder_caster<type, std::unique_ptr<type, deleter>> {};
+    : public move_only_holder_caster<type, std::unique_ptr<type, deleter>> {
+public:
+	static constexpr auto name = move_only_holder_caster<type, std::unique_ptr<type, deleter>>::name + const_name(" | None");
+};
 
 template <typename type, typename holder_type>
 using type_caster_holder = conditional_t<is_copy_constructible<holder_type>::value,
