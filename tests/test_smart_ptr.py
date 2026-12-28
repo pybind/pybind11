@@ -460,6 +460,24 @@ def test_holder_ctor_calls_python_override():
         assert not m.has_pending_instance_registration()
 
 
+@pytest.mark.xfail(
+    hasattr(m, "has_pending_instance_registration"),
+    reason="Free-threaded: a pending instance is visible only to the module that creates it",
+)
+def test_holder_ctor_cross_module_lookup():
+    import pybind11_cross_module_tests as cm
+
+    found = []
+
+    class PyNotifier(m.RetainNotifier):
+        def on_retain(self):
+            found.append(cm.find_registered_instance(self))
+
+    obj = PyNotifier()
+    assert len(found) == 1
+    assert found[0] is obj
+
+
 def test_holder_ctor_nested_init_ignored():
     calls = []
 

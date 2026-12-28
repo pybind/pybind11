@@ -124,6 +124,18 @@ PYBIND11_MODULE(pybind11_cross_module_tests, m, py::mod_gil_not_used()) {
     m.def("get_mixed_gl", [](int i) { return MixedGlobalLocal(i); });
     m.def("get_mixed_lg", [](int i) { return MixedLocalGlobal(i); });
 
+    // test_holder_ctor_cross_module_lookup
+    // The lookup that py::cast(T *) does, for a type this module cannot name.
+    m.def("find_registered_instance", [](py::handle h) -> py::object {
+        auto *tinfo = py::detail::get_type_info(Py_TYPE(h.ptr()));
+        void *ptr = py::detail::get_instance(h.ptr())->get_value_and_holder(tinfo).value_ptr();
+        auto found = py::detail::find_registered_python_instance(ptr, tinfo);
+        if (!found) {
+            return py::none();
+        }
+        return py::reinterpret_steal<py::object>(found);
+    });
+
     // test_internal_locals_differ
     m.def("local_cpp_types_addr",
           []() { return (uintptr_t) &py::detail::get_local_internals().registered_types_cpp; });

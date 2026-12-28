@@ -172,6 +172,16 @@ provides ``.get()`` functionality via ``.getPointer()``.
     section apply similarly to custom smart pointer holders, but there is no
     established safe alternative in this case.
 
+.. note::
+
+    On free-threaded builds, an instance is not visible to other threads or
+    to other extension modules while its custom holder is constructed. If the
+    holder constructor runs code that casts the C++ pointer to Python from a
+    different extension module, the cast does not find the instance and makes
+    a second wrapper. If that cast takes ownership (the default for a returned
+    raw pointer) and the holder is not intrusive, the object is deleted twice.
+    Casts in the module that binds the class find the instance.
+
 .. seealso::
 
     The file :file:`tests/test_smart_ptr.cpp` contains a complete example
