@@ -447,6 +447,77 @@ def test_capsule(capture):
     )
 
 
+@pytest.mark.parametrize(
+    "getattr_with_default",
+    [m.getattr_with_default_char, m.getattr_with_default_handle],
+)
+def test_getattr_with_default(getattr_with_default):
+    value = object()
+    default = object()
+    obj = types.SimpleNamespace(attr=value)
+    assert getattr_with_default(obj, "attr", default) is value
+    assert getattr_with_default(obj, "missing", default) is default
+
+
+class CustomAttributeError(AttributeError):
+    pass
+
+
+@pytest.mark.parametrize(
+    "getattr_with_default",
+    [m.getattr_with_default_char, m.getattr_with_default_handle],
+)
+@pytest.mark.parametrize("lookup", ["__getattribute__", "__getattr__", "property"])
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        AttributeError,
+        CustomAttributeError,
+        RuntimeError,
+        ValueError,
+        TypeError,
+        KeyboardInterrupt,
+    ],
+)
+def test_getattr_with_default_error(getattr_with_default, lookup, error_type):
+    error = error_type("attribute lookup failed")
+
+    class GetAttribute:
+        def __getattribute__(self, name):
+            if name == "attr":
+                raise error
+            return super().__getattribute__(name)
+
+    class GetAttr:
+        def __getattr__(self, name):
+            if name == "attr":
+                raise error
+            raise AttributeError(name)
+
+    class Property:
+        @property
+        def attr(self):
+            raise error
+
+    obj = {
+        "__getattribute__": GetAttribute,
+        "__getattr__": GetAttr,
+        "property": Property,
+    }[lookup]()
+    default = object()
+    if issubclass(error_type, AttributeError):
+        assert getattr_with_default(obj, "attr", default) is default
+    else:
+        with pytest.raises(error_type) as excinfo:
+            getattr_with_default(obj, "attr", default)
+        assert excinfo.value is error
+
+
+def test_getattr_with_default_non_string_name():
+    with pytest.raises(TypeError):
+        m.getattr_with_default_handle(object(), 123, None)
+
+
 def test_accessors():
     class SubTestObject:
         attr_obj = 1

@@ -482,6 +482,9 @@ void setstate(value_and_holder &v_h, std::pair<T, O> &&result, bool need_alias) 
         // See PR #2972 for details.
         return;
     }
+    if (!v_h.holder_constructed()) {
+        v_h.type->init_instance(v_h.inst, nullptr);
+    }
     // Our tests never run into an unset dict, but being careful here for now (see #5658)
     auto dict = getattr(instance_object(v_h.inst), "__dict__", none());
     if (dict.is_none()) {

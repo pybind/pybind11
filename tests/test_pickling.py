@@ -146,6 +146,44 @@ def test_roundtrip_with_dict(cls_name):
     assert p2.dynamic == p.dynamic
 
 
+class TrackedPickleDerived(m.PickleableWithDictTracked):
+    pass
+
+
+def test_roundtrip_with_tracked_dict():
+    p = TrackedPickleDerived(42)
+    p.dynamic = "Attribute"
+    p2 = pickle.loads(pickle.dumps(p, pickle.HIGHEST_PROTOCOL))
+    assert isinstance(p2, TrackedPickleDerived)
+    assert p2.value == 42
+    assert p2.dynamic == "Attribute"
+
+
+@pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
+def test_setstate_dict_lookup_error():
+    error = ValueError("dict lookup failed")
+
+    class RaisingDict(m.PickleableWithDictTracked):
+        def __getattribute__(self, name):
+            if name == "__dict__":
+                raise error
+            return super().__getattribute__(name)
+
+    pytest.gc_collect()
+    assert m.PickleableWithDictTracked.alive() == 0
+    p = RaisingDict.__new__(RaisingDict)
+    with pytest.raises(ValueError) as excinfo:
+        p.__setstate__((42, {"dynamic": "Attribute"}))
+    assert excinfo.value is error
+    assert m.PickleableWithDictTracked.alive() == 1
+
+    # Release the traceback's reference to the partially initialized instance.
+    error.__traceback__ = None
+    del excinfo, p
+    pytest.gc_collect()
+    assert m.PickleableWithDictTracked.alive() == 0
+
+
 @pytest.mark.skipif(env.TYPES_ARE_IMMORTAL, reason="Requires collectible types")
 def test_saved_reduce_ex_outlives_declaring_class():
     env.check_script_success_in_subprocess(

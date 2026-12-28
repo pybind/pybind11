@@ -10,6 +10,7 @@
 
 #include "pybind11_tests.h"
 
+#include <atomic>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -122,6 +123,19 @@ void wrap(py::module_ &m) {
 }
 
 } // namespace user_reduce_ex
+
+struct PickleableWithDictTracked {
+    explicit PickleableWithDictTracked(int value) : value(value) { ++alive; }
+    PickleableWithDictTracked(PickleableWithDictTracked &&other) noexcept : value(other.value) {
+        ++alive;
+    }
+    ~PickleableWithDictTracked() { --alive; }
+
+    int value;
+    static std::atomic<int> alive;
+};
+
+std::atomic<int> PickleableWithDictTracked::alive{0};
 
 TEST_SUBMODULE(pickling, m) {
     m.def("simple_callable", []() { return 20220426; });
@@ -252,6 +266,20 @@ TEST_SUBMODULE(pickling, m) {
                 return std::make_pair(cpp_state, py_state);
             }));
 #endif
+
+    // test_setstate_dict_lookup_error: a Python subclass supplies the instance dict.
+    py::class_<PickleableWithDictTracked>(m, "PickleableWithDictTracked")
+        .def(py::init<int>())
+        .def_readonly("value", &PickleableWithDictTracked::value)
+        .def_static("alive", [] { return PickleableWithDictTracked::alive.load(); })
+        .def(py::pickle(
+            [](const py::object &self) {
+                return py::make_tuple(self.attr("value"), self.attr("__dict__"));
+            },
+            [](const py::tuple &t) {
+                return std::make_pair(PickleableWithDictTracked(t[0].cast<int>()),
+                                      t[1].cast<py::dict>());
+            }));
 
     exercise_trampoline::wrap(m);
     user_reduce_ex::wrap(m);

@@ -432,6 +432,13 @@ TEST_SUBMODULE(pytypes, m) {
                            static_cast<void (*)(void *)>(nullptr)); // PR #4221
     });
 
+    m.def("getattr_with_default_char", [](py::handle obj, const char *name, py::handle default_) {
+        return py::getattr(obj, name, default_);
+    });
+    m.def("getattr_with_default_handle", [](py::handle obj, py::handle name, py::handle default_) {
+        return py::getattr(obj, name, default_);
+    });
+
     // test_accessors
     m.def("accessor_api", [](const py::object &o) {
         auto d = py::dict();

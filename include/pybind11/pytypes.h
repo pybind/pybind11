@@ -876,6 +876,9 @@ inline object getattr(handle obj, handle name, handle default_) {
     if (PyObject *result = PyObject_GetAttr(obj.ptr(), name.ptr())) {
         return reinterpret_steal<object>(result);
     }
+    if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+        throw error_already_set();
+    }
     PyErr_Clear();
     return reinterpret_borrow<object>(default_);
 }
@@ -883,6 +886,9 @@ inline object getattr(handle obj, handle name, handle default_) {
 inline object getattr(handle obj, const char *name, handle default_) {
     if (PyObject *result = PyObject_GetAttrString(obj.ptr(), name)) {
         return reinterpret_steal<object>(result);
+    }
+    if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+        throw error_already_set();
     }
     PyErr_Clear();
     return reinterpret_borrow<object>(default_);
