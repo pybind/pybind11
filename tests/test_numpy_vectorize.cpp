@@ -72,7 +72,14 @@ TEST_SUBMODULE(numpy_vectorize, m) {
                            const int &d,
                            int &e,
                            NonPODClass f,
-                           const double g) { return *a + b + c.at(0) + d + e + f.value + g; }));
+                           const double g) { return *a + b + c.at(0) + d + e + f.value + g; }),
+          py::arg{}.none(false),
+          py::arg{},
+          py::arg{},
+          py::arg{},
+          py::arg{},
+          py::arg{},
+          py::arg{});
 
     // test_method_vectorization
     struct VectorizeTestClass {
