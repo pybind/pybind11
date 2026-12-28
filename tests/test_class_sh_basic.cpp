@@ -118,6 +118,7 @@ std::string get_mtxt(atyp const &obj) { return obj.mtxt; }
 std::ptrdiff_t get_ptr(atyp const &obj) { return reinterpret_cast<std::ptrdiff_t>(&obj); }
 
 std::unique_ptr<atyp> unique_ptr_roundtrip(std::unique_ptr<atyp> obj) { return obj; }
+std::shared_ptr<atyp> shared_ptr_roundtrip(std::shared_ptr<atyp> obj) { return obj; }
 
 std::string pass_unique_ptr_cref(const std::unique_ptr<atyp> &obj) { return obj->mtxt; }
 
@@ -210,6 +211,7 @@ TEST_SUBMODULE(class_sh_basic, m) {
     m.def("get_ptr", get_ptr);   // pass_cref
 
     m.def("unique_ptr_roundtrip", unique_ptr_roundtrip); // pass_uqmp, rtrn_uqmp
+    m.def("shared_ptr_roundtrip", shared_ptr_roundtrip);
 
     m.def("pass_unique_ptr_cref", pass_unique_ptr_cref);
     m.def("rtrn_unique_ptr_cref", rtrn_unique_ptr_cref);
