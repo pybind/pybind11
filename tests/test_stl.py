@@ -375,6 +375,56 @@ def test_recursive_casting():
     assert z[1].value == 42
 
 
+def test_vector_of_elem_docstrings(doc):
+    elem = "m.stl.VecSmartPtrElem"
+    assert doc(m.roundtrip_elem_vector) == (
+        f"roundtrip_elem_vector(arg0: collections.abc.Sequence[{elem}]) -> list[{elem}]"
+    )
+
+
+@pytest.mark.parametrize("kind", ["shared", "unique"])
+def test_vector_of_smart_ptr_docstrings(doc, kind):
+    elem = "m.stl.VecSmartPtrElem | None"
+    roundtrip = getattr(m, f"roundtrip_{kind}_ptr_vector")
+    assert doc(roundtrip) == (
+        f"roundtrip_{kind}_ptr_vector(arg0: collections.abc.Sequence[{elem}]) -> list[{elem}]"
+    )
+
+
+def test_roundtrip_elem_vector():
+    v1 = [m.VecSmartPtrElem(1), m.VecSmartPtrElem(2)]
+    v2 = m.roundtrip_elem_vector(v1)
+    assert all(isinstance(e, m.VecSmartPtrElem) for e in v1)
+    assert [e.value for e in v1] == [1, 2]
+    assert all(isinstance(e, m.VecSmartPtrElem) for e in v2)
+    assert [e.value for e in v2] == [1, 2]
+    assert all(a is not b for a, b in zip(v1, v2))
+
+
+def test_roundtrip_shared_ptr_vector():
+    v1 = [m.VecSmartPtrElem(1), None]
+    v2 = m.roundtrip_shared_ptr_vector(v1)
+    assert isinstance(v1[0], m.VecSmartPtrElem)
+    assert v1[0].value == 1
+    assert v1[1] is None
+    assert isinstance(v2[0], m.VecSmartPtrElem)
+    assert v2[0].value == 1
+    assert v2[1] is None
+    assert v1[0] is v2[0]
+
+
+def test_roundtrip_unique_ptr_vector():
+    v1 = [m.VecSmartPtrElem(1), None]
+    v2 = m.roundtrip_unique_ptr_vector(v1)
+    # Ownership was transferred to C++, so the original object is disowned.
+    assert isinstance(v1[0], m.VecSmartPtrElem)
+    with pytest.raises(ValueError, match="disowned"):
+        _ = v1[0].value
+    assert isinstance(v2[0], m.VecSmartPtrElem)
+    assert v2[0].value == 1
+    assert v2[1] is None
+
+
 def test_move_out_container():
     """Properties use the `reference_internal` policy by default. If the underlying function
     returns an rvalue, the policy is automatically changed to `move` to avoid referencing
