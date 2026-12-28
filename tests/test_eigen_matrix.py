@@ -873,6 +873,20 @@ def test_sparse_noncanonical(layout):
     np.testing.assert_array_equal(matrix.indices, indices)
 
 
+@pytest.mark.parametrize("layout", ["r", "c"])
+@pytest.mark.parametrize("attr", ["data", "indices", "indptr"])
+def test_sparse_truncated_buffer(layout, attr):
+    sp = pytest.importorskip("scipy.sparse")
+    matrix_type = sp.csr_matrix if layout == "r" else sp.csc_matrix
+    matrix = matrix_type(np.eye(3, dtype=np.float32))
+    # scipy checks data, indices and indptr against each other in check_format(), when the
+    # matrix is built, so a later assignment to one of them is not caught there.
+    assert matrix.has_canonical_format
+    setattr(matrix, attr, getattr(matrix, attr)[:1])
+    with pytest.raises(TypeError):
+        getattr(m, f"sparse_copy_{layout}")(matrix)
+
+
 def test_sparse_signature(doc):
     pytest.importorskip("scipy")
     assert (
