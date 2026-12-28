@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
 
-import env  # noqa: F401
+import env
 from pybind11_tests import numpy_array as m
 
 np = pytest.importorskip("numpy")
@@ -679,6 +680,38 @@ def test_reshape_tuple():
     with pytest.raises(ValueError) as excinfo:
         m.reshape_tuple(a, ())
     assert str(excinfo.value) == "cannot reshape array of size 42 into shape ()"
+
+
+def test_first_reshape_during_interpreter_shutdown():
+    # The first reshape must not import NumPy, because imports fail at shutdown.
+    env.check_script_success_in_subprocess(
+        f"""
+        import os
+        import sys
+        import types
+        sys.path.insert(0, {os.path.dirname(env.__file__)!r})
+        import numpy as np
+        from pybind11_tests import numpy_array as m
+
+        class ReshapeOnDel:
+            def __init__(self):
+                self.a = np.arange(6, dtype=np.intc)
+                m.ndim(self.a)  # Load the NumPy API
+
+            def __del__(self, os=os, reshape=m.reshape_initializer_list):
+                try:
+                    assert reshape(self.a, 1, 2, 3).shape == (1, 2, 3)
+                except BaseException as e:
+                    os.write(2, repr(e).encode())
+                    os._exit(1)
+
+        # Python clears this module after it disables imports.
+        late = sys.modules["late"] = types.ModuleType("late")
+        late.obj = ReshapeOnDel()
+        del late
+        """,
+        rerun=1,
+    )
 
 
 def test_index_using_ellipsis():

@@ -432,8 +432,8 @@ struct npy_api {
 
     // Stored separately from npy_api data members to preserve the ABI of the class.
     static PyArray_Reshape_t get_PyArray_Reshape() {
-        PYBIND11_CONSTINIT static gil_safe_call_once_and_store<PyArray_Reshape_t> storage;
-        return storage.call_once_and_store_result(lookup_reshape).get_stored();
+        (void) get(); // Runs the NumPy version check and normally stores the pointer.
+        return store_PyArray_Reshape(nullptr);
     }
 
 private:
@@ -486,11 +486,16 @@ private:
         return api_ptr;
     }
 
-    static PyArray_Reshape_t lookup_reshape() {
-        (void) get(); // Ensure NumPy runtime version checks have run.
-        PyArray_Reshape_t fn{};
-        assign_api(fn, lookup_array_api()[API_PyArray_Reshape]);
-        return fn;
+    // A null `api_ptr` imports NumPy if the pointer is not stored yet.
+    static PyArray_Reshape_t store_PyArray_Reshape(void **api_ptr) {
+        PYBIND11_CONSTINIT static gil_safe_call_once_and_store<PyArray_Reshape_t> storage;
+        return storage
+            .call_once_and_store_result([api_ptr]() {
+                PyArray_Reshape_t fn{};
+                assign_api(fn, (api_ptr ? api_ptr : lookup_array_api())[API_PyArray_Reshape]);
+                return fn;
+            })
+            .get_stored();
     }
 
     static npy_api lookup() {
@@ -532,6 +537,8 @@ private:
 #endif
 
 #undef DECL_NPY_API
+        // Store this now: the first reshape can occur at shutdown, when imports fail.
+        store_PyArray_Reshape(api_ptr);
         return api;
     }
 };
