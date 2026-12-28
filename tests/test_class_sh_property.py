@@ -227,8 +227,12 @@ ClassicOuterSetField = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_s
 FieldGetInt = "(self: m.class_sh_property.Field) -> int"
 FieldSetInt = "(self: m.class_sh_property.Field, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
 OuterGetField = "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field"
+OuterGetFieldOptional = "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field | None"
 OuterSetField = (
     "(self: m.class_sh_property.Outer, arg0: m.class_sh_property.Field) -> None"
+)
+OuterSetFieldOptional = (
+    "(self: m.class_sh_property.Outer, arg0: m.class_sh_property.Field | None) -> None"
 )
 
 
@@ -266,18 +270,18 @@ def test_docstring(doc):
     assert doc(m.Outer.m_cptr_readwrite.fget) == OuterGetField
     assert doc(m.Outer.m_cptr_readwrite.fset) == OuterSetField
 
-    assert doc(m.Outer.m_uqmp_readwrite.fget) == OuterGetField
-    assert doc(m.Outer.m_uqmp_readwrite.fset) == OuterSetField
+    assert doc(m.Outer.m_uqmp_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_uqmp_readwrite.fset) == OuterSetFieldOptional
 
-    assert doc(m.Outer.m_uqcp_readwrite.fget) == OuterGetField
-    assert doc(m.Outer.m_uqcp_readwrite.fset) == OuterSetField
+    assert doc(m.Outer.m_uqcp_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_uqcp_readwrite.fset) == OuterSetFieldOptional
 
-    assert doc(m.Outer.m_shmp_readonly.fget) == OuterGetField
+    assert doc(m.Outer.m_shmp_readonly.fget) == OuterGetFieldOptional
 
-    assert doc(m.Outer.m_shmp_readwrite.fget) == OuterGetField
-    assert doc(m.Outer.m_shmp_readwrite.fset) == OuterSetField
+    assert doc(m.Outer.m_shmp_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_shmp_readwrite.fset) == OuterSetFieldOptional
 
-    assert doc(m.Outer.m_shcp_readonly.fget) == OuterGetField
+    assert doc(m.Outer.m_shcp_readonly.fget) == OuterGetFieldOptional
 
-    assert doc(m.Outer.m_shcp_readwrite.fget) == OuterGetField
-    assert doc(m.Outer.m_shcp_readwrite.fset) == OuterSetField
+    assert doc(m.Outer.m_shcp_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_shcp_readwrite.fset) == OuterSetFieldOptional
