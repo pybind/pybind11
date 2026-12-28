@@ -244,14 +244,63 @@ PYBIND11_INLINE PyObject *cached_create_module(PyObject *spec, PyModuleDef *) {
         set_error(PyExc_ImportError, "module spec is missing a name");
         return nullptr;
     }
-
-    auto *mod = get_cached_module(nameobj);
-    if (mod) {
-        Py_INCREF(mod);
-    } else {
-        mod = PyModule_NewObject(nameobj.ptr());
+    if (!PyUnicode_Check(nameobj.ptr())) {
+        set_error(PyExc_TypeError, "module spec name must be a str");
+        return nullptr;
     }
-    return mod;
+
+    // Py_mod_create runs before Py_mod_exec refreshes internals after an interpreter restart,
+    // so keep this lookup in pure C-API without throwing error_already_set (whose destructor
+    // acquires the GIL via get_internals()).
+#if defined(PYPY_VERSION) || defined(GRAALVM_PYTHON)
+    PyObject *state = PyEval_GetBuiltins();
+#else
+    auto *istate = get_current_interpreter_state();
+    PyObject *state = istate != nullptr ? PyInterpreterState_GetDict(istate) : nullptr;
+#endif
+    if (state == nullptr || !PyDict_Check(state)) {
+        if (PyErr_Occurred() == nullptr) {
+            set_error(PyExc_SystemError, "pybind11::detail::get_python_state_dict() FAILED");
+        }
+        return nullptr;
+    }
+
+    auto dict_getitemref_no_throw = [](PyObject *dict_obj, PyObject *key) noexcept -> PyObject * {
+#if (defined(Py_LIMITED_API) && Py_LIMITED_API + 0 >= 0x030D0000)                                 \
+    || (!defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030D00A1)
+        PyObject *rv = nullptr;
+        if (PyDict_GetItemRef(dict_obj, key, &rv) < 0) {
+            return nullptr;
+        }
+        return rv;
+#else
+        PyObject *rv = PyDict_GetItemWithError(dict_obj, key);
+        Py_XINCREF(rv);
+        return rv;
+#endif
+    };
+
+    auto cache_key = reinterpret_steal<object>(PyUnicode_FromString("__pybind11_module_cache"));
+    if (!cache_key) {
+        return nullptr;
+    }
+    auto cache = reinterpret_steal<object>(dict_getitemref_no_throw(state, cache_key.ptr()));
+    if (!cache) {
+        if (PyErr_Occurred() != nullptr) {
+            return nullptr;
+        }
+        return PyModule_NewObject(nameobj.ptr());
+    }
+    if (!PyDict_Check(cache.ptr())) {
+        set_error(PyExc_TypeError, "__pybind11_module_cache must be a dict");
+        return nullptr;
+    }
+
+    PyObject *mod = dict_getitemref_no_throw(cache.ptr(), nameobj.ptr());
+    if (mod != nullptr || PyErr_Occurred() != nullptr) {
+        return mod;
+    }
+    return PyModule_NewObject(nameobj.ptr());
 }
 
 PYBIND11_NAMESPACE_END(detail)
