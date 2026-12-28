@@ -149,6 +149,17 @@ def test_unique_ptr_roundtrip():
         id_orig = id_rtrn
 
 
+def test_unique_ptr_roundtrip_none():
+    obj = unique_ptr_roundtrip(None)
+    assert obj is None
+
+
+def test_unique_ptr_roundtrip_docstring(doc):
+    assert doc(m.unique_ptr_roundtrip) == (
+        f"unique_ptr_roundtrip(arg0: test_class_sh_basic.atyp | None) -> test_class_sh_basic.atyp | None"
+    )
+
+
 def test_pass_unique_ptr_cref():
     obj = m.atyp("ctor_arg")
     assert re.match("ctor_arg(_MvCtor)*_MvCtor", m.get_mtxt(obj))
