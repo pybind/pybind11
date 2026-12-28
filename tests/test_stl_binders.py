@@ -69,6 +69,48 @@ def test_vector_int():
     assert len(v_int2) == 0
 
 
+@pytest.mark.parametrize("method", ["__len__", "__length_hint__"])
+@pytest.mark.parametrize("error_type", [RuntimeError, KeyboardInterrupt])
+def test_vector_int_length_hint_exception(method, error_type):
+    error = error_type("length failed")
+
+    class Iterable:
+        def __iter__(self):
+            return iter([3, 4])
+
+    def raise_error(_self):
+        raise error
+
+    setattr(Iterable, method, raise_error)
+
+    with pytest.raises(error_type) as excinfo:
+        m.VectorInt(Iterable())
+    assert excinfo.value is error
+
+    vector = m.VectorInt([1, 2])
+    with pytest.raises(error_type) as excinfo:
+        vector.extend(Iterable())
+    assert excinfo.value is error
+    assert list(vector) == [1, 2]
+
+
+def test_vector_int_without_length_hint():
+    class Iterator:
+        def __init__(self):
+            self.values = iter([1, 2])
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            return next(self.values)
+
+    vector = m.VectorInt(Iterator())
+    assert list(vector) == [1, 2]
+    vector.extend(Iterator())
+    assert list(vector) == [1, 2, 1, 2]
+
+
 @pytest.mark.parametrize(
     "s",
     [
