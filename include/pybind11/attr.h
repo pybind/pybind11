@@ -14,6 +14,7 @@
 #include "cast.h"
 #include "trampoline_self_life_support.h"
 
+#include <cstdint>
 #include <functional>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
