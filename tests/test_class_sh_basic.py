@@ -150,7 +150,7 @@ def test_unique_ptr_roundtrip():
 
 
 def test_unique_ptr_roundtrip_none():
-    obj = unique_ptr_roundtrip(None)
+    obj = m.unique_ptr_roundtrip(None)
     assert obj is None
 
 
@@ -162,13 +162,13 @@ def test_unique_ptr_roundtrip_docstring(doc):
 
 def test_shared_ptr_roundtrip():
     obj1 = m.atyp("obj")
-    obj2 = shared_ptr_roundtrip(obj1)
+    obj2 = m.shared_ptr_roundtrip(obj1)
     assert obj1 is obj2
 
 
 def test_shared_ptr_roundtrip_none():
     obj1 = None
-    obj2 = shared_ptr_roundtrip(obj1)
+    obj2 = m.shared_ptr_roundtrip(obj1)
     assert obj2 is None
 
 
