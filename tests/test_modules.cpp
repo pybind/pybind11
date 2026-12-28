@@ -128,7 +128,7 @@ TEST_SUBMODULE(modules, m) {
     m.def("def_submodule", [](py::module_ m, const char *name) { return m.def_submodule(name); });
 
     m.def("cached_create_module_no_cpp_throw", [](py::handle spec) {
-        PyObject *mod;
+        PyObject *mod = nullptr;
         try {
             mod = py::detail::cached_create_module(spec.ptr(), nullptr);
         } catch (...) {
