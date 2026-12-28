@@ -9,7 +9,18 @@
 
 #include <pybind11/numpy.h>
 
+#include "../detail/common.h"
+#include "../detail/descr.h"
+#include "../detail/type_caster_base.h"
+#include "../cast.h"
+#include "../pytypes.h"
 #include "common.h"
+
+#include <cstddef>
+#include <memory>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER)
 static_assert(__GNUC__ > 5, "Eigen Tensor support in pybind11 requires GCC > 5.0");
@@ -23,6 +34,7 @@ PYBIND11_WARNING_DISABLE_MSVC(4127)
 PYBIND11_WARNING_DISABLE_GCC("-Wmaybe-uninitialized")
 #endif
 
+#include <Eigen/Core>
 #include <unsupported/Eigen/CXX11/Tensor>
 
 PYBIND11_WARNING_POP

@@ -16,7 +16,9 @@
 
 #include "pybind11.h"
 
+#include <forward_list>
 #include <stack>
+#include <typeindex>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)

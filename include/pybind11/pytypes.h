@@ -14,15 +14,19 @@
 
 #include <assert.h>
 #include <cstddef>
+#include <cstdio>
+#include <cstring>
 #include <exception>
 #include <frameobject.h>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
+#include <vector>
 
 #if defined(PYBIND11_HAS_OPTIONAL)
 #    include <optional>
