@@ -282,22 +282,26 @@ You can add `--fix` to the options list in the preset if you want to apply fixes
 
 ### Include what you use
 
-To run include what you use, install (`brew install include-what-you-use` on
-macOS), then run:
+To run include what you use on macOS or Linux, install it
+(`brew install include-what-you-use` on macOS) and [uv](https://docs.astral.sh/uv/), then run:
 
 ```bash
 cmake --preset iwyu
-cmake --build --preset iwyu
+cmake --build --preset iwyu 2> iwyu.log
 ```
 
-The build always succeeds and IWYU writes its advice to stderr; pipe the build
-output into a file if you wish. Nothing enforces the result, so read the
-report and apply what is correct, with these cautions:
+IWYU writes its advice to stderr, and advice does not fail the build. Nothing
+enforces the result, so read the report and apply what is correct, with these
+cautions:
 
 - The same header is reported once per translation unit that includes it, so
   deduplicate before acting.
 - Only act on a removal that both standard libraries (macOS and Linux) agree
   on; take an addition from either.
+- Before you remove an include from `X.h`, check that `X-inl.h` does not use
+  it.
+- Check the preprocessor branches that IWYU did not compile, and keep C++17
+  headers such as `<string_view>` behind their `PYBIND11_HAS_*` guard.
 - `<Python.h>` must stay the first include (via `detail/common.h`); do not let
   a reorder suggestion move it.
 - Ignore "should add" lines for `<math>` and other headers that are not real
@@ -305,11 +309,11 @@ report and apply what is correct, with these cautions:
 
 Two support files drive the analysis. `tools/iwyu.sh` wraps
 `include-what-you-use` and asks it to also check every pybind11 header, except
-`pybind11.h` and `cast.h`, which crash IWYU 0.26. `tools/iwyu.imp` maps the
-headers a suggestion must not name to the one pybind11 should use: CPython
-internals to `<Python.h>`, libc++ detail headers and the C headers of
-libstdc++ to the standard C++ header. Read the comment at its top before you
-add an entry.
+the `-inl.h` headers and `pybind11.h` and `cast.h`, which crash IWYU 0.27.
+`tools/iwyu.imp` maps the headers a suggestion must not name to the one
+pybind11 should use: CPython internals to `<Python.h>`, libc++ detail headers
+and the C headers of libstdc++ to the standard C++ header. Read the comment at
+its top before you add an entry.
 
 ### Build recipes
 
