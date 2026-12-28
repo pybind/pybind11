@@ -227,7 +227,9 @@ ClassicOuterSetField = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_s
 FieldGetInt = "(self: m.class_sh_property.Field) -> int"
 FieldSetInt = "(self: m.class_sh_property.Field, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
 OuterGetField = "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field"
-OuterGetFieldOptional = "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field | None"
+OuterGetFieldOptional = (
+    "(self: m.class_sh_property.Outer) -> m.class_sh_property.Field | None"
+)
 OuterSetField = (
     "(self: m.class_sh_property.Outer, arg0: m.class_sh_property.Field) -> None"
 )
