@@ -268,6 +268,7 @@ PYBIND11_INLINE dict globals() {
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 PYBIND11_INLINE void add_class_method(object &cls, const char *name_, const cpp_function &cf) {
+    enable_deferred_refcount_function(cf.ptr());
     cls.attr(cf.name()) = cf;
     if (std::strcmp(name_, "__eq__") == 0 && !cls.attr("__dict__").contains("__hash__")) {
         cls.attr("__hash__") = none();
@@ -1541,10 +1542,13 @@ PYBIND11_INLINE void generic_type::def_property_static_impl(const char *name,
                          && pybind11::options::show_user_defined_docstrings();
     auto property = handle(reinterpret_cast<PyObject *>(
         is_static ? get_internals().static_property_type : &PyProperty_Type));
-    attr(name) = property(fget.ptr() ? fget : none(),
-                          fset.ptr() ? fset : none(),
-                          /*deleter*/ none(),
-                          pybind11::str(has_doc ? rec_func->doc : ""));
+    object prop = property(fget.ptr() ? fget : none(),
+                           fset.ptr() ? fset : none(),
+                           /*deleter*/ none(),
+                           pybind11::str(has_doc ? rec_func->doc : ""));
+    // An attribute read takes a reference to the property object, not to fget or fset.
+    detail::enable_deferred_refcount(prop.ptr());
+    attr(name) = std::move(prop);
 }
 
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void enum_base::init(bool is_arithmetic,
@@ -1759,6 +1763,15 @@ module_::add_object(const char *name, handle obj, bool overwrite) {
     if (!overwrite && hasattr(*this, name)) {
         pybind11_fail("Error during initialization: multiple incompatible definitions with name \""
                       + std::string(name) + "\"");
+    }
+
+    // Not all implementations check for null in PyModule_AddObject (GraalPy crashes).
+    if (!obj) {
+        if (PyErr_Occurred()) {
+            throw error_already_set();
+        }
+        pybind11_fail("module_::add_object(): null object with name \"" + std::string(name)
+                      + "\"");
     }
 
     PyModule_AddObject(ptr(), name, obj.inc_ref().ptr() /* steals a reference */);
