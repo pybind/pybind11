@@ -106,16 +106,10 @@ inline bool object_is_convertible_to_std_vector(const handle &src, bool require_
         if (PyUnicode_Check(src.ptr()) != 0 || PyBytes_Check(src.ptr()) != 0) {
             return false;
         }
-        // PySequence_Check only checks for `__getitem__` (the sq_item slot), so it
-        // also matches map-like objects that have no `__len__`. Those do not follow
-        // the sequence protocol (collections.abc.Sequence requires `__len__` too),
-        // and probing them as sequences raises instead of letting the dispatcher
-        // try the next overload (issue #5558). Only containers whose caster calls
-        // size() (std::vector via reserve, std::array/std::valarray) need `__len__`;
-        // std::deque/std::list only iterate, which works with the old-style
-        // `__getitem__` sequence protocol, so they must not be rejected here.
-        // list/tuple skip the attribute lookup, and special methods are looked
-        // up on the type, not the instance.
+        // PySequence_Check also matches map-like objects that have `__getitem__`
+        // but no `__len__`; probing those raises instead of trying the next
+        // overload (#5558). Casters that only iterate pass require_len = false.
+        // Special methods are looked up on the type.
         return !require_len || PyList_Check(src.ptr()) != 0 || PyTuple_Check(src.ptr()) != 0
                || hasattr(type::handle_of(src), "__len__");
     }
