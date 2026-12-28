@@ -156,7 +156,7 @@ def test_unique_ptr_roundtrip_none():
 
 def test_unique_ptr_roundtrip_docstring(doc):
     assert doc(m.unique_ptr_roundtrip) == (
-        f"unique_ptr_roundtrip(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
+        "unique_ptr_roundtrip(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
     )
 
 
@@ -174,7 +174,7 @@ def test_shared_ptr_roundtrip_none():
 
 def test_shared_ptr_roundtrip_docstring(doc):
     assert doc(m.shared_ptr_roundtrip) == (
-        f"shared_ptr_roundtrip(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
+        "shared_ptr_roundtrip(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
     )
 
 
