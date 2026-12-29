@@ -263,14 +263,14 @@ def test_docstring(doc):
     assert doc(m.Outer.m_valu_readwrite.fget) == OuterGetField
     assert doc(m.Outer.m_valu_readwrite.fset) == OuterSetField
 
-    assert doc(m.Outer.m_mptr_readonly.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_mptr_readonly.fget) == OuterGetField  # Optional
 
-    assert doc(m.Outer.m_mptr_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_mptr_readwrite.fget) == OuterGetField  # Optional
     assert doc(m.Outer.m_mptr_readwrite.fset) == OuterSetField  # Optional
 
-    assert doc(m.Outer.m_cptr_readonly.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_cptr_readonly.fget) == OuterGetField  # Optional
 
-    assert doc(m.Outer.m_cptr_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_cptr_readwrite.fget) == OuterGetField  # Optional
     assert doc(m.Outer.m_cptr_readwrite.fset) == OuterSetField  # Optional
 
     assert doc(m.Outer.m_uqmp_readwrite.fget) == OuterGetFieldOptional

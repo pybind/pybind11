@@ -1070,12 +1070,14 @@ struct property_cpp_function_sh_raw_ptr_member {
         type_info *tinfo = get_type_info(typeid(T), /*throw_if_missing=*/true);
         if (tinfo->holder_enum_v == holder_enum_t::smart_holder) {
             return cpp_function(
-                [pm](typing::Handle<T> c_hdl) -> std::shared_ptr<drp> {
+                [pm](typing::Handle<T> c_hdl) -> typing::Object<D> {
                     std::shared_ptr<T> c_sp
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
                     D ptr = (*c_sp).*pm;
-                    return std::shared_ptr<drp>(c_sp, ptr);
+					return pybind11::cast(std::shared_ptr<drp>(c_sp, ptr),
+                                          return_value_policy::move,
+                                          c_hdl);
                 },
                 is_method(hdl));
         }
