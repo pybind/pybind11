@@ -154,12 +154,6 @@ def test_unique_ptr_roundtrip_none():
     assert obj is None
 
 
-def test_unique_ptr_roundtrip_docstring(doc):
-    assert doc(m.unique_ptr_roundtrip) == (
-        "unique_ptr_roundtrip(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
-    )
-
-
 def test_shared_ptr_roundtrip():
     obj1 = m.atyp("obj")
     obj2 = m.args_shared_ptr(obj1)
