@@ -223,6 +223,9 @@ ClassicFieldSetInt = "(self: m.class_sh_property.ClassicField, arg0: typing.Supp
 ClassicOuterGetField = (
     "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField"
 )
+ClassicOuterGetFieldOptional = (
+    "(self: m.class_sh_property.ClassicOuter) -> m.class_sh_property.ClassicField | None"
+)
 ClassicOuterSetField = "(self: m.class_sh_property.ClassicOuter, arg0: m.class_sh_property.ClassicField) -> None"
 FieldGetInt = "(self: m.class_sh_property.Field) -> int"
 FieldSetInt = "(self: m.class_sh_property.Field, arg0: typing.SupportsInt | typing.SupportsIndex) -> None"
@@ -243,15 +246,15 @@ def test_docstring(doc):
     assert doc(m.ClassicField.num.fget) == ClassicFieldGetInt
     assert doc(m.ClassicField.num.fset) == ClassicFieldSetInt
 
-    assert doc(m.ClassicOuter.m_mptr_readonly.fget) == ClassicOuterGetField
+    assert doc(m.ClassicOuter.m_mptr_readonly.fget) == ClassicOuterGetFieldOptional
 
-    assert doc(m.ClassicOuter.m_mptr_readwrite.fget) == ClassicOuterGetField
-    assert doc(m.ClassicOuter.m_mptr_readwrite.fset) == ClassicOuterSetField
+    assert doc(m.ClassicOuter.m_mptr_readwrite.fget) == ClassicOuterGetFieldOptional
+    assert doc(m.ClassicOuter.m_mptr_readwrite.fset) == ClassicOuterSetField#Optional
 
-    assert doc(m.ClassicOuter.m_cptr_readonly.fget) == ClassicOuterGetField
+    assert doc(m.ClassicOuter.m_cptr_readonly.fget) == ClassicOuterGetFieldOptional
 
-    assert doc(m.ClassicOuter.m_cptr_readwrite.fget) == ClassicOuterGetField
-    assert doc(m.ClassicOuter.m_cptr_readwrite.fset) == ClassicOuterSetField
+    assert doc(m.ClassicOuter.m_cptr_readwrite.fget) == ClassicOuterGetFieldOptional
+    assert doc(m.ClassicOuter.m_cptr_readwrite.fset) == ClassicOuterSetField#Optional
 
     # Smart holder
     assert doc(m.Field.num.fget) == FieldGetInt
@@ -262,15 +265,15 @@ def test_docstring(doc):
     assert doc(m.Outer.m_valu_readwrite.fget) == OuterGetField
     assert doc(m.Outer.m_valu_readwrite.fset) == OuterSetField
 
-    assert doc(m.Outer.m_mptr_readonly.fget) == OuterGetField
+    assert doc(m.Outer.m_mptr_readonly.fget) == OuterGetFieldOptional
 
-    assert doc(m.Outer.m_mptr_readwrite.fget) == OuterGetField
-    assert doc(m.Outer.m_mptr_readwrite.fset) == OuterSetField
+    assert doc(m.Outer.m_mptr_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_mptr_readwrite.fset) == OuterSetField#Optional
 
-    assert doc(m.Outer.m_cptr_readonly.fget) == OuterGetField
+    assert doc(m.Outer.m_cptr_readonly.fget) == OuterGetFieldOptional
 
-    assert doc(m.Outer.m_cptr_readwrite.fget) == OuterGetField
-    assert doc(m.Outer.m_cptr_readwrite.fset) == OuterSetField
+    assert doc(m.Outer.m_cptr_readwrite.fget) == OuterGetFieldOptional
+    assert doc(m.Outer.m_cptr_readwrite.fset) == OuterSetField#Optional
 
     assert doc(m.Outer.m_uqmp_readwrite.fget) == OuterGetFieldOptional
     assert doc(m.Outer.m_uqmp_readwrite.fset) == OuterSetFieldOptional
