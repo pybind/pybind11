@@ -1115,9 +1115,9 @@ struct property_cpp_function_sh_member_held_by_value {
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
                     return pybind11::cast(std::shared_ptr<typename std::add_const<D>::type>(
-                        c_sp, &(c_sp.get()->*pm)),
-                        return_value_policy::move,
-                        c_hdl);
+                                              c_sp, &(c_sp.get()->*pm)),
+                                          return_value_policy::move,
+                                          c_hdl);
                 },
                 is_method(hdl));
         }
@@ -1134,8 +1134,8 @@ struct property_cpp_function_sh_member_held_by_value {
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
                     return pybind11::cast(std::shared_ptr<D>(c_sp, &(c_sp.get()->*pm)),
-					    return_value_policy::move,
-                        c_hdl);
+                                          return_value_policy::move,
+                                          c_hdl);
                 },
                 is_method(hdl));
         }
