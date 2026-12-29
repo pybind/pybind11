@@ -876,6 +876,9 @@ inline object getattr(handle obj, handle name, handle default_) {
     if (PyObject *result = PyObject_GetAttr(obj.ptr(), name.ptr())) {
         return reinterpret_steal<object>(result);
     }
+    if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+        throw error_already_set();
+    }
     PyErr_Clear();
     return reinterpret_borrow<object>(default_);
 }
@@ -883,6 +886,9 @@ inline object getattr(handle obj, handle name, handle default_) {
 inline object getattr(handle obj, const char *name, handle default_) {
     if (PyObject *result = PyObject_GetAttrString(obj.ptr(), name)) {
         return reinterpret_steal<object>(result);
+    }
+    if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+        throw error_already_set();
     }
     PyErr_Clear();
     return reinterpret_borrow<object>(default_);
@@ -2578,29 +2584,18 @@ inline size_t len(handle h) {
 
 /// Get the length hint of a Python object.
 /// Returns 0 when this cannot be determined.
-inline size_t len_hint(handle h) {
+/// Throws error_already_set if an error occurs while determining the length hint.
 #if !defined(Py_LIMITED_API)
+inline size_t len_hint(handle h) {
     ssize_t result = PyObject_LengthHint(h.ptr(), 0);
-#else
-    // PyObject_LengthHint is not part of the stable ABI: try len(), then __length_hint__().
-    ssize_t result = PyObject_Length(h.ptr());
     if (result < 0) {
-        PyErr_Clear();
-        result = -1;
-        if (auto hint = reinterpret_steal<object>(
-                PyObject_CallMethod(h.ptr(), "__length_hint__", nullptr))) {
-            result = PyLong_AsSsize_t(hint.ptr());
-        }
-    }
-#endif
-    if (result < 0) {
-        // Sometimes a length can't be determined at all (eg generators)
-        // In which case simply return 0
-        PyErr_Clear();
-        return 0;
+        throw error_already_set();
     }
     return static_cast<size_t>(result);
 }
+#else
+inline size_t len_hint(handle h);
+#endif
 
 inline str repr(handle h) {
     PyObject *str_value = PyObject_Repr(h.ptr());
@@ -2890,6 +2885,66 @@ inline object get_module_name_if_available(handle scope) {
 }
 
 PYBIND11_NAMESPACE_END(detail)
+
+#if defined(Py_LIMITED_API)
+// PyObject_LengthHint is not part of the stable ABI.
+inline size_t len_hint(handle h) {
+    PyObject *obj = h.ptr();
+    ssize_t result = PyObject_Length(obj);
+    if (result >= 0) {
+        return static_cast<size_t>(result);
+    }
+    if (PyErr_ExceptionMatches(PyExc_TypeError) == 0) {
+        throw error_already_set();
+    }
+    PyErr_Clear();
+
+    static PyObject *hint_name = detail::interned_name("__length_hint__");
+    auto method = detail::type_lookup(Py_TYPE(obj), hint_name);
+    if (!method) {
+        return 0;
+    }
+
+    auto descr_get
+        = reinterpret_cast<descrgetfunc>(PyType_GetSlot(Py_TYPE(method.ptr()), Py_tp_descr_get));
+    object bound = descr_get ? reinterpret_steal<object>(descr_get(
+                                   method.ptr(), obj, reinterpret_cast<PyObject *>(Py_TYPE(obj))))
+                             : std::move(method);
+    if (!bound) {
+        throw error_already_set();
+    }
+    auto res = reinterpret_steal<object>(PyObject_CallNoArgs(bound.ptr()));
+    if (!res) {
+        if (PyErr_ExceptionMatches(PyExc_TypeError) != 0) {
+            PyErr_Clear();
+            return 0;
+        }
+        throw error_already_set();
+    }
+    if (res.ptr() == Py_NotImplemented) {
+        return 0;
+    }
+    if (!PyLong_Check(res.ptr())) {
+        auto type_name = reinterpret_steal<object>(PyType_GetName(Py_TYPE(res.ptr())));
+        if (!type_name) {
+            throw error_already_set();
+        }
+        PyErr_Format(
+            PyExc_TypeError, "__length_hint__ must be an integer, not %U", type_name.ptr());
+        throw error_already_set();
+    }
+    result = PyLong_AsSsize_t(res.ptr());
+    if (result == -1 && PyErr_Occurred() != nullptr) {
+        throw error_already_set();
+    }
+    if (result < 0) {
+        set_error(PyExc_ValueError, "__length_hint__() should return >= 0");
+        throw error_already_set();
+    }
+    return static_cast<size_t>(result);
+}
+#endif
+
 PYBIND11_NAMESPACE_END(PYBIND11_NAMESPACE)
 
 #ifndef PYBIND11_PRECOMPILED

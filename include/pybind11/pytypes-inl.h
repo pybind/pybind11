@@ -152,7 +152,14 @@ PYBIND11_INLINE std::string error_fetch_and_normalize::format_value_and_trace() 
         // layouts are not part of the stable ABI. A missing attribute gives a null object.
         // Known flaw: all secondary exceptions raised by the lookup are silently discarded,
         // including KeyboardInterrupt and SystemError (reading tb_frame can invoke audit hooks).
-        auto get_attr = [](handle obj, const char *name) { return getattr(obj, name, handle()); };
+        auto get_attr = [](handle obj, const char *name) {
+            PyObject *attr = PyObject_GetAttrString(obj.ptr(), name);
+            if (attr == nullptr) {
+                PyErr_Clear();
+                return object();
+            }
+            return reinterpret_steal<object>(attr);
+        };
 
         // Get the deepest trace possible.
         object tb = m_trace;

@@ -230,6 +230,20 @@ inline int test_override_cache(std::shared_ptr<test_override_cache_helper> const
 // are rather long).
 void initialize_inherited_virtuals(py::module_ &m);
 
+// test_override_lookup_error (#4023)
+struct OverrideLookup {
+    OverrideLookup() = default;
+    OverrideLookup(const OverrideLookup &) = delete;
+    virtual ~OverrideLookup() = default;
+    virtual int non_pure() { return 42; }
+    virtual int pure() = 0;
+};
+
+struct PyOverrideLookup : OverrideLookup {
+    int non_pure() override { PYBIND11_OVERRIDE(int, OverrideLookup, non_pure, ); }
+    int pure() override { PYBIND11_OVERRIDE_PURE(int, OverrideLookup, pure, ); }
+};
+
 TEST_SUBMODULE(virtual_functions, m) {
     // test_override
     py::class_<ExampleVirt, PyExampleVirt>(m, "ExampleVirt")
@@ -256,6 +270,13 @@ TEST_SUBMODULE(virtual_functions, m) {
     m.def("runExampleVirt", [](ExampleVirt *ex, int value) { return ex->run(value); });
     m.def("runExampleVirtBool", [](ExampleVirt *ex) { return ex->run_bool(); });
     m.def("runExampleVirtVirtual", [](ExampleVirt *ex) { ex->pure_virtual(); });
+
+    // test_override_lookup_error (#4023)
+    // Use distinct Python names so that __getattr__ can also intercept override lookup.
+    py::class_<OverrideLookup, PyOverrideLookup>(m, "OverrideLookup")
+        .def(py::init<>())
+        .def("call_non_pure", &OverrideLookup::non_pure)
+        .def("call_pure", &OverrideLookup::pure);
 
     m.def("cstats_debug", &ConstructorStats::get<ExampleVirt>);
     initialize_inherited_virtuals(m);

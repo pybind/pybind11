@@ -232,7 +232,14 @@ PYBIND11_INLINE void cache_completed_module(pybind11::object const &mod) {
 PYBIND11_INLINE PyObject *cached_create_module(PyObject *spec, PyModuleDef *) {
     (void) &cache_completed_module; // silence unused-function warnings, it is used in a macro
 
-    auto nameobj = getattr(reinterpret_borrow<object>(spec), "name", none());
+    auto nameobj = reinterpret_steal<object>(PyObject_GetAttrString(spec, "name"));
+    if (!nameobj) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) != 0) {
+            PyErr_Clear();
+            set_error(PyExc_ImportError, "module spec is missing a name");
+        }
+        return nullptr;
+    }
     if (nameobj.is_none()) {
         set_error(PyExc_ImportError, "module spec is missing a name");
         return nullptr;

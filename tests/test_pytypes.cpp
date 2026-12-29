@@ -217,6 +217,7 @@ TEST_SUBMODULE(pytypes, m) {
     m.def("get_list_from_iterable", [](const py::iterable &iter) { return py::list(iter); });
     m.def("get_set_from_iterable", [](const py::iterable &iter) { return py::set(iter); });
     m.def("get_tuple_from_iterable", [](const py::iterable &iter) { return py::tuple(iter); });
+    m.def("len_hint", [](py::handle h) { return py::len_hint(h); });
     // test_float
     m.def("get_float", [] { return py::float_(0.0f); });
     m.def("float_roundtrip", [](py::float_ f) { return f; });
@@ -430,6 +431,13 @@ TEST_SUBMODULE(pytypes, m) {
         py::print("creating capsule with explicit nullptr dtor");
         return py::capsule(reinterpret_cast<void *>(1234),
                            static_cast<void (*)(void *)>(nullptr)); // PR #4221
+    });
+
+    m.def("getattr_with_default_char", [](py::handle obj, const char *name, py::handle default_) {
+        return py::getattr(obj, name, default_);
+    });
+    m.def("getattr_with_default_handle", [](py::handle obj, py::handle name, py::handle default_) {
+        return py::getattr(obj, name, default_);
     });
 
     // test_accessors
