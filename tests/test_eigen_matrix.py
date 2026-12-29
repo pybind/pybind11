@@ -873,6 +873,36 @@ def test_sparse_noncanonical(layout):
     np.testing.assert_array_equal(matrix.indices, indices)
 
 
+@pytest.mark.parametrize("layout", ["r", "c"])
+def test_sparse_malformed(layout):
+    sp = pytest.importorskip("scipy.sparse")
+    matrix_type = sp.csr_matrix if layout == "r" else sp.csc_matrix
+    sparse_copy = getattr(m, f"sparse_copy_{layout}")
+
+    # A broadcast data array reports three entries but holds one
+    data = np.array([2, 2, 2], dtype=np.float32)
+    matrix = matrix_type(
+        (data, np.array([0, 1, 2]), np.array([0, 3, 3, 3])), shape=(3, 3)
+    )
+    expected = matrix.toarray()
+    matrix.data = np.broadcast_to(np.array([2], dtype=np.float32), (3,))
+    np.testing.assert_array_equal(sparse_copy(matrix).toarray(), expected)
+
+    # An inner index outside the matrix; scipy only rejects this under full_check
+    matrix = matrix_type(
+        (np.array([1], dtype=np.float32), np.array([7]), np.array([0, 1, 1, 1])),
+        shape=(3, 3),
+    )
+    with pytest.raises(TypeError):
+        sparse_copy(matrix)
+
+    # An index pointer that is too short for the declared shape
+    matrix = matrix_type((3, 3), dtype=np.float32)
+    matrix.indptr = np.zeros(2, dtype=matrix.indptr.dtype)
+    with pytest.raises(TypeError):
+        sparse_copy(matrix)
+
+
 def test_sparse_signature(doc):
     pytest.importorskip("scipy")
     assert (

@@ -708,6 +708,44 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
     using StorageIndex = remove_reference_t<decltype(*std::declval<Type>().outerIndexPtr())>;
     using Index = typename Type::Index;
     static constexpr bool rowMajor = Type::IsRowMajor;
+    // c_style because the map built below walks the three blocks as plain C arrays.
+    using ValueArray = array_t<Scalar, array::forcecast | array::c_style>;
+    using IndexArray = array_t<StorageIndex, array::forcecast | array::c_style>;
+
+    // scipy only runs the cheap half of its own consistency checks when a matrix is built
+    // (`check_format(full_check=False)`), so the three arrays can disagree with `shape` and
+    // `nnz`, and an inner index can point outside the matrix. The map below reads through them
+    // as plain C arrays and Eigen assumes every inner index is in range, so check them here.
+    static bool structure_is_valid(Index rows,
+                                   Index cols,
+                                   Index nnz,
+                                   const ValueArray &values,
+                                   const IndexArray &innerIndices,
+                                   const IndexArray &outerIndices) {
+        const Index outerSize = rowMajor ? rows : cols;
+        const Index innerSize = rowMajor ? cols : rows;
+        if (rows < 0 || cols < 0 || nnz < 0 || outerIndices.size() < 1
+            || outerIndices.size() - 1 != outerSize || values.size() < nnz
+            || innerIndices.size() < nnz) {
+            return false;
+        }
+        const StorageIndex *outer = outerIndices.data();
+        if (outer[0] != 0 || outer[outerSize] != nnz) {
+            return false;
+        }
+        for (Index i = 0; i < outerSize; ++i) {
+            if (outer[i] > outer[i + 1]) {
+                return false;
+            }
+        }
+        const StorageIndex *inner = innerIndices.data();
+        for (Index i = 0; i < nnz; ++i) {
+            if (inner[i] < 0 || inner[i] >= innerSize) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     bool load(handle src, bool) {
         if (!src) {
@@ -732,9 +770,9 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
             obj.attr("sum_duplicates")();
         }
 
-        auto values = array_t<Scalar>((object) obj.attr("data"));
-        auto innerIndices = array_t<StorageIndex>((object) obj.attr("indices"));
-        auto outerIndices = array_t<StorageIndex>((object) obj.attr("indptr"));
+        auto values = ValueArray((object) obj.attr("data"));
+        auto innerIndices = IndexArray((object) obj.attr("indices"));
+        auto outerIndices = IndexArray((object) obj.attr("indptr"));
         auto shape = pybind11::tuple((pybind11::object) obj.attr("shape"));
         auto nnz = obj.attr("nnz").cast<Index>();
 
@@ -742,10 +780,16 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
             return false;
         }
 
+        const auto rows = shape[0].cast<Index>();
+        const auto cols = shape[1].cast<Index>();
+        if (!structure_is_valid(rows, cols, nnz, values, innerIndices, outerIndices)) {
+            return false;
+        }
+
         value = EigenMapSparseMatrix<Scalar,
                                      Type::Flags &(Eigen::RowMajor | Eigen::ColMajor),
-                                     StorageIndex>(shape[0].cast<Index>(),
-                                                   shape[1].cast<Index>(),
+                                     StorageIndex>(rows,
+                                                   cols,
                                                    std::move(nnz),
                                                    eigen_sparse_map_ptr(outerIndices.data()),
                                                    eigen_sparse_map_ptr(innerIndices.data()),
