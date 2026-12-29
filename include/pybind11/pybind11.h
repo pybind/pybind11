@@ -1075,9 +1075,8 @@ struct property_cpp_function_sh_raw_ptr_member {
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
                     D ptr = (*c_sp).*pm;
-					return pybind11::cast(std::shared_ptr<drp>(c_sp, ptr),
-                                          return_value_policy::move,
-                                          c_hdl);
+                    return pybind11::cast(
+                        std::shared_ptr<drp>(c_sp, ptr), return_value_policy::move, c_hdl);
                 },
                 is_method(hdl));
         }
