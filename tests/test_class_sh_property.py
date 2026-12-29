@@ -244,14 +244,14 @@ def test_docstring(doc):
     assert doc(m.ClassicField.num.fget) == ClassicFieldGetInt
     assert doc(m.ClassicField.num.fset) == ClassicFieldSetInt
 
-    assert doc(m.ClassicOuter.m_mptr_readonly.fget) == ClassicOuterGetFieldOptional
+    assert doc(m.ClassicOuter.m_mptr_readonly.fget) == ClassicOuterGetField  # Optional
 
-    assert doc(m.ClassicOuter.m_mptr_readwrite.fget) == ClassicOuterGetFieldOptional
+    assert doc(m.ClassicOuter.m_mptr_readwrite.fget) == ClassicOuterGetField  # Optional
     assert doc(m.ClassicOuter.m_mptr_readwrite.fset) == ClassicOuterSetField  # Optional
 
-    assert doc(m.ClassicOuter.m_cptr_readonly.fget) == ClassicOuterGetFieldOptional
+    assert doc(m.ClassicOuter.m_cptr_readonly.fget) == ClassicOuterGetField  # Optional
 
-    assert doc(m.ClassicOuter.m_cptr_readwrite.fget) == ClassicOuterGetFieldOptional
+    assert doc(m.ClassicOuter.m_cptr_readwrite.fget) == ClassicOuterGetField  # Optional
     assert doc(m.ClassicOuter.m_cptr_readwrite.fset) == ClassicOuterSetField  # Optional
 
     # Smart holder
