@@ -126,4 +126,17 @@ TEST_SUBMODULE(modules, m) {
     });
 
     m.def("def_submodule", [](py::module_ m, const char *name) { return m.def_submodule(name); });
+
+    m.def("cached_create_module_no_cpp_throw", [](py::handle spec) {
+        PyObject *mod = nullptr;
+        try {
+            mod = py::detail::cached_create_module(spec.ptr(), nullptr);
+        } catch (...) {
+            throw std::runtime_error("C++ exception escaped cached_create_module");
+        }
+        if (mod == nullptr) {
+            throw py::error_already_set();
+        }
+        return py::reinterpret_steal<py::object>(mod);
+    });
 }
