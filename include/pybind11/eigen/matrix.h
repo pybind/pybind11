@@ -709,6 +709,14 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
     using Index = typename Type::Index;
     static constexpr bool rowMajor = Type::IsRowMajor;
 
+    // True if `a` holds at least `required` items as a single contiguous run, which is what the
+    // compressed map below assumes of the CSR/CSC buffers. The stride of a 0- or 1-item array is
+    // never used.
+    static bool contiguous_at_least(const array &a, ssize_t required) {
+        return a.ndim() == 1 && a.shape(0) >= required
+               && (a.shape(0) < 2 || a.strides(0) == a.itemsize());
+    }
+
     bool load(handle src, bool) {
         if (!src) {
             return false;
@@ -742,10 +750,23 @@ struct type_caster<Type, enable_if_t<is_eigen_sparse<Type>::value>> {
             return false;
         }
 
+        const auto rows = shape[0].cast<Index>();
+        const auto cols = shape[1].cast<Index>();
+        const auto outerSize = static_cast<ssize_t>(rowMajor ? rows : cols);
+        // The map reads `nnz` items from data and indices, and `outerSize + 1` from indptr.
+        // scipy checks those attributes against each other in check_format(), when the matrix is
+        // built; a later assignment to any of them is taken at face value here, and nnz comes
+        // from indptr[-1] rather than from the length of data or indices.
+        if (rows < 0 || cols < 0 || nnz < 0 || !contiguous_at_least(outerIndices, outerSize + 1)
+            || !contiguous_at_least(innerIndices, static_cast<ssize_t>(nnz))
+            || !contiguous_at_least(values, static_cast<ssize_t>(nnz))) {
+            return false;
+        }
+
         value = EigenMapSparseMatrix<Scalar,
                                      Type::Flags &(Eigen::RowMajor | Eigen::ColMajor),
-                                     StorageIndex>(shape[0].cast<Index>(),
-                                                   shape[1].cast<Index>(),
+                                     StorageIndex>(rows,
+                                                   cols,
                                                    std::move(nnz),
                                                    eigen_sparse_map_ptr(outerIndices.data()),
                                                    eigen_sparse_map_ptr(innerIndices.data()),
