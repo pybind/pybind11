@@ -196,6 +196,34 @@ work, as well as the following functions based on the NumPy API:
 
 There are also several methods for getting references (described below).
 
+.. _numpy_views:
+
+Returning views of C++ data
+---------------------------
+
+A ``py::array`` or ``py::array_t`` constructed from a data pointer copies the
+data, unless a ``base`` object is passed. With a ``base``, the array is a view of
+the C++ memory, and it keeps only ``base`` alive. ``base`` should therefore be
+the Python object that owns the memory. For a member of a bound class, that is
+``self``:
+
+.. code-block:: cpp
+
+    py::class_<Samples>(m, "Samples")
+        .def_property_readonly("values", [](const py::object &self) {
+            auto &s = self.cast<Samples &>();
+            return py::array_t<double>(s.values.size(), s.values.data(), self);
+        });
+
+The view stays valid only while C++ does not free or reallocate the memory, for
+instance by resizing ``s.values``.
+
+Passing ``py::none()`` as ``base`` also creates a view, but nothing keeps the
+memory alive, so only use it for memory that outlives every such array, such as
+static data. The default ``return_value_policy::reference_internal`` of
+properties does not help here: return value policies have no effect on Python
+objects such as ``py::array``.
+
 Structured types
 ================
 

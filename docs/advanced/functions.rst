@@ -145,6 +145,18 @@ targeted arguments can be passed through the :class:`cpp_function` constructor:
 
 .. note::
 
+    Return value policies have no effect on Python objects (``py::object``,
+    ``py::array``, ``py::memoryview``, etc.) returned by a bound function: they
+    are passed to Python as is. In particular, a property getter returning such
+    an object does not keep ``self`` alive, despite the default
+    ``reference_internal`` policy. If the object refers to memory owned by
+    ``self``, give it a reference to ``self`` (see :ref:`numpy_views` for
+    arrays). Where that is not possible, as with ``py::memoryview::from_memory``,
+    wrap the getter in a ``py::cpp_function`` with ``py::keep_alive<0, 1>()``,
+    provided that it returns a new object on every call.
+
+.. note::
+
     The next section on :ref:`call_policies` discusses *call policies* that can be
     specified *in addition* to a return value policy from the list above. Call
     policies indicate reference relationships that can involve both return values
