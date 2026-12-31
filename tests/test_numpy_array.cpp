@@ -514,6 +514,10 @@ TEST_SUBMODULE(numpy_array, sm) {
     sm.def("array_resize3",
            [](py::array_t<double> a, size_t N, bool refcheck) { a.resize({N, N, N}, refcheck); });
 
+    // test_array_resize_too_many_dims
+    sm.def("array_resize_shape",
+           [](py::array &a, const std::vector<py::ssize_t> &shape) { a.resize(shape, false); });
+
     // test_array_create_and_resize
     // return 2D array with Nrows = Ncols = N
     sm.def("create_and_resize", [](size_t N) {
