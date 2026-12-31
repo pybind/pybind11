@@ -225,15 +225,7 @@ public:                                                                         
 // Treat TypeError, ValueError, and OverflowError as conversion failures.
 // Propagate other exceptions.
 inline void clear_likely_arithmetic_conversion_error() {
-    if (PyErr_Occurred() == nullptr) {
-        return;
-    }
-    if (PyErr_ExceptionMatches(PyExc_TypeError) == 0
-        && PyErr_ExceptionMatches(PyExc_ValueError) == 0
-        && PyErr_ExceptionMatches(PyExc_OverflowError) == 0) {
-        throw error_already_set();
-    }
-    PyErr_Clear();
+    clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError});
 }
 
 template <typename T>
