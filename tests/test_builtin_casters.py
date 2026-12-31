@@ -734,6 +734,76 @@ def test_complex_method_error_with_index():
         m.complex_convert(ComplexAndIndex())
 
 
+@pytest.mark.parametrize("method", ["__complex__", "__float__", "__index__"])
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+def test_complex_conversion_propagates_error(method, error_type):
+    error = error_type("conversion failed")
+
+    def fail(_self):
+        raise error
+
+    value = type("Convertible", (), {method: fail})()
+    with pytest.raises(error_type) as excinfo:
+        m.complex_convert(value)
+    assert excinfo.value is error
+    with pytest.raises(TypeError):
+        m.complex_noconvert(value)
+
+
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+def test_complex_strict_conversion_propagates_error(error_type):
+    error = error_type("conversion failed")
+
+    class Convertible(int):
+        def __complex__(self):
+            raise error
+
+    with pytest.raises(error_type) as excinfo:
+        m.complex_noconvert(Convertible(1))
+    assert excinfo.value is error
+
+
+@pytest.mark.parametrize(
+    ("base", "method", "result"), [(object, "__float__", 1.5), (int, "__index__", 42)]
+)
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+def test_complex_overload_propagates_error(base, method, result, error_type):
+    error = error_type("conversion failed")
+
+    # The int overload accepts __index__ even in the first (no-convert) pass.
+    # Use an int subclass for that case so the complex overload is tried first.
+    class Convertible(base):
+        def __complex__(self):
+            raise error
+
+    setattr(Convertible, method, lambda _self: result)
+    with pytest.raises(error_type) as excinfo:
+        m.overload_resolution_complex(Convertible())
+    assert excinfo.value is error
+
+
+@pytest.mark.parametrize("method", ["__complex__", "__float__", "__index__"])
+@pytest.mark.parametrize("error_type", [TypeError, ValueError, OverflowError])
+def test_complex_conversion_rejects_conversion_error(method, error_type):
+    def fail(_self):
+        raise error_type("conversion failed")
+
+    value = type("Convertible", (), {method: fail})()
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.complex_convert(value)
+
+
+def test_complex_overload_falls_back_after_conversion_error():
+    class Convertible:
+        def __complex__(self):
+            raise ValueError("conversion failed")
+
+        def __float__(self):
+            return 1.5
+
+    assert m.overload_resolution_complex(Convertible()) == "float: 1.500000"
+
+
 @pytest.mark.parametrize("function", [m.complex_convert, m.complex_noconvert])
 def test_complex_method_wrong_return_type(function):
     class BadComplex:
@@ -794,6 +864,38 @@ def test_complex_custom_descriptor():
 
     value = Convertible()
     assert m.complex_convert(value) == complex(value) == 5.0 + 6.0j
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        KeyboardInterrupt,
+        RuntimeError,
+        AttributeError,
+        TypeError,
+        ValueError,
+        OverflowError,
+    ],
+)
+def test_complex_custom_descriptor_error(error_type):
+    error = error_type("descriptor failed")
+
+    class ComplexDescriptor:
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            raise error
+
+    class Convertible:
+        __complex__ = ComplexDescriptor()
+
+    if error_type in (TypeError, ValueError, OverflowError):
+        with pytest.raises(TypeError, match="incompatible function arguments"):
+            m.complex_convert(Convertible())
+    else:
+        with pytest.raises(error_type) as excinfo:
+            m.complex_convert(Convertible())
+        assert excinfo.value is error
 
 
 def test_overload_resolution_float_int():

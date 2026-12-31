@@ -209,6 +209,20 @@ Generalized unpacking according to PEP448_ is also supported:
     py::dict kwargs2 = py::dict("to"_a=some_instance);
     f(**kwargs1, "say"_a="hello", **kwargs2);
 
+``py::unpack`` passes each element of a C++ range as one positional argument.
+It converts the elements directly, so it is faster than a conversion to a
+``py::tuple`` followed by ``*`` unpacking:
+
+.. code-block:: cpp
+
+    std::vector<double> values = {1.0, 2.0, 3.0};
+    f(py::unpack(values)); // same result as f(1.0, 2.0, 3.0)
+    f(1234, py::unpack(values), "say"_a="hello");
+
+Use the result of ``py::unpack`` only as a direct call argument, because it
+refers to the range. As with ``*`` unpacking, it can follow keyword arguments
+but must come before ``**`` unpacking.
+
 .. seealso::
 
     The file :file:`tests/test_pytypes.cpp` contains a complete

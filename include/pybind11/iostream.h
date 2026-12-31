@@ -85,7 +85,7 @@ private:
         }
         // else if (dist >= 3), at least 4 bytes before encountering an UTF-8
         // leading byte, either no remainder or invalid UTF-8.
-        // Invalid UTF-8 will cause an exception later when converting
+        // Invalid UTF-8 is replaced with U+FFFD later when converting
         // to a Python string, so that's not handled here.
         return remainder;
     }
@@ -98,10 +98,20 @@ private:
             auto size = static_cast<size_t>(pptr() - pbase());
             size_t remainder = utf8_remainder();
 
+            // Copy the complete code points out of the buffer before handing them to Python:
+            // `pywrite` and `pyflush` run arbitrary Python code, which can write to this same
+            // stream and flush it. That re-enters _sync() and moves pptr(), so neither pptr()
+            // nor `remainder` describe the buffer any more once Python has run.
+            object line;
             if (size > remainder) {
-                str line(pbase(), size - remainder);
-                pywrite(std::move(line));
-                pyflush();
+                // Decode with "replace": the buffer can hold invalid UTF-8, for example
+                // when a re-entrant write lands after a partial code point. Raising here
+                // would keep the bytes in the buffer and throw again in ~pythonbuf.
+                line = reinterpret_steal<object>(PyUnicode_DecodeUTF8(
+                    pbase(), static_cast<ssize_t>(size - remainder), "replace"));
+                if (!line) {
+                    throw error_already_set();
+                }
             }
 
             // Copy the remainder at the end of the buffer to the beginning:
@@ -110,6 +120,11 @@ private:
             }
             setp(pbase(), epptr());
             pbump(static_cast<int>(remainder));
+
+            if (line) {
+                pywrite(std::move(line));
+                pyflush();
+            }
         }
         return 0;
     }

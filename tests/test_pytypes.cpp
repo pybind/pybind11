@@ -217,6 +217,7 @@ TEST_SUBMODULE(pytypes, m) {
     m.def("get_list_from_iterable", [](const py::iterable &iter) { return py::list(iter); });
     m.def("get_set_from_iterable", [](const py::iterable &iter) { return py::set(iter); });
     m.def("get_tuple_from_iterable", [](const py::iterable &iter) { return py::tuple(iter); });
+    m.def("len_hint", [](py::handle h) { return py::len_hint(h); });
     // test_float
     m.def("get_float", [] { return py::float_(0.0f); });
     m.def("float_roundtrip", [](py::float_ f) { return f; });
@@ -430,6 +431,13 @@ TEST_SUBMODULE(pytypes, m) {
         py::print("creating capsule with explicit nullptr dtor");
         return py::capsule(reinterpret_cast<void *>(1234),
                            static_cast<void (*)(void *)>(nullptr)); // PR #4221
+    });
+
+    m.def("getattr_with_default_char", [](py::handle obj, const char *name, py::handle default_) {
+        return py::getattr(obj, name, default_);
+    });
+    m.def("getattr_with_default_handle", [](py::handle obj, py::handle name, py::handle default_) {
+        return py::getattr(obj, name, default_);
     });
 
     // test_accessors
@@ -983,6 +991,26 @@ TEST_SUBMODULE(pytypes, m) {
         return a;
     });
 
+    m.def("annotate_handle_default",
+          [](py::typing::Handle<float> h) -> py::typing::Handle<float> { return h.inc_ref(); });
+    m.def("annotate_handle_nocast",
+          [](py::typing::Handle<float, false> h) -> py::typing::Handle<float, false> {
+              return h.inc_ref();
+          });
+    m.def("annotate_handle_cast",
+          [](py::typing::Handle<float, true> h) -> py::typing::Handle<float, true> {
+              return h.inc_ref();
+          });
+    m.def("annotate_object_default",
+          [](const py::typing::Object<float> &obj) -> py::typing::Object<float> { return obj; });
+    m.def("annotate_object_nocast",
+          [](const py::typing::Object<float, false> &obj) -> py::typing::Object<float, false> {
+              return obj;
+          });
+    m.def("annotate_object_cast",
+          [](const py::typing::Object<float, true> &obj) -> py::typing::Object<float, true> {
+              return obj;
+          });
     m.def("annotate_tuple_float_str", [](const py::typing::Tuple<py::float_, py::str> &) {});
     m.def("annotate_tuple_empty", [](const py::typing::Tuple<> &) {});
     m.def("annotate_tuple_variable_length",

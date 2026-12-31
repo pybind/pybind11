@@ -7,6 +7,7 @@
     BSD-style license that can be found in the LICENSE file.
 */
 
+#include <pybind11/complex.h>
 #include <pybind11/stl.h>
 
 #include "constructor_stats.h"
@@ -18,8 +19,14 @@
 
 #include <pybind11/typing.h>
 
+#include <array>
+#include <complex>
+#include <initializer_list>
+#include <numeric>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <valarray>
 #include <vector>
 
 #if defined(PYBIND11_TEST_BOOST)
@@ -170,6 +177,61 @@ struct visit_helper<boost::variant> {
 
 PYBIND11_MAKE_OPAQUE(std::vector<std::string, std::allocator<std::string>>)
 
+// test_array_nested: an array with `const` elements cannot be assigned. As an element of another
+// array it has to be constructed.
+using OpaqueConstIntArray = std::array<const int, 2>;
+PYBIND11_MAKE_OPAQUE(OpaqueConstIntArray)
+
+// An element type with a caster that only supports the C++ to Python direction.
+struct CastOnlyElement {
+    int val;
+};
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<CastOnlyElement> {
+    static constexpr auto name = const_name("int");
+
+    static handle cast(const CastOnlyElement &src, return_value_policy, handle) {
+        return int_(src.val).release();
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
+// test_array_custom_type: `array_caster` can only construct this from a braced list. The `const`
+// member rules out a default constructor, and there is no `operator[]`.
+struct FixedArray3 {
+    const double *begin() const { return arr; }
+    const double *end() const { return arr + 3; }
+    size_t size() const { return 3; }
+    const double arr[3];
+};
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<FixedArray3> : array_caster<FixedArray3, double, false, 3> {};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
+struct ResizableArray {
+    ResizableArray(std::initializer_list<int> items) : values(items) {}
+
+    void resize(size_t size) { values.resize(size); }
+    int &operator[](size_t index) { return values[index]; }
+
+    std::vector<int> values;
+};
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<ResizableArray> : array_caster<ResizableArray, int, true> {};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
 /// Issue #528: templated constructor
 struct TplCtorClass {
     template <typename T>
@@ -277,6 +339,23 @@ struct type_caster<ReferenceSensitiveOptional<T>>
 } // namespace detail
 } // namespace PYBIND11_NAMESPACE
 
+// test_array_element_types (at namespace scope because local classes cannot have member templates)
+// Trivially copyable, but a constructor template takes over the construction from a non-const
+// lvalue, which is what the caster for a registered type yields. It adds 100, idempotently.
+struct CtorTemplateLvalue {
+    CtorTemplateLvalue() = default;
+    explicit CtorTemplateLvalue(int val) : val{val} {}
+    template <typename U>
+    // NOLINTNEXTLINE(bugprone-forwarding-reference-overload, google-explicit-constructor)
+    CtorTemplateLvalue(U &&other) : val{other.val % 100 + 100} {}
+    int val;
+};
+
+template <typename T>
+std::vector<int> array_element_vals(const std::array<T, 2> &a) {
+    return {a[0].val, a[1].val};
+}
+
 int pass_std_vector_int(const std::vector<int> &v) {
     int zum = 100;
     for (const int i : v) {
@@ -340,6 +419,37 @@ private:
 } // namespace detail
 } // namespace PYBIND11_NAMESPACE
 
+// test_map_caster_item_life_support
+struct MapValueWithCasterCallback {
+    int value = 0;
+};
+
+static thread_local const py::function *map_value_caster_callback = nullptr;
+
+namespace PYBIND11_NAMESPACE {
+namespace detail {
+template <>
+struct type_caster<MapValueWithCasterCallback> {
+    PYBIND11_TYPE_CASTER(MapValueWithCasterCallback, const_name("int"));
+
+    type_caster() {
+        if (map_value_caster_callback != nullptr) {
+            (*map_value_caster_callback)();
+        }
+    }
+
+    bool load(handle src, bool convert) {
+        make_caster<int> caster;
+        if (!caster.load(src, convert)) {
+            return false;
+        }
+        value.value = cast_op<int>(caster);
+        return true;
+    }
+};
+} // namespace detail
+} // namespace PYBIND11_NAMESPACE
+
 template <typename Container>
 py::list copy_strings(const Container &c) {
     py::list out;
@@ -348,6 +458,15 @@ py::list copy_strings(const Container &c) {
     }
     return out;
 }
+
+#ifdef PYBIND11_HAS_FILESYSTEM
+template <typename Char>
+struct ThrowingPath {
+    using value_type = Char;
+
+    void operator=(const Char *) { throw std::runtime_error("path assignment failed"); }
+};
+#endif
 
 TEST_SUBMODULE(stl, m) {
     // test_vector
@@ -387,10 +506,94 @@ TEST_SUBMODULE(stl, m) {
     };
 
     // test_array_no_default_ctor
-    py::class_<NoDefaultCtor>(m, "NoDefaultCtor").def_readonly("val", &NoDefaultCtor::val);
+    py::class_<NoDefaultCtor>(m, "NoDefaultCtor")
+        .def(py::init<int>())
+        .def_readonly("val", &NoDefaultCtor::val);
     py::class_<NoDefaultCtorArray>(m, "NoDefaultCtorArray")
         .def(py::init<int>())
         .def_readwrite("arr", &NoDefaultCtorArray::arr);
+
+    // test_array_element_types
+    // `array_caster` constructs the elements of a `std::array`, except for the element types
+    // for which assigning them instead cannot make a difference: `is_plain_array_element`.
+    // The class types below must all be constructed. They are trivially copyable, though, apart
+    // from `AssignIsNoOp`.
+    enum class ArrayElementEnum {};
+    static_assert(py::detail::is_plain_array_element<int>::value, "");
+    static_assert(py::detail::is_plain_array_element<ArrayElementEnum>::value, "");
+    static_assert(py::detail::is_plain_array_element<NoDefaultCtor *>::value, "");
+    static_assert(py::detail::is_plain_array_element<std::complex<double>>::value, "");
+    static_assert(py::detail::is_plain_array_element<
+                      std::array<std::array<std::complex<float>, 2>, 3>>::value,
+                  "");
+    static_assert(!py::detail::is_plain_array_element<std::string>::value, "");
+    static_assert(!py::detail::is_plain_array_element<NoDefaultCtor>::value, "");
+    static_assert(!py::detail::is_plain_array_element<std::array<std::string, 2>>::value, "");
+    // Move assignable, but the elements of an array cannot be assigned: the caster for a type
+    // registered with `py::class_` yields an lvalue reference.
+    struct NotCopyAssignable {
+        NotCopyAssignable() = default;
+        explicit NotCopyAssignable(int val) : val{val} {}
+        NotCopyAssignable(const NotCopyAssignable &) = default;
+        NotCopyAssignable &operator=(const NotCopyAssignable &) = delete;
+        NotCopyAssignable &operator=(NotCopyAssignable &&) = default;
+        int val;
+    };
+    // Assigning is not equivalent to copy constructing, in the manner of `boost::multi_array`,
+    // which does not resize on assignment.
+    struct AssignIsNoOp {
+        AssignIsNoOp() = default;
+        explicit AssignIsNoOp(int val) : val{val} {}
+        AssignIsNoOp(const AssignIsNoOp &) = default;
+        AssignIsNoOp &operator=(const AssignIsNoOp &) { return *this; }
+        int val;
+    };
+    // Trivially copyable, but the default constructor must not be called.
+    struct ThrowingDefaultCtor {
+        ThrowingDefaultCtor() { throw std::runtime_error("ThrowingDefaultCtor"); }
+        explicit ThrowingDefaultCtor(int val) : val{val} {}
+        int val = 0;
+    };
+    py::enum_<ArrayElementEnum>(m, "ArrayElementEnum");
+    py::class_<NotCopyAssignable>(m, "NotCopyAssignable").def(py::init<int>());
+    py::class_<AssignIsNoOp>(m, "AssignIsNoOp").def(py::init<int>());
+    py::class_<ThrowingDefaultCtor>(m, "ThrowingDefaultCtor").def(py::init<int>());
+    py::class_<CtorTemplateLvalue>(m, "CtorTemplateLvalue").def(py::init<int>());
+    m.def("load_array_enum", [](const std::array<ArrayElementEnum, 2> &a) {
+        return std::vector<int>{static_cast<int>(a[0]), static_cast<int>(a[1])};
+    });
+    m.def("load_array_not_copy_assignable", &array_element_vals<NotCopyAssignable>);
+    m.def("load_array_assign_is_no_op", &array_element_vals<AssignIsNoOp>);
+    m.def("load_array_throwing_default_ctor", &array_element_vals<ThrowingDefaultCtor>);
+    m.def("load_array_no_default_ctor", &array_element_vals<NoDefaultCtor>);
+    m.def("load_array_ctor_template_lvalue", &array_element_vals<CtorTemplateLvalue>);
+
+    m.def("cast_array_cast_only_element", []() {
+        return std::array<CastOnlyElement, 2>{{CastOnlyElement{1}, CastOnlyElement{2}}};
+    });
+
+    // test_array_nested
+    py::class_<OpaqueConstIntArray>(m, "OpaqueConstIntArray");
+    m.def("make_opaque_const_int_array", []() { return OpaqueConstIntArray{{3, 4}}; });
+    m.def("load_array_opaque_const_int_array",
+          [](const std::array<OpaqueConstIntArray, 1> &a) { return a[0][0] + a[0][1]; });
+    m.def("nested_numeric_array_cast_sequence",
+          [](std::array<std::array<std::complex<double>, 2>, 2> x) { return x; });
+    m.def("nested_array_cast_sequence",
+          [](std::array<std::array<std::string, 2>, 2> x) { return x; });
+
+    // test_array_large
+    // #5765: this was very slow to compile when `array_caster` needed an `index_sequence` of
+    // `Size` elements for all element types.
+    m.def("sum_large_array", [](const std::array<int, 102400> &a) {
+        return std::accumulate(a.begin(), a.end(), 0LL);
+    });
+
+    // test_array_custom_type
+    m.def("fixed_array3_cast_sequence", [](FixedArray3 x) { return x; });
+
+    // test_array_custom_resizable_type
+    m.def("load_resizable_array", [](const ResizableArray &a) { return a.values; });
 
     // test_valarray
     m.def("cast_valarray", []() { return std::valarray<int>{1, 4, 9}; });
@@ -532,37 +735,6 @@ TEST_SUBMODULE(stl, m) {
         .def_property_readonly("access_by_copy", &opt_props::access_by_copy);
 #endif
 
-#ifdef PYBIND11_HAS_EXP_OPTIONAL
-    // test_exp_optional
-    m.attr("has_exp_optional") = true;
-
-    using exp_opt_int = std::experimental::optional<int>;
-    using exp_opt_no_assign = std::experimental::optional<NoAssign>;
-    m.def("double_or_zero_exp", [](const exp_opt_int &x) -> int { return x.value_or(0) * 2; });
-    m.def("half_or_none_exp",
-          [](int x) -> exp_opt_int { return x ? exp_opt_int(x / 2) : exp_opt_int(); });
-    m.def(
-        "test_nullopt_exp",
-        [](exp_opt_int x) { return x.value_or(42); },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-    m.def(
-        "test_no_assign_exp",
-        [](const exp_opt_no_assign &x) { return x ? x->value : 42; },
-        py::arg_v("x", std::experimental::nullopt, "None"));
-
-    using opt_exp_holder = OptionalHolder<std::experimental::optional, MoveOutDetector>;
-    py::class_<opt_exp_holder>(m, "OptionalExpHolder", "Class with optional member")
-        .def(py::init<>())
-        .def_readonly("member", &opt_exp_holder::member)
-        .def("member_initialized", &opt_exp_holder::member_initialized);
-
-    using opt_exp_props = OptionalProperties<std::experimental::optional>;
-    pybind11::class_<opt_exp_props>(m, "OptionalExpProperties")
-        .def(pybind11::init<>())
-        .def_property_readonly("access_by_ref", &opt_exp_props::access_by_ref)
-        .def_property_readonly("access_by_copy", &opt_exp_props::access_by_copy);
-#endif
-
 #if defined(PYBIND11_TEST_BOOST)
     // test_boost_optional
     m.attr("has_boost_optional") = true;
@@ -628,6 +800,10 @@ TEST_SUBMODULE(stl, m) {
 #ifdef PYBIND11_HAS_FILESYSTEM
     // test_fs_path
     m.attr("has_filesystem") = true;
+    m.def("throw_in_path_assignment", [](py::handle path, bool wide) {
+        return wide ? py::detail::path_caster<ThrowingPath<wchar_t>>{}.load(path, true)
+                    : py::detail::path_caster<ThrowingPath<char>>{}.load(path, true);
+    });
     m.def("parent_path", [](const std::filesystem::path &path) { return path.parent_path(); });
     m.def("parent_paths", [](const std::vector<std::filesystem::path> &paths) {
         std::vector<std::filesystem::path> result;
@@ -771,9 +947,6 @@ TEST_SUBMODULE(stl, m) {
     m.def("tpl_ctor_set", [](std::unordered_set<TplCtorClass> &) {});
 #if defined(PYBIND11_HAS_OPTIONAL)
     m.def("tpl_constr_optional", [](std::optional<TplCtorClass> &) {});
-#endif
-#if defined(PYBIND11_HAS_EXP_OPTIONAL)
-    m.def("tpl_constr_optional_exp", [](std::experimental::optional<TplCtorClass> &) {});
 #endif
 #if defined(PYBIND11_TEST_BOOST)
     m.def("tpl_constr_optional_boost", [](boost::optional<TplCtorClass> &) {});
@@ -971,6 +1144,14 @@ TEST_SUBMODULE(stl, m) {
         }
         return zum;
     });
+    m.def("load_map_with_caster_callback", [](const py::dict &d, const py::function &callback) {
+        struct CallbackGuard {
+            const py::function *previous;
+            ~CallbackGuard() { map_value_caster_callback = previous; }
+        } guard{map_value_caster_callback};
+        map_value_caster_callback = &callback;
+        return d.cast<std::map<int, MapValueWithCasterCallback>>().at(1).value;
+    });
     m.def("roundtrip_std_vector_int", [](const std::vector<int> &v) { return v; });
     m.def("roundtrip_std_map_str_int", [](const std::map<std::string, int> &m) { return m; });
     m.def("roundtrip_std_set_int", [](const std::set<int> &s) { return s; });
@@ -986,4 +1167,20 @@ TEST_SUBMODULE(stl, m) {
         "roundtrip_std_set_int_noconvert",
         [](const std::set<int> &s) { return s; },
         py::arg("s").noconvert());
+
+    // test_issue_5558: a map-like derived class with `__getitem__` but no
+    // `__len__` must not be probed as a sequence by the vector overload.
+    struct Issue5558Base {};
+    struct Issue5558Derived : Issue5558Base {};
+    py::class_<Issue5558Base>(m, "Issue5558Base").def(py::init<>());
+    py::class_<Issue5558Derived, Issue5558Base>(m, "Issue5558Derived")
+        .def(py::init<>())
+        .def("__getitem__", [](Issue5558Derived &, const py::object &) -> py::object {
+            throw py::key_error("map-like: no integer keys");
+        });
+    m.def("issue_5558_overload",
+          [](const std::vector<Issue5558Base> &) { return "vector<Issue5558Base>"; });
+    m.def("issue_5558_overload", [](const Issue5558Derived &) { return "Issue5558Derived"; });
+    m.def("roundtrip_std_deque_int", [](const std::deque<int> &v) { return v; });
+    m.def("roundtrip_std_list_int", [](const std::list<int> &v) { return v; });
 }

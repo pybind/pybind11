@@ -65,7 +65,7 @@ public:
             && PYBIND11_INDEX_CHECK(src.ptr())) {
             index = reinterpret_steal<object>(PyNumber_Index(src.ptr()));
             if (!index) {
-                PyErr_Clear();
+                clear_likely_arithmetic_conversion_error();
                 if (!convert)
                     return false;
             } else {
@@ -76,7 +76,7 @@ public:
 #if !defined(Py_LIMITED_API)
         Py_complex result = PyComplex_AsCComplex(src_or_index.ptr());
         if (result.real == -1.0 && PyErr_Occurred()) {
-            PyErr_Clear();
+            clear_likely_arithmetic_conversion_error();
             return false;
         }
         value = std::complex<T>((T) result.real, (T) result.imag);
@@ -96,12 +96,12 @@ public:
                                       reinterpret_cast<PyObject *>(Py_TYPE(src_or_index.ptr()))))
                                 : reinterpret_borrow<object>(method);
                 if (!bound) {
-                    PyErr_Clear();
+                    clear_likely_arithmetic_conversion_error();
                     return false;
                 }
                 index = reinterpret_steal<object>(PyObject_CallNoArgs(bound.ptr()));
                 if (!index) {
-                    PyErr_Clear();
+                    clear_likely_arithmetic_conversion_error();
                     return false;
                 }
                 if (!PyComplex_Check(index.ptr())) {
@@ -112,12 +112,12 @@ public:
         }
         double real = PyComplex_RealAsDouble(src_or_index.ptr());
         if (real == -1.0 && PyErr_Occurred()) {
-            PyErr_Clear();
+            clear_likely_arithmetic_conversion_error();
             return false;
         }
         double imag = PyComplex_ImagAsDouble(src_or_index.ptr());
         if (imag == -1.0 && PyErr_Occurred()) {
-            PyErr_Clear();
+            clear_likely_arithmetic_conversion_error();
             return false;
         }
         value = std::complex<T>((T) real, (T) imag);

@@ -525,7 +525,9 @@ def test_register_dtype():
 def test_str_leak():
     from sys import getrefcount
 
-    fmt = "f4"
+    # Build at runtime: a literal "f4" is interned, so unrelated objects releasing
+    # it between the two getrefcount calls would change the count.
+    fmt = "".join(["f", "4"])
     pytest.gc_collect()
     start = getrefcount(fmt)
     d = m.dtype_wrapper(fmt)

@@ -24,6 +24,9 @@ Contributions are submitted, reviewed, and accepted using GitHub pull requests.
 Please refer to [this article][using pull requests] for details and adhere to
 the following rules to make the process as smooth as possible:
 
+* Before opening a PR, search for related issues and PRs, both open and closed.
+  If you find relevant prior work, link to it in your PR description and explain
+  what your changes add or why a different approach is needed.
 * Make a new branch for every feature you're working on.
 * Make small and clean pull requests that are easy to review but make sure they
   do add value by themselves.
@@ -121,7 +124,7 @@ if you want to use a specific version of Python (or any other config option) or
 build only one of the valid targets (listed below).
 
 ```bash
-cmake --preset venv -DPYBIND11_CREATE_WITH_UV=3.13t
+cmake --preset venv -DPYBIND11_CREATE_WITH_UV=3.14t
 cmake --build --preset venv
 cmake --build --preset venv -t cpptest
 ```

@@ -25,6 +25,7 @@
 #include "typing.h"
 
 #include <cassert>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -555,30 +556,12 @@ protected:
     static void destruct(detail::function_record *rec, bool free_strings = true);
 
     /// Main dispatch logic for calls to functions bound using pybind11
-    static PyObject *
-    dispatcher(PyObject *self, PyObject *const *args_in_arr, size_t nargsf, PyObject *kwnames_in);
+    static PyObject *dispatcher(PyObject *self,
+                                PyObject *const *args_in_arr,
+                                Py_ssize_t nargs,
+                                PyObject *kwnames_in);
 
-    static ssize_t keyword_index(PyObject *haystack, char const *needle) {
-        /* kwargs is usually very small (<= 5 entries).  The arg strings are typically interned.
-         * CPython itself implements the search this way, first comparing all pointers ... which is
-         * cheap and will work if the strings are interned.  If it fails, then it falls back to a
-         * second lexicographic check. This is wildly expensive for huge argument lists, but those
-         * are incredibly rare so we optimize for the vastly common case of just a couple of args.
-         */
-        auto n = detail::tuple_size(haystack);
-        auto s = reinterpret_steal<pybind11::str>(PyUnicode_InternFromString(needle));
-        for (ssize_t i = 0; i < n; ++i) {
-            if (detail::tuple_get_item(haystack, i) == s.ptr()) {
-                return i;
-            }
-        }
-        for (ssize_t i = 0; i < n; ++i) {
-            if (PyUnicode_Compare(detail::tuple_get_item(haystack, i), s.ptr()) == 0) {
-                return i;
-            }
-        }
-        return -1;
-    }
+    static ssize_t keyword_index(PyObject *haystack, char const *needle);
 };
 
 PYBIND11_NAMESPACE_BEGIN(detail)
@@ -865,45 +848,13 @@ protected:
     void mark_parents_nonsimple(PyTypeObject *value);
 
     void install_buffer_funcs(buffer_info *(*get_buffer)(PyObject *, void *),
-                              void *get_buffer_data) {
-        auto *type = reinterpret_cast<PyTypeObject *>(m_ptr);
-        auto *tinfo = detail::get_type_info(type);
-
-        // Stable-ABI builds require Python 3.12+, so defined(Py_LIMITED_API) is redundant.
-        // Retain it to document that these builds must use the public slot API.
-#if defined(Py_LIMITED_API) || PY_VERSION_HEX >= 0x030A0000
-        const bool has_getbuffer = PyType_GetSlot(type, Py_bf_getbuffer) != nullptr;
-#else
-        // PyType_GetSlot() does not see slots inherited through tp_as_buffer before Python 3.10.
-        const bool has_getbuffer
-            = type->tp_as_buffer != nullptr && type->tp_as_buffer->bf_getbuffer != nullptr;
-#endif
-        if (!has_getbuffer) {
-            pybind11_fail("To be able to register buffer protocol support for the type '"
-                          + get_fully_qualified_tp_name(tinfo->type)
-                          + "' the associated class<>(..) invocation must "
-                            "include the pybind11::buffer_protocol() annotation!");
-        }
-
-        tinfo->get_buffer = get_buffer;
-        tinfo->get_buffer_data = get_buffer_data;
-    }
+                              void *get_buffer_data);
 
     // rec_func must be set for either fget or fset.
     void def_property_static_impl(const char *name,
                                   handle fget,
                                   handle fset,
-                                  detail::function_record *rec_func) {
-        const auto is_static = (rec_func != nullptr) && !(rec_func->is_method && rec_func->scope);
-        const auto has_doc = (rec_func != nullptr) && (rec_func->doc != nullptr)
-                             && pybind11::options::show_user_defined_docstrings();
-        auto property = handle(reinterpret_cast<PyObject *>(
-            is_static ? get_internals().static_property_type : &PyProperty_Type));
-        attr(name) = property(fget.ptr() ? fget : none(),
-                              fset.ptr() ? fset : none(),
-                              /*deleter*/ none(),
-                              pybind11::str(has_doc ? rec_func->doc : ""));
-    }
+                                  detail::function_record *rec_func);
 };
 
 /// Set the pointer to operator new if it exists. The cast is needed because it can be overloaded.
@@ -1124,7 +1075,7 @@ struct property_cpp_function_sh_raw_ptr_member {
         type_info *tinfo = get_type_info(typeid(T), /*throw_if_missing=*/true);
         if (tinfo->holder_enum_v == holder_enum_t::smart_holder) {
             return cpp_function(
-                [pm](handle c_hdl) -> std::shared_ptr<drp> {
+                [pm](typing::Handle<T> c_hdl) -> std::shared_ptr<drp> {
                     std::shared_ptr<T> c_sp
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
@@ -1164,7 +1115,8 @@ struct property_cpp_function_sh_member_held_by_value {
         type_info *tinfo = get_type_info(typeid(T), /*throw_if_missing=*/true);
         if (tinfo->holder_enum_v == holder_enum_t::smart_holder) {
             return cpp_function(
-                [pm](handle c_hdl) -> std::shared_ptr<typename std::add_const<D>::type> {
+                [pm](
+                    typing::Handle<T> c_hdl) -> std::shared_ptr<typename std::add_const<D>::type> {
                     std::shared_ptr<T> c_sp
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
@@ -1181,7 +1133,7 @@ struct property_cpp_function_sh_member_held_by_value {
         type_info *tinfo = get_type_info(typeid(T), /*throw_if_missing=*/true);
         if (tinfo->holder_enum_v == holder_enum_t::smart_holder) {
             return cpp_function(
-                [pm](handle c_hdl) -> std::shared_ptr<D> {
+                [pm](typing::Handle<T> c_hdl) -> std::shared_ptr<D> {
                     std::shared_ptr<T> c_sp
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
@@ -1223,7 +1175,7 @@ struct property_cpp_function_sh_unique_ptr_member {
         type_info *tinfo = get_type_info(typeid(T), /*throw_if_missing=*/true);
         if (tinfo->holder_enum_v == holder_enum_t::smart_holder) {
             return cpp_function(
-                [pm](handle c_hdl) -> D {
+                [pm](typing::Handle<T> c_hdl) -> D {
                     std::shared_ptr<T> c_sp
                         = type_caster<std::shared_ptr<T>>::shared_ptr_with_responsible_parent(
                             c_hdl);
@@ -1736,15 +1688,48 @@ public:
     }
 
 private:
-    /// Initialize holder object, variant 1: object derives from enable_shared_from_this
-    template <typename T>
+    // The holder's element_type if it has one, otherwise the bound type
+    template <typename H, typename = void>
+    struct shared_from_this_element {
+        using type = type_;
+    };
+    template <typename H>
+    struct shared_from_this_element<H, detail::void_t<typename H::element_type>> {
+        using type = typename H::element_type;
+    };
+
+    template <typename E, typename T>
+    static auto cast_shared_owner(type_ *, const std::shared_ptr<T> &owner, int)
+        -> decltype(dynamic_cast<E *>(std::declval<T *>()), std::shared_ptr<E>()) {
+        return std::dynamic_pointer_cast<E>(owner);
+    }
+
+    // A non-polymorphic base can make the dynamic cast ill-formed. When the holder
+    // wants the bound type or one of its bases, the registered pointer converts to it.
+    template <typename E,
+              typename T,
+              detail::enable_if_t<std::is_convertible<type_ *, E *>::value, int> = 0>
+    static std::shared_ptr<E>
+    cast_shared_owner(type_ *value, const std::shared_ptr<T> &owner, ...) {
+        // Aliasing an empty owner can still yield a non-null pointer. Return
+        // an empty shared_ptr so init_holder decides whether to take ownership.
+        return owner ? std::shared_ptr<E>(owner, value) : std::shared_ptr<E>();
+    }
+
+    /// Initialize holder object, variant 1: object derives from enable_shared_from_this and the
+    /// holder can be constructed from a std::shared_ptr. Check construction in class_
+    /// so private constructors accessible through friendship are considered.
+    template <typename T,
+              typename H = holder_type,
+              typename E = typename shared_from_this_element<H>::type,
+              typename = decltype(H(std::declval<std::shared_ptr<E>>()))>
     static void init_holder(detail::instance *inst,
                             detail::value_and_holder &v_h,
                             const holder_type * /* unused */,
                             const std::enable_shared_from_this<T> * /* dummy */) {
 
-        auto sh = std::dynamic_pointer_cast<typename holder_type::element_type>(
-            detail::try_get_shared_from_this(v_h.value_ptr<type>()));
+        auto *value = v_h.value_ptr<type>();
+        auto sh = cast_shared_owner<E>(value, detail::try_get_shared_from_this(value), 0);
         if (sh) {
             new (std::addressof(v_h.holder<holder_type>())) holder_type(std::move(sh));
             v_h.set_holder_constructed();
@@ -2262,11 +2247,7 @@ iterator make_iterator_impl(Iterator first, Sentinel last, Extra &&...extra) {
     using state = detail::iterator_state<Access, Policy, Iterator, Sentinel, ValueType, Extra...>;
     // TODO: state captures only the types of Extra, not the values
 
-    // For Python < 3.14.0rc1, pycritical_section uses direct mutex locking (same as a unique
-    // lock), which may deadlock during type registration. See detail/internals.h for details.
-#if PY_VERSION_HEX >= 0x030E00C1 // 3.14.0rc1
     PYBIND11_LOCK_INTERNALS(get_internals());
-#endif
     if (!detail::get_type_info(typeid(state), false)) {
         class_<state>(handle(), "iterator", pybind11::module_local())
             .def(

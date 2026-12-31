@@ -399,26 +399,7 @@ PYBIND11_INLINE void traverse_offset_bases(void *valueptr,
 }
 
 #if defined(Py_GIL_DISABLED) && !defined(PYBIND11_OPAQUE_PYOBJECT)
-PYBIND11_INLINE void enable_try_inc_ref(PyObject *obj) {
-#    if PY_VERSION_HEX >= 0x030E00A4
-    PyUnstable_EnableTryIncRef(obj);
-#    else
-    if (_Py_IsImmortal(obj)) {
-        return;
-    }
-    for (;;) {
-        Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&obj->ob_ref_shared);
-        if ((shared & _Py_REF_SHARED_FLAG_MASK) != 0) {
-            // Nothing to do if it's in WEAKREFS, QUEUED, or MERGED states.
-            return;
-        }
-        if (_Py_atomic_compare_exchange_ssize(
-                &obj->ob_ref_shared, &shared, shared | _Py_REF_MAYBE_WEAKREF)) {
-            return;
-        }
-    }
-#    endif
-}
+PYBIND11_INLINE void enable_try_inc_ref(PyObject *obj) { PyUnstable_EnableTryIncRef(obj); }
 
 #endif
 PYBIND11_INLINE bool register_instance_impl(void *ptr, instance *self) {
@@ -564,11 +545,17 @@ extern "C" PYBIND11_INLINE PyObject *instancemethod_getattro(PyObject *self, PyO
 
 extern "C" PYBIND11_INLINE PyObject *instancemethod_repr(PyObject *self) {
     PyObject *func = instancemethod_data(self)->func;
-    object name = getattr(func, "__name__", handle());
-    if (!name) {
+    PyObject *name = PyObject_GetAttrString(func, "__name__");
+    if (name == nullptr) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+            return nullptr;
+        }
+        PyErr_Clear();
         return PyUnicode_FromFormat("<instancemethod at %p>", self);
     }
-    return PyUnicode_FromFormat("<instancemethod %U at %p>", name.ptr(), self);
+    PyObject *result = PyUnicode_FromFormat("<instancemethod %U at %p>", name, self);
+    Py_DECREF(name);
+    return result;
 }
 
 extern "C" PYBIND11_INLINE int
@@ -1316,16 +1303,24 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     object module_ = get_module_name_if_available(rec.scope);
     auto names = make_type_names(rec, module_);
 
-    char *tp_doc = nullptr;
+    // Owns the docstring until the type takes it; the deleter must match the allocator below.
+#    if PY_VERSION_HEX >= 0x030D0000
+    std::unique_ptr<char, decltype(&PyMem_Free)> tp_doc(nullptr, &PyMem_Free);
+#    else
+    std::unique_ptr<char, decltype(&PyObject_Free)> tp_doc(nullptr, &PyObject_Free);
+#    endif
     if (rec.doc && options::show_user_defined_docstrings()) {
         /* Allocate memory for docstring (Python will free this later on) */
         size_t size = std::strlen(rec.doc) + 1;
 #    if PY_VERSION_HEX >= 0x030D0000
-        tp_doc = static_cast<char *>(PyMem_MALLOC(size));
+        tp_doc.reset(static_cast<char *>(PyMem_MALLOC(size)));
 #    else
-        tp_doc = (char *) PyObject_MALLOC(size);
+        tp_doc.reset((char *) PyObject_MALLOC(size));
 #    endif
-        std::memcpy((void *) tp_doc, rec.doc, size);
+        if (!tp_doc) {
+            throw std::bad_alloc();
+        }
+        std::memcpy((void *) tp_doc.get(), rec.doc, size);
     }
 
     auto &internals = get_internals();
@@ -1347,7 +1342,7 @@ PYBIND11_INLINE PyObject *make_new_python_type_legacy(const type_record &rec) {
     set_type_names(heap_type, names);
 
     auto *type = &heap_type->ht_type;
-    type->tp_doc = tp_doc;
+    type->tp_doc = tp_doc.release();
     type->tp_base = type_incref(reinterpret_cast<PyTypeObject *>(base));
     type->tp_basicsize = static_cast<ssize_t>(sizeof(instance));
     if (!bases.empty()) {
