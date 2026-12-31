@@ -393,7 +393,12 @@ TEST_SUBMODULE(callbacks, m) {
     struct CppBoundMethodTest {};
     py::class_<CppBoundMethodTest>(m, "CppBoundMethodTest")
         .def(py::init<>())
-        .def("triple", [](CppBoundMethodTest &, int val) { return 3 * val; });
+        .def("triple", [](CppBoundMethodTest &, int val) { return 3 * val; })
+        .def("stateless_triple", +[](CppBoundMethodTest &, int val) { return 3 * val; });
+    m.def("call_stateless_method", [](const std::function<int(CppBoundMethodTest &, int)> &f) {
+        CppBoundMethodTest other;
+        return f(other, 43);
+    });
 
     // This checks that builtin functions can be passed as callbacks
     // rather than throwing RuntimeError due to trying to extract as capsule
