@@ -1399,13 +1399,18 @@ public:
 
     template <typename Func, typename... Extra>
     class_ &def_classmethod(const char *name_, Func &&f, const Extra &...extra) {
+        static_assert(!std::is_member_function_pointer<Func>::value,
+                      "def_classmethod(...) called with a non-static member function pointer");
         cpp_function cf(std::forward<Func>(f),
                         name(name_),
                         is_classmethod(*this),
                         sibling(detail::method_sibling(*this, name_, detail::method_kind::class_)),
                         extra...);
         auto cf_name = cf.name();
-        attr(std::move(cf_name)) = classmethod(std::move(cf));
+        // Wrap the PyCFunction directly. From Python 3.13, a classmethod does not unwrap
+        // an instancemethod when it binds.
+        attr(std::move(cf_name))
+            = classmethod(reinterpret_borrow<object>(detail::get_function(cf)));
         return *this;
     }
 

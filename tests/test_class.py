@@ -144,6 +144,16 @@ def test_overload_with_classmethod_subclass():
     assert m.MyBase.custom_classmethod(41) == 42
 
 
+def test_bound_classmethod_is_cpp_function():
+    assert m.is_cpp_function(m.MyBase.stateless_classmethod)
+    assert m.call_with_my_derived(
+        m.MyBase.__dict__["stateless_classmethod"].__func__
+    ) is (m.MyDerived)
+    # The stateless shortcut in functional.h must not drop the bound class.
+    with pytest.raises(TypeError):
+        m.call_with_my_derived(m.MyBase.stateless_classmethod)
+
+
 def test_classmethod_override_with_other_method_kinds():
     assert m.MyDerived.make().instance_override(41) == 42
     assert m.MyDerived.static_override(41) == 43

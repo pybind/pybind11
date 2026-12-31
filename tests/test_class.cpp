@@ -14,6 +14,7 @@
 #    include <aligned_new>
 #endif
 
+#include <pybind11/functional.h>
 #include <pybind11/stl.h>
 
 #include "constructor_stats.h"
@@ -428,7 +429,13 @@ TEST_SUBMODULE(class_, m) {
         .def_classmethod("describe", [](const py::type &, int) { return "base int"; })
         .def_classmethod("instance_override", [](const py::type &cls) { return cls; })
         .def_classmethod("static_override", [](const py::type &cls) { return cls; })
-        .def_classmethod("custom_classmethod", [](const py::type &cls) { return cls; });
+        .def_classmethod("custom_classmethod", [](const py::type &cls) { return cls; })
+        // test_bound_classmethod_is_cpp_function
+        .def_classmethod("stateless_classmethod", +[](const py::type &cls) { return cls; });
+    m.def("is_cpp_function", [](const py::function &f) { return f.is_cpp_function(); });
+    m.def("call_with_my_derived", [](const std::function<py::type(const py::type &)> &f) {
+        return f(py::type::of<MyDerived>());
+    });
     m.def("add_custom_classmethod_overload", [my_base]() mutable {
         my_base.def_classmethod("custom_classmethod",
                                 [](const py::type &, int value) { return value + 1; });
