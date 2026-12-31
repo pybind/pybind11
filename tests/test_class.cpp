@@ -420,16 +420,26 @@ TEST_SUBMODULE(class_, m) {
         }
     };
 
-    py::class_<MyBase>(m, "MyBase")
+    auto my_base = py::class_<MyBase>(m, "MyBase");
+    my_base
         .def_static("make", &MyBase::make)
         // test_classmethod_overload_and_override
         .def_classmethod("describe", [](const py::type &) { return "base"; })
-        .def_classmethod("describe", [](const py::type &, int) { return "base int"; });
+        .def_classmethod("describe", [](const py::type &, int) { return "base int"; })
+        .def_classmethod("instance_override", [](const py::type &cls) { return cls; })
+        .def_classmethod("static_override", [](const py::type &cls) { return cls; })
+        .def_classmethod("custom_classmethod", [](const py::type &cls) { return cls; });
+    m.def("add_custom_classmethod_overload", [my_base]() mutable {
+        my_base.def_classmethod("custom_classmethod",
+                                [](const py::type &, int value) { return value + 1; });
+    });
 
     py::class_<MyDerived, MyBase>(m, "MyDerived")
         .def_static("make", &MyDerived::make)
         .def_static("make2", &MyDerived::make)
-        .def_classmethod("describe", [](const py::type &) { return "derived"; });
+        .def_classmethod("describe", [](const py::type &) { return "derived"; })
+        .def("instance_override", [](const MyDerived &, int value) { return value + 1; })
+        .def_static("static_override", [](int value) { return value + 2; });
 
     // test_implicit_conversion_life_support
     struct ConvertibleFromUserType {

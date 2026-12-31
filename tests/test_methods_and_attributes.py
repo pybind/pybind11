@@ -400,16 +400,25 @@ def test_no_mixed_overloads():
     # The instance method is still usable.
     assert m.ExampleMandA().overload_mixed3(1, 2) == "(int, int)"
 
-    for add in (
-        m.ExampleMandA.add_mixed_overloads4,
-        m.ExampleMandA.add_mixed_overloads5,
+    for add, kind in (
+        (m.ExampleMandA.add_mixed_overloads4, "instance"),
+        (m.ExampleMandA.add_mixed_overloads5, "static"),
     ):
-        with pytest.raises(
-            RuntimeError, match="Cannot overload existing non-function object"
-        ):
-            add()
-    assert m.ExampleMandA.overload_mixed4() == "cls"
-    assert m.ExampleMandA.overload_mixed5() == "cls"
+        for prefix in ("", "_"):
+            name = f"{prefix}overload_class_and_{kind}"
+            with pytest.raises(
+                RuntimeError,
+                match=f"overloading a method with both class and {kind} methods is not supported",
+            ):
+                add(name)
+            assert getattr(m.ExampleMandA, name)() == "cls"
+
+    with pytest.raises(
+        RuntimeError,
+        match="overloading a method with both class and static methods is not supported",
+    ):
+        m.ExampleMandA.add_mixed_overloads6()
+    assert m.ExampleMandA.overload_mixed6() == "static"
 
 
 @pytest.mark.parametrize("access", ["ro", "rw", "static_ro", "static_rw"])

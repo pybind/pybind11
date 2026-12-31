@@ -430,26 +430,32 @@ TEST_SUBMODULE(methods_and_attributes, m) {
                                              [](const py::type &) { return py::str("cls"); });
                     })
         .def_static("add_mixed_overloads4",
-                    []() {
+                    [](const char *name) {
                         auto emna = py::reinterpret_borrow<py::class_<ExampleMandA>>(
                             py::module_::import("pybind11_tests.methods_and_attributes")
                                 .attr("ExampleMandA"));
-                        emna.def_classmethod("overload_mixed4",
-                                             [](const py::type &) { return py::str("cls"); })
-                            .def("overload_mixed4",
+                        emna.def_classmethod(name, [](const py::type &) { return "cls"; })
+                            .def(name,
                                  static_cast<py::str (ExampleMandA::*)(int, int)>(
                                      &ExampleMandA::overloaded));
                     })
         .def_static("add_mixed_overloads5",
+                    [](const char *name) {
+                        auto emna = py::reinterpret_borrow<py::class_<ExampleMandA>>(
+                            py::module_::import("pybind11_tests.methods_and_attributes")
+                                .attr("ExampleMandA"));
+                        emna.def_classmethod(name, [](const py::type &) { return "cls"; })
+                            .def_static(
+                                name, static_cast<py::str (*)(float)>(&ExampleMandA::overloaded));
+                    })
+        .def_static("add_mixed_overloads6",
                     []() {
                         auto emna = py::reinterpret_borrow<py::class_<ExampleMandA>>(
                             py::module_::import("pybind11_tests.methods_and_attributes")
                                 .attr("ExampleMandA"));
-                        emna.def_classmethod("overload_mixed5",
-                                             [](const py::type &) { return py::str("cls"); })
-                            .def_static(
-                                "overload_mixed5",
-                                static_cast<py::str (*)(float)>(&ExampleMandA::overloaded));
+                        emna.def_static("overload_mixed6", []() { return "static"; })
+                            .def_classmethod("overload_mixed6",
+                                             [](const py::type &) { return "cls"; });
                     })
         .def("__str__", &ExampleMandA::toString, py::pos_only())
         .def_readwrite("value", &ExampleMandA::value);

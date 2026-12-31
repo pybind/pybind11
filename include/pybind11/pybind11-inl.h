@@ -314,25 +314,55 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
     cl.attr("__reduce_ex__") = descriptor;
 }
 
-PYBIND11_INLINE object classmethod_sibling(handle cls, const char *name_) {
+PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind kind) {
     object existing = getattr(cls, name_, none());
-    // getattr binds an existing classmethod; the overload chain needs the function.
     handle func = get_function(existing);
-    const bool is_bound = !func.is(existing) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr());
-    if (!is_bound && PyCFunction_Check(func.ptr())) {
-        // function_record::is_method is also set for classmethods, so initialize_generic
-        // cannot detect an instance method in the overload chain.
+    bool existing_is_classmethod = false;
+    if (!func.is(existing) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        // getattr binds classmethods. Check the raw descriptor to distinguish them from
+        // other bound methods, such as those supplied by a metaclass.
+        auto *cls_type = reinterpret_cast<PyTypeObject *>(cls.ptr());
+        str name_obj(name_);
+#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
+        auto descriptor = reinterpret_steal<object>(_PyType_LookupRef(cls_type, name_obj.ptr()));
+#else
+        auto descriptor = type_lookup(cls_type, name_obj);
+#endif
+        if (descriptor && PyClassMethod_Check(descriptor.ptr())) {
+            // The bound method can itself wrap a pybind11 instance-method wrapper.
+            func = get_function(func);
+            existing_is_classmethod = true;
+        }
+    }
+
+    const bool is_classmethod = kind == method_kind::class_;
+    if (!is_classmethod && !existing_is_classmethod) {
+        return existing;
+    }
+
+    if (is_classmethod != existing_is_classmethod && func && PyCFunction_Check(func.ptr())) {
+        // Both instance methods and classmethods set function_record::is_method.
+        // Only reject mixing in one class. initialize_generic starts a new chain for
+        // functions declared on a different class.
         auto *self = PYBIND11_PYCFUNCTION_GET_SELF(func.ptr());
         auto *rec = self != nullptr ? function_record_ptr_from_PyObject(self) : nullptr;
-        if (rec != nullptr && rec->is_method && rec->scope.is(cls)) {
+        if (rec != nullptr && rec->scope.is(cls)) {
+            const bool other_is_static
+                = is_classmethod ? !rec->is_method : kind == method_kind::static_;
             pybind11_fail(
-                "overloading a method with both class and instance methods is not supported; "
+                std::string("overloading a method with both class and ")
+                + (other_is_static ? "static" : "instance")
+                + " methods is not supported; "
 #if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)
-                "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more "
-                "details"
+                  "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more "
+                  "details"
 #else
-                "error while attempting to bind class method "
-                + std::string(pybind11::str(cls.attr("__name__"))) + "." + std::string(name_)
+                  "error while attempting to bind "
+                + (kind == method_kind::class_    ? "class"
+                   : kind == method_kind::static_ ? "static"
+                                                  : "instance")
+                + " method " + std::string(pybind11::str(cls.attr("__name__"))) + "."
+                + std::string(name_)
 #endif
             );
         }

@@ -133,6 +133,24 @@ def test_classmethod_overload_and_override():
     assert m.MyBase.describe() == "base"
 
 
+def test_overload_with_classmethod_subclass():
+    class CustomClassMethod(classmethod):
+        pass
+
+    descriptor = m.MyBase.__dict__["custom_classmethod"]
+    m.MyBase.custom_classmethod = CustomClassMethod(descriptor.__func__)
+    m.add_custom_classmethod_overload()
+    assert m.MyBase.custom_classmethod() is m.MyBase
+    assert m.MyBase.custom_classmethod(41) == 42
+
+
+def test_classmethod_override_with_other_method_kinds():
+    assert m.MyDerived.make().instance_override(41) == 42
+    assert m.MyDerived.static_override(41) == 43
+    assert m.MyBase.instance_override() is m.MyBase
+    assert m.MyBase.static_override() is m.MyBase
+
+
 def test_type():
     assert m.check_type(1) == m.DerivedClass1
     with pytest.raises(RuntimeError) as execinfo:
