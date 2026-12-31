@@ -15,6 +15,8 @@
 #include "pybind11_tests.h"
 
 #include <algorithm>
+#include <atomic>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -132,6 +134,34 @@ py::list test_random_access_iterator(const PythonType &x) {
 
     return checks;
 }
+
+// Dereference is only valid inside the call_guard; operator& is not usable.
+struct GuardedIterator {
+    struct Guard {
+        Guard() { active() = true; }
+        ~Guard() { active() = false; }
+        Guard(const Guard &) = delete;
+        Guard &operator=(const Guard &) = delete;
+        static bool &active() {
+            static bool value = false;
+            return value;
+        }
+    };
+
+    int value;
+    int operator*() const {
+        if (!Guard::active()) {
+            throw std::runtime_error("dereference outside the call_guard");
+        }
+        return value;
+    }
+    GuardedIterator &operator++() {
+        ++value;
+        return *this;
+    }
+    bool operator==(const GuardedIterator &other) const { return value == other.value; }
+    void operator&() const = delete;
+};
 
 TEST_SUBMODULE(sequences_and_iterators, m) {
     // test_sliceable
@@ -578,6 +608,19 @@ TEST_SUBMODULE(sequences_and_iterators, m) {
           []() { return py::make_iterator<py::return_value_policy::copy>(list); });
     m.def("make_iterator_2",
           []() { return py::make_iterator<py::return_value_policy::automatic>(list); });
+
+    // test_iterator_end_no_cpp_exception
+    static std::atomic<int> translations{0};
+    py::register_local_exception_translator([](std::exception_ptr p) {
+        ++translations;
+        std::rethrow_exception(p);
+    });
+    m.def("exception_translations", []() { return translations.load(); });
+
+    m.def("make_iterator_guarded", []() {
+        return py::make_iterator(
+            GuardedIterator{0}, GuardedIterator{3}, py::call_guard<GuardedIterator::Guard>());
+    });
 
     // test_iterator on c arrays
     // #4100: ensure lvalue required as increment operand
