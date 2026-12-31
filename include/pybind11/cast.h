@@ -1009,8 +1009,8 @@ public:
     using base::cast;
     using base::typeinfo;
     using base::value;
-	
-	static constexpr auto name = base::name + const_name(" | None");
+
+    static constexpr auto name = base::name + const_name(" | None");
 
     bool load(handle src, bool convert) {
         if (base::template load_impl<copyable_holder_caster<type, std::shared_ptr<type>>>(
@@ -1242,8 +1242,8 @@ public:
     using base::cast;
     using base::typeinfo;
     using base::value;
-	
-	static constexpr auto name = base::name + const_name(" | None");
+
+    static constexpr auto name = base::name + const_name(" | None");
 
     static handle
     cast(std::unique_ptr<type, deleter> &&src, return_value_policy policy, handle parent) {
