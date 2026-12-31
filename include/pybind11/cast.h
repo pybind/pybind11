@@ -1009,6 +1009,8 @@ public:
     using base::cast;
     using base::typeinfo;
     using base::value;
+	
+	static constexpr auto name = base::name + const_name(" | None");
 
     bool load(handle src, bool convert) {
         if (base::template load_impl<copyable_holder_caster<type, std::shared_ptr<type>>>(
@@ -1157,11 +1159,7 @@ protected:
 
 /// Specialize for the common std::shared_ptr, so users don't need to
 template <typename T>
-class type_caster<std::shared_ptr<T>> : public copyable_holder_caster<T, std::shared_ptr<T>> {
-public:
-    static constexpr auto name
-        = copyable_holder_caster<T, std::shared_ptr<T>>::name + const_name(" | None");
-};
+class type_caster<std::shared_ptr<T>> : public copyable_holder_caster<T, std::shared_ptr<T>> {};
 
 PYBIND11_NAMESPACE_END(detail)
 
@@ -1244,6 +1242,8 @@ public:
     using base::cast;
     using base::typeinfo;
     using base::value;
+	
+	static constexpr auto name = base::name + const_name(" | None");
 
     static handle
     cast(std::unique_ptr<type, deleter> &&src, return_value_policy policy, handle parent) {
@@ -1363,12 +1363,7 @@ public:
 
 template <typename type, typename deleter>
 class type_caster<std::unique_ptr<type, deleter>>
-    : public move_only_holder_caster<type, std::unique_ptr<type, deleter>> {
-public:
-    static constexpr auto name
-        = move_only_holder_caster<type, std::unique_ptr<type, deleter>>::name
-          + const_name(" | None");
-};
+    : public move_only_holder_caster<type, std::unique_ptr<type, deleter>> {};
 
 template <typename type, typename holder_type>
 using type_caster_holder = conditional_t<is_copy_constructible<holder_type>::value,
