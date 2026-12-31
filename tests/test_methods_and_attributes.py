@@ -359,7 +359,8 @@ def test_custom_static_property_assignment_with_dynamic_class(spoof):
     def fset(_cls, value):
         calls.append(value)
 
-    descr = static_prop_type(fget, fset)
+    # Pass an explicit doc string: Python < 3.12 pybind11_static_property has no __dict__.
+    descr = static_prop_type(fget, fset, None, "")
 
     class Sub(m.TestProperties):
         dyn = descr
@@ -389,10 +390,10 @@ def test_custom_static_property_replacement(use_subclass):
         calls.append(("new", value))
 
     class Sub(m.TestProperties):
-        dyn = static_prop_type(fget, old_fset)
+        dyn = static_prop_type(fget, old_fset, None, "")
 
     replacement_type = StaticPropertySubclass if use_subclass else static_prop_type
-    replacement = replacement_type(fget, new_fset)
+    replacement = replacement_type(fget, new_fset, None, "")
     Sub.dyn = replacement
     assert not calls
     assert Sub.__dict__["dyn"] is replacement
