@@ -149,6 +149,23 @@ def test_unique_ptr_roundtrip():
         id_orig = id_rtrn
 
 
+def test_unique_ptr_roundtrip_none():
+    obj = m.unique_ptr_roundtrip(None)
+    assert obj is None
+
+
+def test_shared_ptr_roundtrip():
+    obj1 = m.atyp("obj")
+    obj2 = m.args_shared_ptr(obj1)
+    assert obj1 is obj2
+
+
+def test_shared_ptr_roundtrip_none():
+    obj1 = None
+    obj2 = m.args_shared_ptr(obj1)
+    assert obj2 is None
+
+
 def test_pass_unique_ptr_cref():
     obj = m.atyp("ctor_arg")
     assert re.match("ctor_arg(_MvCtor)*_MvCtor", m.get_mtxt(obj))
@@ -212,19 +229,19 @@ def test_py_type_handle_of_atyp():
 def test_function_signatures(doc):
     assert (
         doc(m.args_shared_ptr)
-        == "args_shared_ptr(arg0: m.class_sh_basic.atyp) -> m.class_sh_basic.atyp"
+        == "args_shared_ptr(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
     )
     assert (
         doc(m.args_shared_ptr_const)
-        == "args_shared_ptr_const(arg0: m.class_sh_basic.atyp) -> m.class_sh_basic.atyp"
+        == "args_shared_ptr_const(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
     )
     assert (
         doc(m.args_unique_ptr)
-        == "args_unique_ptr(arg0: m.class_sh_basic.atyp) -> m.class_sh_basic.atyp"
+        == "args_unique_ptr(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
     )
     assert (
         doc(m.args_unique_ptr_const)
-        == "args_unique_ptr_const(arg0: m.class_sh_basic.atyp) -> m.class_sh_basic.atyp"
+        == "args_unique_ptr_const(arg0: m.class_sh_basic.atyp | None) -> m.class_sh_basic.atyp | None"
     )
 
 

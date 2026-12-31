@@ -468,6 +468,11 @@ struct ThrowingPath {
 };
 #endif
 
+struct VecSmartPtrElem {
+    explicit VecSmartPtrElem(int v) : value(v) {}
+    int value;
+};
+
 TEST_SUBMODULE(stl, m) {
     // test_vector
     m.def("cast_vector", []() { return std::vector<int>{1}; });
@@ -656,6 +661,15 @@ TEST_SUBMODULE(stl, m) {
         v.emplace_back(new UserType{42});
         return v;
     });
+
+    py::classh<VecSmartPtrElem>(m, "VecSmartPtrElem")
+        .def(py::init<int>())
+        .def_readonly("value", &VecSmartPtrElem::value);
+    m.def("roundtrip_elem_vector", [](std::vector<VecSmartPtrElem> v) { return v; });
+    m.def("roundtrip_shared_ptr_vector",
+          [](std::vector<std::shared_ptr<VecSmartPtrElem>> v) { return v; });
+    m.def("roundtrip_unique_ptr_vector",
+          [](std::vector<std::unique_ptr<VecSmartPtrElem>> v) { return v; });
 
     pybind11::enum_<EnumType>(m, "EnumType")
         .value("kSet", EnumType::kSet)
