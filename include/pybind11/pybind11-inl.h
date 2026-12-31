@@ -316,11 +316,14 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
 
 PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind kind) {
     object existing = getattr(cls, name_, none());
-    handle func = get_function(existing);
+    if (existing.is_none()) {
+        return existing;
+    }
+
     bool existing_is_classmethod = false;
-    if (!func.is(existing) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
-        // getattr binds classmethods. Check the raw descriptor to distinguish them from
-        // other bound methods, such as those supplied by a metaclass.
+    if (!PyCFunction_Check(existing.ptr()) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        // Inspect the raw descriptor here. A bound-method check under the stable ABI would
+        // initialize types.MethodType even while registering an ordinary method.
         auto *cls_type = reinterpret_cast<PyTypeObject *>(cls.ptr());
         str name_obj(name_);
 #if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
@@ -328,9 +331,8 @@ PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind
 #else
         auto descriptor = type_lookup(cls_type, name_obj);
 #endif
-        if (descriptor && PyClassMethod_Check(descriptor.ptr())) {
-            // The bound method can itself wrap a pybind11 instance-method wrapper.
-            func = get_function(func);
+        if (descriptor && !descriptor.is(existing) && PyClassMethod_Check(descriptor.ptr())) {
+            existing = reinterpret_borrow<object>(descriptor).attr("__func__");
             existing_is_classmethod = true;
         }
     }
@@ -338,6 +340,11 @@ PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind
     const bool is_classmethod = kind == method_kind::class_;
     if (!is_classmethod && !existing_is_classmethod) {
         return existing;
+    }
+
+    handle func = existing;
+    if (PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        func = PYBIND11_INSTANCE_METHOD_GET_FUNCTION(existing.ptr());
     }
 
     if (is_classmethod != existing_is_classmethod && func && PyCFunction_Check(func.ptr())) {
