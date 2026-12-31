@@ -16,6 +16,7 @@
 
 #include "pytypes.h"
 
+#include <initializer_list>
 #include <string>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
@@ -253,6 +254,23 @@ PYBIND11_INLINE void raise_from(error_already_set &err, PyObject *type, const ch
     err.restore();
     raise_from(type, message);
 }
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
+PYBIND11_INLINE void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected) {
+    if (PyErr_Occurred() == nullptr) {
+        return;
+    }
+    for (PyObject *exc_type : expected) {
+        if (PyErr_ExceptionMatches(exc_type) != 0) {
+            PyErr_Clear();
+            return;
+        }
+    }
+    throw error_already_set();
+}
+
+PYBIND11_NAMESPACE_END(detail)
 
 /// @cond DUPLICATE
 PYBIND11_INLINE memoryview memoryview::from_buffer(void *ptr,

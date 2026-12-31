@@ -63,31 +63,16 @@ public:
         return nullptr;
     }
 
-    // Treat TypeError and ValueError as conversion failures, so that
-    // overload resolution can still try other signatures (for example,
-    // PyOS_FSPath raises TypeError for objects that are not path-like, and
-    // the FS converters raise ValueError for embedded null bytes).
-    // Propagate every other exception: __fspath__ is user code, and errors
-    // it raises (including KeyboardInterrupt) must not be swallowed and
-    // replaced with a generic "incompatible function arguments" TypeError.
-    static void clear_likely_path_conversion_error() {
-        if (PyErr_Occurred() == nullptr) {
-            return;
-        }
-        if (PyErr_ExceptionMatches(PyExc_TypeError) == 0
-            && PyErr_ExceptionMatches(PyExc_ValueError) == 0) {
-            throw error_already_set();
-        }
-        PyErr_Clear();
-    }
-
     bool load(handle handle, bool) {
         // PyUnicode_FSConverter and PyUnicode_FSDecoder normally take care of
         // calling PyOS_FSPath themselves, but that's broken on PyPy (PyPy
         // issue #3168) so we do it ourselves instead.
         auto buf = reinterpret_steal<object>(PyOS_FSPath(handle.ptr()));
         if (!buf) {
-            clear_likely_path_conversion_error();
+            // TypeError and ValueError are conversion failures (not path-like, embedded
+            // null bytes), so other overloads can be tried. Propagate everything else:
+            // __fspath__ is user code and can raise any error, including KeyboardInterrupt.
+            clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError});
             return false;
         }
         PyObject *native_ptr = nullptr;
@@ -116,7 +101,7 @@ public:
             }
         }
         if (PyErr_Occurred()) {
-            clear_likely_path_conversion_error();
+            clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError});
             return false;
         }
         return true;
