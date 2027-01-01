@@ -1903,9 +1903,8 @@ PYBIND11_INLINE module_ module_::create_extension_module(const char *name,
         PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
 #    endif
     }
-    // TODO: Should be reinterpret_steal for Python 3, but Python also steals it again when
+    // TODO: Should be reinterpret_steal, but Python also steals it again when
     //       returned from PyInit_...
-    //       For Python 2, reinterpret_borrow was correct.
     return reinterpret_borrow<module_>(m);
 }
 #endif

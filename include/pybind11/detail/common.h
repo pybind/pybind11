@@ -411,12 +411,8 @@
 //             pybind11::bytes.
 // If UNDEFINED, pybind11::str can only hold PyUnicodeObject, and
 //               pybind11::isinstance<str>() is true only for pybind11::str.
-//               However, for Python 2 only (!), the pybind11::str caster
-//               implicitly decoded bytes to PyUnicodeObject. This was to ease
-//               the transition from the legacy behavior to the non-permissive
-//               behavior.
 
-/// Compatibility macros for Python 2 / Python 3 versions TODO: remove
+// Instance method access for the full and limited Python APIs.
 #if !defined(Py_LIMITED_API)
 #    define PYBIND11_INSTANCE_METHOD_NEW(ptr, class_) PyInstanceMethod_New(ptr)
 #    define PYBIND11_INSTANCE_METHOD_CHECK PyInstanceMethod_Check
@@ -426,13 +422,7 @@
 #    define PYBIND11_INSTANCE_METHOD_CHECK ::pybind11::detail::is_instancemethod
 #    define PYBIND11_INSTANCE_METHOD_GET_FUNCTION ::pybind11::detail::instancemethod_function
 #endif
-#define PYBIND11_BYTES_CHECK PyBytes_Check
-#define PYBIND11_BYTES_FROM_STRING PyBytes_FromString
-#define PYBIND11_BYTES_FROM_STRING_AND_SIZE PyBytes_FromStringAndSize
-#define PYBIND11_BYTES_AS_STRING_AND_SIZE PyBytes_AsStringAndSize
-#define PYBIND11_BYTES_AS_STRING PyBytes_AsString
-#define PYBIND11_BYTES_SIZE PyBytes_Size
-#define PYBIND11_LONG_CHECK(o) PyLong_Check(o)
+
 // In PyPy 7.3.3, `PyIndex_Check` is implemented by calling `__index__`,
 // while CPython only considers the existence of `nb_index`/`__index__`.
 #if !defined(PYPY_VERSION)
@@ -440,6 +430,16 @@
 #else
 #    define PYBIND11_INDEX_CHECK(o) hasattr(o, "__index__")
 #endif
+
+// Legacy Python 2 compatibility aliases deprecated in 3.2, with removal
+// targeted for 4.0. Kept for downstream bindings. See docs/advanced/deprecated.rst.
+#define PYBIND11_BYTES_CHECK PyBytes_Check
+#define PYBIND11_BYTES_FROM_STRING PyBytes_FromString
+#define PYBIND11_BYTES_FROM_STRING_AND_SIZE PyBytes_FromStringAndSize
+#define PYBIND11_BYTES_AS_STRING_AND_SIZE PyBytes_AsStringAndSize
+#define PYBIND11_BYTES_AS_STRING PyBytes_AsString
+#define PYBIND11_BYTES_SIZE PyBytes_Size
+#define PYBIND11_LONG_CHECK(o) PyLong_Check(o)
 #define PYBIND11_LONG_AS_LONGLONG(o) PyLong_AsLongLong(o)
 #define PYBIND11_LONG_FROM_SIGNED(o) PyLong_FromSsize_t((ssize_t) (o))
 #define PYBIND11_LONG_FROM_UNSIGNED(o) PyLong_FromSize_t((size_t) (o))
@@ -451,6 +451,7 @@
 #define PYBIND11_BOOL_ATTR "__bool__"
 #define PYBIND11_NB_BOOL(ptr) ((ptr)->nb_bool)
 #define PYBIND11_BUILTINS_MODULE "builtins"
+
 // Providing a separate declaration to make Clang's -Wmissing-prototypes happy.
 // See comment for PYBIND11_MODULE below for why this is marked "maybe unused".
 #define PYBIND11_PLUGIN_DECL(name)                                                                \
