@@ -431,7 +431,8 @@
 #    define PYBIND11_INDEX_CHECK(o) hasattr(o, "__index__")
 #endif
 
-// Legacy Python compatibility aliases retained for downstream bindings.
+// Legacy Python 2 compatibility aliases deprecated in 3.2, with removal
+// targeted for 4.0. Kept for downstream bindings. See docs/advanced/deprecated.rst.
 #define PYBIND11_BYTES_CHECK PyBytes_Check
 #define PYBIND11_BYTES_FROM_STRING PyBytes_FromString
 #define PYBIND11_BYTES_FROM_STRING_AND_SIZE PyBytes_FromStringAndSize

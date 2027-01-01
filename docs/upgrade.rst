@@ -20,6 +20,10 @@ GIL remains supported.
 :ref:`local caster specialization <cpp17_container_casters>` if your C++ API
 still uses ``std::experimental::optional``.
 
+The legacy Python 2 compatibility macros, including the ``PYBIND11_BYTES_*``
+aliases, are deprecated in pybind11 3.2. They remain available in 3.x, with
+removal targeted for 4.0. See :ref:`deprecated_python2_macros` for replacements.
+
 .. _upgrade-guide-3.0:
 
 v3.0
