@@ -382,13 +382,9 @@ PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind
         // initialize types.MethodType even while registering an ordinary method.
         auto *cls_type = reinterpret_cast<PyTypeObject *>(cls.ptr());
         str name_obj(name_);
-#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
-        auto descriptor = reinterpret_steal<object>(_PyType_LookupRef(cls_type, name_obj.ptr()));
-#else
-        auto descriptor = type_lookup(cls_type, name_obj);
-#endif
+        object descriptor = type_lookup(cls_type, name_obj);
         if (descriptor && !descriptor.is(existing) && PyClassMethod_Check(descriptor.ptr())) {
-            existing = reinterpret_borrow<object>(descriptor).attr("__func__");
+            existing = descriptor.attr("__func__");
             existing_is_classmethod = true;
         }
     }
