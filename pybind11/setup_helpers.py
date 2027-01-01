@@ -435,7 +435,7 @@ def intree_extensions(
         for prefix, parent in package_dir.items():
             try:
                 relpath = Path(path).relative_to(parent)
-            except ValueError:  # noqa: PERF203
+            except ValueError:
                 continue
             if ".." in relpath.parts:
                 continue
