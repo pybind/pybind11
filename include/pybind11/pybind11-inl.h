@@ -1256,8 +1256,20 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         // The holder constructor can run user code, so its exceptions need translation too.
         if (overloads->is_constructor && result && result.ptr() != PYBIND11_TRY_NEXT_OVERLOAD
             && !self_value_and_holder.holder_constructed()) {
-            auto *pi = get_instance(parent.ptr());
-            self_value_and_holder.type->init_instance(pi, nullptr);
+            auto &v_h = self_value_and_holder;
+            try {
+                v_h.type->init_instance(v_h.inst, nullptr);
+            } catch (...) {
+                // Like std::shared_ptr, a holder owns the pointer even if its constructor throws.
+                // Forget the value, so that it is not freed again with the Python instance.
+                if (v_h.instance_registered()) {
+                    deregister_instance(v_h.inst, v_h.value_ptr(), v_h.type);
+                    v_h.set_instance_registered(false);
+                }
+                v_h.value_ptr() = nullptr;
+                result.dec_ref();
+                throw;
+            }
         }
     } catch (error_already_set &e) {
         e.restore();

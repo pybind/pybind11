@@ -440,7 +440,7 @@ def test_holder_ctor_calls_python_override():
     assert calls == ["retain"]
 
 
-def test_holder_ctor_throws():
+def test_holder_ctor_throws_in_python_override():
     class PyRaises(m.RetainNotifier):
         def on_retain(self):
             raise ValueError("on_retain failed")
@@ -449,10 +449,16 @@ def test_holder_ctor_throws():
         PyRaises()
 
 
-def test_holder_ctor_throws_in_old_style_init():
-    obj = m.RejectsNegative.__new__(m.RejectsNegative)
-    with pytest.raises(RuntimeError, match="negative value"):
-        obj.__init__(-1)
-    # The failed value is freed and deregistered, so __init__ can run again.
-    obj.__init__(1)
-    assert obj.value() == 1
+@pytest.mark.parametrize("cls", [m.HolderMayThrow, m.HolderMayThrowOldStyle])
+def test_holder_ctor_throws(cls):
+    with pytest.raises(RuntimeError, match="holder failed"):
+        cls(True)
+
+    # The failure leaves the instance uninitialized, so `__init__` can run again.
+    obj = cls.__new__(cls)
+    with pytest.raises(RuntimeError, match="holder failed"):
+        obj.__init__(True)
+    with pytest.raises(ValueError, match="Python instance is uninitialized"):
+        _ = obj.fail
+    obj.__init__(False)
+    assert obj.fail is False

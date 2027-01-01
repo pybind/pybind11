@@ -466,34 +466,43 @@ class notifying_intrusive_ptr {
     T *ptr_;
 
 public:
-    explicit notifying_intrusive_ptr(T *p) : ptr_(p) { ptr_->add_ref(); }
-    notifying_intrusive_ptr(const notifying_intrusive_ptr &other)
-        : notifying_intrusive_ptr(other.ptr_) {}
+    explicit notifying_intrusive_ptr(T *p) : ptr_(p) {
+        try {
+            ptr_->add_ref();
+        } catch (...) {
+            delete p;
+            throw;
+        }
+    }
+    notifying_intrusive_ptr(const notifying_intrusive_ptr &other) : ptr_(other.ptr_) {
+        ptr_->add_ref();
+    }
     notifying_intrusive_ptr &operator=(const notifying_intrusive_ptr &) = delete;
     ~notifying_intrusive_ptr() { ptr_->release(); }
     T *get() const { return ptr_; }
 };
 
-// test_holder_ctor_throws_in_old_style_init
-class RejectsNegative {
-public:
-    explicit RejectsNegative(int value) : value_(value) {}
-    void add_ref() {
-        if (value_ < 0) {
-            throw std::runtime_error("negative value");
-        }
-        ++ref_count_;
-    }
-    void release() {
-        if (--ref_count_ == 0) {
-            delete this;
-        }
-    }
-    int value() const { return value_; }
+// test_holder_ctor_throws
+struct HolderMayThrow {
+    explicit HolderMayThrow(bool fail) : fail(fail) {}
+    bool fail;
+};
+struct HolderMayThrowOldStyle : HolderMayThrow {
+    using HolderMayThrow::HolderMayThrow;
+};
 
-private:
-    int value_;
-    int ref_count_ = 0;
+// Like std::shared_ptr, this owns the pointer even if the constructor throws.
+template <typename T>
+class throwing_unique_ptr {
+    std::unique_ptr<T> ptr_;
+
+public:
+    explicit throwing_unique_ptr(T *p) : ptr_(p) {
+        if (p->fail) {
+            throw std::runtime_error("holder failed");
+        }
+    }
+    T *get() const { return ptr_.get(); }
 };
 
 } // namespace
@@ -525,6 +534,7 @@ PYBIND11_DECLARE_HOLDER_TYPE(T, custom_unique_ptr<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_with_addressof_operator<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, unique_ptr_with_addressof_operator<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, notifying_intrusive_ptr<T>, true)
+PYBIND11_DECLARE_HOLDER_TYPE(T, throwing_unique_ptr<T>, )
 
 namespace holder_caster_traits_test {
 struct example_base {};
@@ -845,15 +855,19 @@ TEST_SUBMODULE(smart_ptr, m) {
         m, "RetainNotifier")
         .def(py::init<>());
 
-    // test_holder_ctor_throws_in_old_style_init
-    py::class_<RejectsNegative, notifying_intrusive_ptr<RejectsNegative>> rejects_negative(
-        m, "RejectsNegative");
-    ignoreOldStyleInitWarnings([&rejects_negative]() {
-        rejects_negative.def("__init__", [](RejectsNegative &self, int value) {
-            new (&self) RejectsNegative(value);
+    // test_holder_ctor_throws
+    py::class_<HolderMayThrow, throwing_unique_ptr<HolderMayThrow>>(m, "HolderMayThrow")
+        .def(py::init<bool>())
+        .def_readonly("fail", &HolderMayThrow::fail);
+    py::class_<HolderMayThrowOldStyle, throwing_unique_ptr<HolderMayThrowOldStyle>> old_style(
+        m, "HolderMayThrowOldStyle");
+    ignoreOldStyleInitWarnings([&old_style]() {
+        old_style.def("__init__", [](HolderMayThrowOldStyle &self, bool fail) {
+            new (&self) HolderMayThrowOldStyle(fail);
         });
     });
-    rejects_negative.def("value", &RejectsNegative::value);
+    old_style.def_property_readonly("fail",
+                                    [](const HolderMayThrowOldStyle &self) { return self.fail; });
 
     // test_custom_holder_with_handle_bound_child
     py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");
