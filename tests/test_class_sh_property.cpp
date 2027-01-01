@@ -84,6 +84,9 @@ TEST_SUBMODULE(class_sh_property, m) {
 
         .def_readonly("m_valu_readonly", &Outer::m_valu)
         .def_readwrite("m_valu_readwrite", &Outer::m_valu)
+        // See gh-6421
+        .def_readonly("m_valu_readonly_copy", &Outer::m_valu, py::return_value_policy::copy)
+        .def_readwrite("m_valu_readwrite_copy", &Outer::m_valu, py::return_value_policy::copy)
 
         .def_readonly("m_mptr_readonly", &Outer::m_mptr)
         .def_readwrite("m_mptr_readwrite", &Outer::m_mptr)
