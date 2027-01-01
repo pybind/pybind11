@@ -43,23 +43,29 @@ def test_copy_policy_member_held_by_value():
     # See gh-6421: return_value_policy::copy must not alias the member,
     # even though the owner uses smart_holder.
     outer = m.Outer()
-    outer.m_valu_readwrite.num = 42
+    # Hold the aliasing wrapper alive: copy must not return it. On
+    # PyPy/GraalPy the wrapper also stays registered after the temporary
+    # is dropped, because GC is deferred.
+    alias = outer.m_valu_readwrite
+    alias.num = 42
 
     copied = outer.m_valu_readwrite_copy
+    assert copied is not alias
     assert copied.num == 42
     copied.num = 7
-    assert outer.m_valu_readwrite.num == 42
+    assert alias.num == 42
 
     copied_readonly = outer.m_valu_readonly_copy
+    assert copied_readonly is not alias
     assert copied_readonly.num == 42
     copied_readonly.num = 8
-    assert outer.m_valu_readwrite.num == 42
+    assert alias.num == 42
 
     # The setter still writes through to the member.
     replacement = m.Field()
     replacement.num = 9
     outer.m_valu_readwrite_copy = replacement
-    assert outer.m_valu_readwrite.num == 9
+    assert alias.num == 9
 
 
 @pytest.mark.parametrize("m_attr", ["m_shmp", "m_shcp"])
