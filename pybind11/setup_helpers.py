@@ -433,7 +433,14 @@ def intree_extensions(
 
     for path in paths:
         for prefix, parent in package_dir.items():
-            if path.startswith(parent):
+            parent_dir = parent.rstrip(os.sep) or "."
+            if parent_dir == ".":
+                is_child = not path.startswith(".." + os.sep) and path != ".."
+            else:
+                is_child = path == parent_dir or path.startswith(
+                    parent_dir + os.sep
+                )
+            if is_child:
                 relname, _ = os.path.splitext(os.path.relpath(path, parent))
                 qualified_name = relname.replace(os.path.sep, ".")
                 if prefix:

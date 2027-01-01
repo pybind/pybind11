@@ -357,3 +357,16 @@ def test_extension_does_not_modify_args(monkeypatch):
     assert link_args == ["-lfoo"]
     assert ext.extra_compile_args[-1] == "-DFOO"
     assert ext.extra_link_args[-1] == "-lfoo"
+
+
+def test_intree_extensions_package_dir_sibling_prefix():
+    from pybind11.setup_helpers import intree_extensions
+
+    with pytest.raises(ValueError, match="is not a child"):
+        intree_extensions(["src2/foo.cpp"], package_dir={"": "src"})
+
+    exts = intree_extensions(["src/foo.cpp"], package_dir={"": "src"})
+    assert exts[0].name == "foo"
+
+    exts = intree_extensions(["src/foo.cpp"], package_dir={"pkg": "src/"})
+    assert exts[0].name == "pkg.foo"
