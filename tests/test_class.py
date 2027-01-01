@@ -626,6 +626,15 @@ def test_mismatched_holder_python_base():
         m.mismatched_holder_python_base()
 
 
+def test_mismatched_smart_holder_python_base():
+    with pytest.raises(
+        RuntimeError,
+        match='generic_type: type "MismatchDerivedSmartHandle" uses py::smart_holder '
+        'as its holder type while its base ".*MismatchBaseSharedHandle" uses std::shared_ptr',
+    ):
+        m.mismatched_smart_holder_python_base()
+
+
 def test_override_static():
     """#511: problem with inheritance + overwritten def_static"""
     b = m.MyBase.make()

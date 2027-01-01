@@ -431,6 +431,17 @@ TEST_SUBMODULE(class_, m) {
             mod, "MismatchDerivedHandle", base);
     });
 
+    // test_mismatched_smart_holder_python_base
+    struct MismatchBaseSharedHandle {};
+    struct MismatchDerivedSmartHandle : MismatchBaseSharedHandle {};
+    m.def("mismatched_smart_holder_python_base", []() {
+        auto mod = py::module_::import("__main__");
+        auto base = py::class_<MismatchBaseSharedHandle, std::shared_ptr<MismatchBaseSharedHandle>>(
+            mod, "MismatchBaseSharedHandle");
+        py::class_<MismatchDerivedSmartHandle, py::smart_holder>(
+            mod, "MismatchDerivedSmartHandle", py::handle(base));
+    });
+
     // test_cast_unregistered_type
     struct Unregistered {};
     m.def("cast_unregistered_type", []() { py::cast(Unregistered{}); });
