@@ -1399,7 +1399,7 @@ public:
 
     template <typename Func, typename... Extra>
     class_ &def_classmethod(const char *name_, Func &&f, const Extra &...extra) {
-        static_assert(!std::is_member_function_pointer<Func>::value,
+        static_assert(!std::is_member_function_pointer<detail::remove_cvref_t<Func>>::value,
                       "def_classmethod(...) called with a non-static member function pointer");
         cpp_function cf(std::forward<Func>(f),
                         name(name_),
