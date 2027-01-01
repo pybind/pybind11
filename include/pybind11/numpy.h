@@ -280,6 +280,24 @@ struct npy_api_fn<int(PyObject *, ::_PyArray_Descr **), int(PyObject *, PyObject
     }
 };
 
+// NumPy's PyArray_Resize takes unnamed typedefs PyArray_Dims and NPY_ORDER, which cannot be
+// declared here without conflicting with <numpy/ndarraytypes.h>, and has no alternative C API.
+// Exempt only this call from Clang's indirect-call type checks.
+#if defined(__clang__) && defined(__has_attribute) && defined(__has_feature)
+#    if __has_attribute(no_sanitize)
+#        if __has_feature(kcfi)
+#            define PYBIND11_DETAIL_NO_SANITIZE_ICALL                                             \
+                __attribute__((no_sanitize("cfi-icall", "kcfi", "function")))
+#        else
+#            define PYBIND11_DETAIL_NO_SANITIZE_ICALL                                             \
+                __attribute__((no_sanitize("cfi-icall", "function")))
+#        endif
+#    endif
+#endif
+#ifndef PYBIND11_DETAIL_NO_SANITIZE_ICALL
+#    define PYBIND11_DETAIL_NO_SANITIZE_ICALL
+#endif
+
 struct npy_api {
     // If you change this code, please review `normalized_dtype_num` below.
     enum constants {
@@ -364,6 +382,11 @@ struct npy_api {
     }
     bool PyArrayDescr_Check_(PyObject *obj) const {
         return PyObject_TypeCheck(obj, PyArrayDescr_Type_) != 0;
+    }
+
+    PYBIND11_DETAIL_NO_SANITIZE_ICALL PyObject *
+    call_PyArray_Resize_(PyObject *obj, PyArray_Dims *dims, int refcheck, int order) const {
+        return PyArray_Resize_(obj, dims, refcheck, order);
     }
 
     unsigned int (*PyArray_GetNDArrayCFeatureVersion_)();
@@ -512,6 +535,8 @@ private:
         return api;
     }
 };
+
+#undef PYBIND11_DETAIL_NO_SANITIZE_ICALL
 
 template <typename T>
 struct is_complex : std::false_type {};
@@ -1436,7 +1461,7 @@ public:
                int(new_shape->size())};
         // try to resize, set ordering param to -1 cause it's not used anyway
         auto new_array = reinterpret_steal<object>(
-            detail::npy_api::get().PyArray_Resize_(m_ptr, &d, int(refcheck), -1));
+            detail::npy_api::get().call_PyArray_Resize_(m_ptr, &d, int(refcheck), -1));
         if (!new_array) {
             throw error_already_set();
         }
