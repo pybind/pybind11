@@ -576,6 +576,50 @@ jobs:
       - name: Python tests C++11
         run: cmake --build --preset testsvenv -t pytest
 
+  function-sanitizer:
+    name: Indirect call sanitizer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Check out the baseline for the first CI run
+      uses: actions/checkout@v7
+      with:
+        ref: 36239ea88555fd3919dfb6f5aa3ea5e0b83d6a98
+        path: function-sanitizer-baseline
+
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.14'
+
+    - name: Install NumPy
+      run: python -m pip install "numpy>=2,<3"
+
+    - name: Build function sanitizer fixture
+      id: build
+      run: |
+        read -ra python_includes <<< "$(python3-config --includes)"
+        read -ra python_ldflags <<< "$(python3-config --embed --ldflags)"
+        numpy_include=$(python -c 'import numpy; print(numpy.get_include())')
+        clang++-18 -std=c++17 -O1 -g -fsanitize=function -fno-sanitize-recover=function \
+          -I function-sanitizer-baseline/include -isystem "$numpy_include" "${python_includes[@]}" \
+          tests/function_sanitizer.cpp "${python_ldflags[@]}" \
+          -Wl,-rpath,"$(python3-config --prefix)/lib" -o "$RUNNER_TEMP/function-sanitizer"
+
+    - name: Check FASTCALL dispatcher
+      run: '"$RUNNER_TEMP/function-sanitizer" "$(command -v python)" dispatcher'
+
+    - name: Check NumPy dtype comparison
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: '"$RUNNER_TEMP/function-sanitizer" "$(command -v python)" numpy-equiv'
+
+    - name: Check NumPy dtype converter
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: '"$RUNNER_TEMP/function-sanitizer" "$(command -v python)" numpy-converter'
+
+
   # Testing on clang using the excellent silkeh clang docker images
   clang:
     if: github.event.pull_request.draft == false
