@@ -20,10 +20,6 @@ GIL remains supported.
 :ref:`local caster specialization <cpp17_container_casters>` if your C++ API
 still uses ``std::experimental::optional``.
 
-The internal compatibility macros for Python 2 and 3, such as
-``PYBIND11_BYTES_CHECK`` and ``PYBIND11_LONG_CHECK``, have been removed. If
-your bindings used them, call the corresponding Python C API directly.
-
 .. _upgrade-guide-3.0:
 
 v3.0

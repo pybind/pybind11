@@ -362,7 +362,8 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
         arg("self"),
         arg("protocol"),
         pos_only());
-    auto descriptor = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr()));
+    auto descriptor
+        = reinterpret_steal<object>(PYBIND11_INSTANCE_METHOD_NEW(func.ptr(), cl.ptr()));
     if (!descriptor) {
         throw error_already_set();
     }
@@ -910,7 +911,7 @@ PYBIND11_INLINE void cpp_function::initialize_generic(unique_function_record &&u
 
     if (rec->is_method) {
         PyObject *cfunc = m_ptr;
-        m_ptr = PYBIND11_INSTANCE_METHOD_NEW(m_ptr);
+        m_ptr = PYBIND11_INSTANCE_METHOD_NEW(m_ptr, rec->scope.ptr());
         if (!m_ptr) {
             pybind11_fail(
                 "cpp_function::cpp_function(): Could not allocate instance method object");
