@@ -738,6 +738,11 @@ that ignores it:
     py::class_<Foo>(m, "Foo")
         .def_property_readonly_static("foo", [](py::object /* self */) { return Foo(); });
 
+Assigning an ordinary value to a writable static property on the class calls
+its setter. Assigning another pybind11 static-property descriptor replaces the
+existing descriptor, including when the replacement is an instance of a
+subclass of the descriptor type.
+
 Operator overloading
 ====================
 
