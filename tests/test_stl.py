@@ -525,6 +525,27 @@ def test_fs_path():
 
 
 @pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
+def test_fs_path_fspath_errors_propagate():
+    # __fspath__ is user code: errors it raises must not be swallowed and
+    # replaced with a generic "incompatible function arguments" TypeError.
+    class RaisingPath:
+        def __init__(self, exc):
+            self.exc = exc
+
+        def __fspath__(self):
+            raise self.exc
+
+    with pytest.raises(RuntimeError, match="^boom$"):
+        m.parent_path(RaisingPath(RuntimeError("boom")))
+    with pytest.raises(KeyboardInterrupt):
+        m.parent_path(RaisingPath(KeyboardInterrupt()))
+    # Objects that are not path-like at all still fail conversion, so that
+    # overload resolution can try other signatures.
+    with pytest.raises(TypeError):
+        m.parent_path(123)
+
+
+@pytest.mark.skipif(not hasattr(m, "has_filesystem"), reason="no <filesystem>")
 @pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 @pytest.mark.parametrize(
     ("path_value", "wide"),

@@ -791,6 +791,14 @@ void raise_from(PyObject *type, const char *message);
 /// caused by the original error.
 void raise_from(error_already_set &err, PyObject *type, const char *message);
 
+PYBIND11_NAMESPACE_BEGIN(detail)
+
+// Clear the current Python error if it matches one of the expected exception types.
+// Throw error_already_set for any other error. Do nothing if no error is set.
+void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected);
+
+PYBIND11_NAMESPACE_END(detail)
+
 /** \defgroup python_builtins const_name
     Unless stated otherwise, the following C++ functions behave the same
     as their Python counterparts.

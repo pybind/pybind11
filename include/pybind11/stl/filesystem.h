@@ -69,7 +69,10 @@ public:
         // issue #3168) so we do it ourselves instead.
         auto buf = reinterpret_steal<object>(PyOS_FSPath(handle.ptr()));
         if (!buf) {
-            PyErr_Clear();
+            // TypeError and ValueError are conversion failures (not path-like, embedded
+            // null bytes), so other overloads can be tried. Propagate everything else:
+            // __fspath__ is user code and can raise any error, including KeyboardInterrupt.
+            clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError});
             return false;
         }
         PyObject *native_ptr = nullptr;
@@ -98,7 +101,7 @@ public:
             }
         }
         if (PyErr_Occurred()) {
-            PyErr_Clear();
+            clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError});
             return false;
         }
         return true;
