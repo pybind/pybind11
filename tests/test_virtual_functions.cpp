@@ -12,6 +12,7 @@
 #include "constructor_stats.h"
 #include "pybind11_tests.h"
 
+#include <cstdint>
 #include <thread>
 
 /* This is an example class that we'll want to be able to extend from Python */
@@ -578,6 +579,105 @@ public:
 };
 */
 
+// Issue #3902: trampoline with multiple inheritance where the bound base is at a non-zero offset
+struct MIUnexposedFirst {
+    std::uint64_t pad0 = 0x1122334455667788ULL;
+    std::uint64_t pad1 = 0x99AABBCCDDEEFF00ULL;
+    virtual ~MIUnexposedFirst() = default;
+    virtual int unexposed_slot() const { return -999; }
+};
+
+struct MIGrandBase {
+    int grand_tag = 70;
+    virtual ~MIGrandBase() = default;
+    virtual int grand_id() const { return grand_tag; }
+};
+
+struct MIAbstractExposed {
+    int tag = 3902;
+    virtual ~MIAbstractExposed() = default;
+    virtual std::string describe(int x) const = 0;
+};
+
+struct PyMIAbstractExposed : MIUnexposedFirst, MIAbstractExposed {
+    using MIAbstractExposed::MIAbstractExposed;
+    std::string describe(int x) const override {
+        PYBIND11_OVERRIDE_PURE(std::string, MIAbstractExposed, describe, x);
+    }
+};
+
+struct MIConcreteExposed {
+    int val = 10;
+    explicit MIConcreteExposed(int v = 10) : val(v) {}
+    MIConcreteExposed(const MIConcreteExposed &) = default;
+    MIConcreteExposed(MIConcreteExposed &&) noexcept = default;
+    virtual ~MIConcreteExposed() = default;
+    virtual int compute(int k) const { return val + k; }
+};
+
+struct PyMIConcreteExposed : MIUnexposedFirst, MIConcreteExposed {
+    explicit PyMIConcreteExposed(int v = 10) : MIUnexposedFirst(), MIConcreteExposed(v) {}
+    explicit PyMIConcreteExposed(MIConcreteExposed &&base)
+        : MIUnexposedFirst(), MIConcreteExposed(std::move(base)) {}
+    PyMIConcreteExposed(PyMIConcreteExposed &&) noexcept = default;
+    int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteExposed, compute, k); }
+};
+
+struct MIConcreteInitAlias : MIConcreteExposed {
+    using MIConcreteExposed::MIConcreteExposed;
+};
+
+struct PyMIConcreteInitAlias : MIUnexposedFirst, MIConcreteInitAlias {
+    explicit PyMIConcreteInitAlias(int v = 10) : MIUnexposedFirst(), MIConcreteInitAlias(v) {}
+    int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteInitAlias, compute, k); }
+};
+
+struct MIConcreteCppFactory : MIConcreteExposed {
+    using MIConcreteExposed::MIConcreteExposed;
+};
+
+struct PyMIConcreteCppFactory : MIUnexposedFirst, MIConcreteCppFactory {
+    explicit PyMIConcreteCppFactory(MIConcreteCppFactory &&base)
+        : MIUnexposedFirst(), MIConcreteCppFactory(std::move(base)) {}
+    PyMIConcreteCppFactory(PyMIConcreteCppFactory &&) noexcept = default;
+    int compute(int k) const override {
+        PYBIND11_OVERRIDE(int, MIConcreteCppFactory, compute, k);
+    }
+};
+
+struct MIConcreteAliasValue : MIConcreteExposed {
+    using MIConcreteExposed::MIConcreteExposed;
+};
+
+struct PyMIConcreteAliasValue : MIUnexposedFirst, MIConcreteAliasValue {
+    explicit PyMIConcreteAliasValue(int v) : MIUnexposedFirst(), MIConcreteAliasValue(v) {}
+    PyMIConcreteAliasValue(PyMIConcreteAliasValue &&) noexcept = default;
+    int compute(int k) const override {
+        PYBIND11_OVERRIDE(int, MIConcreteAliasValue, compute, k);
+    }
+};
+
+struct MISharedExposed : MIGrandBase {
+    int sval = 50;
+    explicit MISharedExposed(int s = 50) : sval(s) {}
+    ~MISharedExposed() override = default;
+    virtual int eval() const { return sval; }
+};
+
+struct PyMISharedExposed : MIUnexposedFirst, MISharedExposed {
+    explicit PyMISharedExposed(int s = 50) : MIUnexposedFirst(), MISharedExposed(s) {}
+    int eval() const override { PYBIND11_OVERRIDE(int, MISharedExposed, eval, ); }
+};
+
+struct MILocalExposed {
+    virtual ~MILocalExposed() = default;
+    virtual int local_val() const { return 11; }
+};
+
+struct PyMILocalExposed : MIUnexposedFirst, MILocalExposed {
+    int local_val() const override { PYBIND11_OVERRIDE(int, MILocalExposed, local_val, ); }
+};
+
 void initialize_inherited_virtuals(py::module_ &m) {
     // test_inherited_virtuals
 
@@ -609,4 +709,68 @@ void initialize_inherited_virtuals(py::module_ &m) {
     // Fix issue #1454 (crash when acquiring/releasing GIL on another thread in Python 2.7)
     m.def("test_gil", &test_gil);
     m.def("test_gil_from_thread", &test_gil_from_thread);
+
+    // Issue #3902: trampoline with non-first multiple-inheritance base
+    py::class_<MIGrandBase, std::shared_ptr<MIGrandBase>>(m, "MIGrandBase")
+        .def("grand_id", &MIGrandBase::grand_id);
+
+    py::class_<MIAbstractExposed, PyMIAbstractExposed>(
+        m, "MIAbstractExposed", py::multiple_inheritance())
+        .def(py::init<>())
+        .def_readonly("tag", &MIAbstractExposed::tag)
+        .def("describe", &MIAbstractExposed::describe);
+    m.def("call_mi_abstract", [](const MIAbstractExposed &obj, int x) { return obj.describe(x); });
+    m.def(
+        "echo_mi_abstract_ptr",
+        [](MIAbstractExposed *obj) { return obj; },
+        py::return_value_policy::reference);
+
+    py::class_<MIConcreteExposed, PyMIConcreteExposed>(
+        m, "MIConcreteExposed", py::multiple_inheritance())
+        .def(py::init<int>(), py::arg("v") = 10)
+        .def_readonly("val", &MIConcreteExposed::val)
+        .def("compute", &MIConcreteExposed::compute);
+    m.def("make_mi_concrete_alias_ptr", []() { return new PyMIConcreteExposed(33); });
+
+    py::class_<MIConcreteInitAlias, PyMIConcreteInitAlias>(
+        m, "MIConcreteInitAlias", py::multiple_inheritance())
+        .def(py::init_alias<int>())
+        .def_readonly("val", &MIConcreteInitAlias::val)
+        .def("compute", &MIConcreteInitAlias::compute);
+
+    py::class_<MIConcreteCppFactory, PyMIConcreteCppFactory>(
+        m, "MIConcreteCppFactory", py::multiple_inheritance())
+        .def(py::init([](int v) { return MIConcreteCppFactory(v); }))
+        .def(py::init([](int v, bool /*by_ptr*/) { return new MIConcreteCppFactory(v); }))
+        .def_readonly("val", &MIConcreteCppFactory::val)
+        .def("compute", &MIConcreteCppFactory::compute);
+
+    py::class_<MIConcreteAliasValue, PyMIConcreteAliasValue>(
+        m, "MIConcreteAliasValue", py::multiple_inheritance())
+        .def(py::init([](int v) { return PyMIConcreteAliasValue(v); }))
+        .def_readonly("val", &MIConcreteAliasValue::val)
+        .def("compute", &MIConcreteAliasValue::compute);
+
+    py::class_<MISharedExposed,
+               MIGrandBase,
+               PyMISharedExposed,
+               std::shared_ptr<MISharedExposed>>(
+        m, "MISharedExposed", py::multiple_inheritance())
+        .def(py::init<int>())
+        .def_readonly("sval", &MISharedExposed::sval)
+        .def("eval", &MISharedExposed::eval);
+    m.def("echo_mi_shared", [](const std::shared_ptr<MISharedExposed> &p) { return p; });
+    m.def(
+        "echo_mi_grand_ptr",
+        [](MIGrandBase *p) { return p; },
+        py::return_value_policy::reference);
+
+    py::class_<MILocalExposed, PyMILocalExposed>(
+        m, "MILocalExposed", py::multiple_inheritance(), py::module_local())
+        .def(py::init<>())
+        .def("local_val", &MILocalExposed::local_val);
+    m.def(
+        "echo_mi_local_ptr",
+        [](MILocalExposed *p) { return p; },
+        py::return_value_policy::reference);
 }

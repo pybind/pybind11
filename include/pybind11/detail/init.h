@@ -96,7 +96,7 @@ template <typename Class>
 void construct_alias_from_cpp(std::true_type /*is_alias_constructible*/,
                               value_and_holder &v_h,
                               Cpp<Class> &&base) {
-    v_h.value_ptr() = new Alias<Class>(std::move(base));
+    v_h.value_ptr() = static_cast<Cpp<Class> *>(new Alias<Class>(std::move(base)));
 }
 template <typename Class>
 [[noreturn]] void construct_alias_from_cpp(std::false_type /*!is_alias_constructible*/,
@@ -204,14 +204,15 @@ void construct(value_and_holder &v_h, Alias<Class> &&result, bool) {
     static_assert(
         is_move_constructible<Alias<Class>>::value,
         "pybind11::init() return-by-alias-value factory function requires a movable alias class");
-    v_h.value_ptr() = new Alias<Class>(std::move(result));
+    v_h.value_ptr() = static_cast<Cpp<Class> *>(new Alias<Class>(std::move(result)));
 }
 
 template <typename T, typename D>
 smart_holder init_smart_holder_from_unique_ptr(std::unique_ptr<T, D> &&unq_ptr,
-                                               bool void_cast_raw_ptr) {
+                                               bool void_cast_raw_ptr,
+                                               void *mi_subobject_ptr = nullptr) {
     return smart_holder::from_unique_ptr(
-        std::move(unq_ptr), /*mi_subobject_ptr*/ nullptr, void_cast_raw_ptr);
+        std::move(unq_ptr), mi_subobject_ptr, void_cast_raw_ptr);
 }
 
 template <typename Class,
@@ -244,9 +245,12 @@ void construct(value_and_holder &v_h,
                bool /*need_alias*/) {
     auto *ptr = unq_ptr.get();
     no_nullptr(ptr);
-    auto smhldr
-        = init_smart_holder_from_unique_ptr(std::move(unq_ptr), /*void_cast_raw_ptr*/ true);
-    v_h.value_ptr() = ptr;
+    auto *cpp_ptr = static_cast<Cpp<Class> *>(ptr);
+    void *mi_subobject_ptr
+        = (static_cast<void *>(cpp_ptr) != static_cast<void *>(ptr)) ? cpp_ptr : nullptr;
+    auto smhldr = init_smart_holder_from_unique_ptr(
+        std::move(unq_ptr), /*void_cast_raw_ptr*/ true, mi_subobject_ptr);
+    v_h.value_ptr() = cpp_ptr;
     v_h.type->init_instance(v_h.inst, &smhldr);
 }
 
@@ -288,8 +292,9 @@ void construct(value_and_holder &v_h,
                bool /*need_alias*/) {
     auto *ptr = shd_ptr.get();
     no_nullptr(ptr);
-    auto smhldr = smart_holder::from_shared_ptr(shd_ptr);
-    v_h.value_ptr() = ptr;
+    auto *cpp_ptr = static_cast<Cpp<Class> *>(ptr);
+    auto smhldr = smart_holder::from_shared_ptr(std::shared_ptr<Cpp<Class>>(std::move(shd_ptr)));
+    v_h.value_ptr() = cpp_ptr;
     v_h.type->init_instance(v_h.inst, &smhldr);
 }
 
@@ -320,8 +325,8 @@ struct constructor {
                     v_h.value_ptr()
                         = construct_or_initialize<Cpp<Class>>(std::forward<Args>(args)...);
                 } else {
-                    v_h.value_ptr()
-                        = construct_or_initialize<Alias<Class>>(std::forward<Args>(args)...);
+                    v_h.value_ptr() = static_cast<Cpp<Class> *>(
+                        construct_or_initialize<Alias<Class>>(std::forward<Args>(args)...));
                 }
             },
             is_new_style_constructor(),
@@ -336,8 +341,8 @@ struct constructor {
         cl.def(
             "__init__",
             [](value_and_holder &v_h, Args... args) {
-                v_h.value_ptr()
-                    = construct_or_initialize<Alias<Class>>(std::forward<Args>(args)...);
+                v_h.value_ptr() = static_cast<Cpp<Class> *>(
+                    construct_or_initialize<Alias<Class>>(std::forward<Args>(args)...));
             },
             is_new_style_constructor(),
             extra...);
@@ -355,8 +360,8 @@ struct alias_constructor {
         cl.def(
             "__init__",
             [](value_and_holder &v_h, Args... args) {
-                v_h.value_ptr()
-                    = construct_or_initialize<Alias<Class>>(std::forward<Args>(args)...);
+                v_h.value_ptr() = static_cast<Cpp<Class> *>(
+                    construct_or_initialize<Alias<Class>>(std::forward<Args>(args)...));
             },
             is_new_style_constructor(),
             extra...);
