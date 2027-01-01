@@ -2818,7 +2818,7 @@ inline object type_lookup(PyTypeObject *type, handle name) {
     // _PyType_Lookup() returns a borrowed reference. Without the GIL, another thread can rebind
     // or delete the attribute before the caller looks at the result, which would then point to
     // a freed object. _PyType_LookupRef() takes the reference while the lookup still protects
-    // the object. Follow-up to PR #4158. No targeted race test yet.
+    // the object. See PR #6425. No targeted race test yet.
     return reinterpret_steal<object>(_PyType_LookupRef(type, name.ptr()));
 #    else
     return reinterpret_borrow<object>(_PyType_Lookup(type, name.ptr()));
