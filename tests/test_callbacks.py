@@ -48,6 +48,11 @@ def test_bound_method_callback():
     z = m.CppBoundMethodTest()
     assert m.test_callback3(z.triple) == "func(43) = 129"
 
+    assert m.call_stateless_method(m.CppBoundMethodTest.stateless_triple) == 129
+    # The stateless shortcut in functional.h must not drop the bound object.
+    with pytest.raises(TypeError):
+        m.call_stateless_method(z.stateless_triple)
+
 
 def test_keyword_args_and_generalized_unpacking():
     def f(*args, **kwargs):
