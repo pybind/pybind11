@@ -436,8 +436,9 @@ TEST_SUBMODULE(class_, m) {
     struct MismatchDerivedSmartHandle : MismatchBaseSharedHandle {};
     m.def("mismatched_smart_holder_python_base", []() {
         auto mod = py::module_::import("__main__");
-        auto base = py::class_<MismatchBaseSharedHandle, std::shared_ptr<MismatchBaseSharedHandle>>(
-            mod, "MismatchBaseSharedHandle");
+        auto base
+            = py::class_<MismatchBaseSharedHandle, std::shared_ptr<MismatchBaseSharedHandle>>(
+                mod, "MismatchBaseSharedHandle");
         py::class_<MismatchDerivedSmartHandle, py::smart_holder>(
             mod, "MismatchDerivedSmartHandle", py::handle(base));
     });
