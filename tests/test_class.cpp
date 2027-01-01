@@ -259,6 +259,24 @@ TEST_SUBMODULE(class_, m) {
         .def_static("__new__",
                     [](const py::object &) { return NoConstructorNew::new_instance(); });
 
+    struct NewReference {
+        NewReference() { print_created(this); }
+        NewReference(const NewReference &) = delete;
+        ~NewReference() { print_destroyed(this); }
+        int value = 0;
+    };
+    py::class_<NewReference>(m, "NewReference")
+        .def(py::init([]() -> NewReference * { return nullptr; })) // Need a NOOP __init__
+        .def_static(
+            "__new__",
+            [](const py::object &) {
+                // Never destroyed: the destructor needs a running interpreter.
+                static auto *instance = new NewReference();
+                return instance;
+            },
+            py::return_value_policy::reference)
+        .def_readwrite("value", &NewReference::value);
+
     py::class_<DynamicAttr>(m, "DynamicAttr", py::dynamic_attr()).def(py::init<>());
 
     // test_pass_unique_ptr
