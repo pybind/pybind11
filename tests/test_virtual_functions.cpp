@@ -640,9 +640,7 @@ struct PyMIConcreteCppFactory : MIUnexposedFirst, MIConcreteCppFactory {
     explicit PyMIConcreteCppFactory(MIConcreteCppFactory &&base)
         : MIUnexposedFirst(), MIConcreteCppFactory(std::move(base)) {}
     PyMIConcreteCppFactory(PyMIConcreteCppFactory &&) noexcept = default;
-    int compute(int k) const override {
-        PYBIND11_OVERRIDE(int, MIConcreteCppFactory, compute, k);
-    }
+    int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteCppFactory, compute, k); }
 };
 
 struct MIConcreteAliasValue : MIConcreteExposed {
@@ -652,9 +650,7 @@ struct MIConcreteAliasValue : MIConcreteExposed {
 struct PyMIConcreteAliasValue : MIUnexposedFirst, MIConcreteAliasValue {
     explicit PyMIConcreteAliasValue(int v) : MIUnexposedFirst(), MIConcreteAliasValue(v) {}
     PyMIConcreteAliasValue(PyMIConcreteAliasValue &&) noexcept = default;
-    int compute(int k) const override {
-        PYBIND11_OVERRIDE(int, MIConcreteAliasValue, compute, k);
-    }
+    int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteAliasValue, compute, k); }
 };
 
 struct MISharedExposed : MIGrandBase {
@@ -751,19 +747,14 @@ void initialize_inherited_virtuals(py::module_ &m) {
         .def_readonly("val", &MIConcreteAliasValue::val)
         .def("compute", &MIConcreteAliasValue::compute);
 
-    py::class_<MISharedExposed,
-               MIGrandBase,
-               PyMISharedExposed,
-               std::shared_ptr<MISharedExposed>>(
+    py::class_<MISharedExposed, MIGrandBase, PyMISharedExposed, std::shared_ptr<MISharedExposed>>(
         m, "MISharedExposed", py::multiple_inheritance())
         .def(py::init<int>())
         .def_readonly("sval", &MISharedExposed::sval)
         .def("eval", &MISharedExposed::eval);
     m.def("echo_mi_shared", [](const std::shared_ptr<MISharedExposed> &p) { return p; });
     m.def(
-        "echo_mi_grand_ptr",
-        [](MIGrandBase *p) { return p; },
-        py::return_value_policy::reference);
+        "echo_mi_grand_ptr", [](MIGrandBase *p) { return p; }, py::return_value_policy::reference);
 
     py::class_<MILocalExposed, PyMILocalExposed>(
         m, "MILocalExposed", py::multiple_inheritance(), py::module_local())

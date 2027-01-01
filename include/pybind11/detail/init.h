@@ -211,8 +211,7 @@ template <typename T, typename D>
 smart_holder init_smart_holder_from_unique_ptr(std::unique_ptr<T, D> &&unq_ptr,
                                                bool void_cast_raw_ptr,
                                                void *mi_subobject_ptr = nullptr) {
-    return smart_holder::from_unique_ptr(
-        std::move(unq_ptr), mi_subobject_ptr, void_cast_raw_ptr);
+    return smart_holder::from_unique_ptr(std::move(unq_ptr), mi_subobject_ptr, void_cast_raw_ptr);
 }
 
 template <typename Class,

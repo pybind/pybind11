@@ -1360,12 +1360,11 @@ public:
     template <bool HasAlias = has_alias, detail::enable_if_t<HasAlias, int> = 0>
     void register_alias_upcast(const detail::type_info *tinfo) {
         auto *upcast_rec = new detail::alias_upcast_record{
-            tinfo,
-            [](const void *alias_ptr) -> const void * {
+            tinfo, [](const void *alias_ptr) -> const void * {
                 return static_cast<const type *>(static_cast<const type_alias *>(alias_ptr));
             }};
-        capsule upcast_cap(
-            upcast_rec, [](void *p) { delete static_cast<detail::alias_upcast_record *>(p); });
+        capsule upcast_cap(upcast_rec,
+                           [](void *p) { delete static_cast<detail::alias_upcast_record *>(p); });
         setattr(m_ptr, PYBIND11_ALIAS_UPCAST_ID, std::move(upcast_cap));
     }
 
