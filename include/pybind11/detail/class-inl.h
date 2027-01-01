@@ -16,7 +16,7 @@
 
 #include "class.h"
 
-#if defined(Py_LIMITED_API)
+#if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)
 #    include <pybind11/gil_safe_call_once.h>
 #endif
 
@@ -447,6 +447,24 @@ PYBIND11_INLINE bool deregister_instance(instance *self, void *valptr, const typ
     return ret;
 }
 
+#if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)
+// The caller keeps a reference to the interpreter's builtin type.
+PYBIND11_INLINE PyTypeObject *import_static_type(const char *module_name, const char *type_name) {
+    auto mod = reinterpret_steal<object>(PyImport_ImportModule(module_name));
+    if (!mod) {
+        throw error_already_set();
+    }
+    return reinterpret_cast<PyTypeObject *>(object(mod.attr(type_name)).release().ptr());
+}
+
+PYBIND11_INLINE PyTypeObject *get_classmethod_type() {
+    PYBIND11_CONSTINIT static gil_safe_call_once_and_store<PyTypeObject *> storage;
+    return storage
+        .call_once_and_store_result([] { return import_static_type("builtins", "classmethod"); })
+        .get_stored();
+}
+#endif
+
 #if defined(Py_LIMITED_API)
 
 // Stand-in for PyInstanceMethod_Type, which the stable ABI does not export. Like CPython's
@@ -462,15 +480,6 @@ struct instancemethod_object {
 
 PYBIND11_INLINE instancemethod_object *instancemethod_data(PyObject *self) {
     return type_data<instancemethod_object>(self);
-}
-
-// A static builtin type that the stable ABI does not export. The reference is kept forever.
-PYBIND11_INLINE PyTypeObject *import_static_type(const char *module_name, const char *type_name) {
-    auto mod = reinterpret_steal<object>(PyImport_ImportModule(module_name));
-    if (!mod) {
-        throw error_already_set();
-    }
-    return reinterpret_cast<PyTypeObject *>(object(mod.attr(type_name)).release().ptr());
 }
 
 PYBIND11_INLINE PyTypeObject *get_bound_method_type() {
