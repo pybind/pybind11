@@ -153,6 +153,14 @@ def test_stl_bind_local():
     assert {i: d1[i].get() for i in d1} == {"a": 0, "b": 1}
     assert {i: d2[i].get() for i in d2} == {"c": 2, "d": 3}
 
+    # Views of module-local maps from different modules can be compared
+    d3 = cm.LocalMap()
+    d3["a"] = v2[0]
+    d3["b"] = v2[1]
+    assert d1.keys() == d3.keys()
+    assert d1.keys() <= d3.keys()
+    assert d1.keys() != d2.keys()
+
 
 def test_stl_bind_global():
     import pybind11_cross_module_tests as cm
