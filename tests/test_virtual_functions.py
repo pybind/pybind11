@@ -94,6 +94,56 @@ def test_override(capture, msg):
     assert cstats.move_constructions >= 0
 
 
+@pytest.mark.parametrize("lookup", ["__getattribute__", "__getattr__", "property"])
+@pytest.mark.parametrize(
+    "error_type", [AttributeError, RuntimeError, KeyboardInterrupt]
+)
+@pytest.mark.parametrize("method", ["non_pure", "pure"])
+def test_override_lookup_error(lookup, error_type, method):
+    error = error_type("override lookup failed")
+
+    class GetAttribute(m.OverrideLookup):
+        def __getattribute__(self, name):
+            if name == method:
+                raise error
+            return super().__getattribute__(name)
+
+    class GetAttr(m.OverrideLookup):
+        def __getattr__(self, name):
+            if name == method:
+                raise error
+            raise AttributeError(name)
+
+    class Property(m.OverrideLookup):
+        @property
+        def non_pure(self):
+            raise error
+
+        @property
+        def pure(self):
+            raise error
+
+    obj = {
+        "__getattribute__": GetAttribute,
+        "__getattr__": GetAttr,
+        "property": Property,
+    }[lookup]()
+    call = getattr(obj, "call_" + method)
+    if error_type is AttributeError:
+        if method == "pure":
+            with pytest.raises(
+                RuntimeError,
+                match='Tried to call pure virtual function "OverrideLookup::pure"',
+            ):
+                call()
+        else:
+            assert call() == 42
+    else:
+        with pytest.raises(error_type) as excinfo:
+            call()
+        assert excinfo.value is error
+
+
 @pytest.mark.skipif("env.GRAALPY", reason="Cannot reliably trigger GC")
 def test_alias_delay_initialization1(capture):
     """`A` only initializes its trampoline class when we inherit from it

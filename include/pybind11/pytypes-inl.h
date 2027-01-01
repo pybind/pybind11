@@ -16,6 +16,7 @@
 
 #include "pytypes.h"
 
+#include <initializer_list>
 #include <string>
 
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
@@ -152,7 +153,14 @@ PYBIND11_INLINE std::string error_fetch_and_normalize::format_value_and_trace() 
         // layouts are not part of the stable ABI. A missing attribute gives a null object.
         // Known flaw: all secondary exceptions raised by the lookup are silently discarded,
         // including KeyboardInterrupt and SystemError (reading tb_frame can invoke audit hooks).
-        auto get_attr = [](handle obj, const char *name) { return getattr(obj, name, handle()); };
+        auto get_attr = [](handle obj, const char *name) {
+            PyObject *attr = PyObject_GetAttrString(obj.ptr(), name);
+            if (attr == nullptr) {
+                PyErr_Clear();
+                return object();
+            }
+            return reinterpret_steal<object>(attr);
+        };
 
         // Get the deepest trace possible.
         object tb = m_trace;
@@ -246,6 +254,23 @@ PYBIND11_INLINE void raise_from(error_already_set &err, PyObject *type, const ch
     err.restore();
     raise_from(type, message);
 }
+
+PYBIND11_NAMESPACE_BEGIN(detail)
+
+PYBIND11_INLINE void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected) {
+    if (PyErr_Occurred() == nullptr) {
+        return;
+    }
+    for (PyObject *exc_type : expected) {
+        if (PyErr_ExceptionMatches(exc_type) != 0) {
+            PyErr_Clear();
+            return;
+        }
+    }
+    throw error_already_set();
+}
+
+PYBIND11_NAMESPACE_END(detail)
 
 /// @cond DUPLICATE
 PYBIND11_INLINE memoryview memoryview::from_buffer(void *ptr,

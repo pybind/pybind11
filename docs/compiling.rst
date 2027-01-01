@@ -560,7 +560,7 @@ the ``-D<variable>=<value>`` flag. You can also manually set ``CXX_STANDARD``
 on a target or use ``target_compile_features`` on your targets - anything that
 CMake supports.
 
-Classic Python support: The target Python version can be selected by setting
+Classic and ``COMPAT`` Python support: The target Python version can be selected by setting
 ``PYBIND11_PYTHON_VERSION`` or an exact Python installation can be specified
 with ``PYTHON_EXECUTABLE``.  For example:
 

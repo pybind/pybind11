@@ -14,6 +14,12 @@ v3.2
 Free-threaded builds now require CPython 3.14 or later. CPython 3.13 with the
 GIL remains supported.
 
+``pybind11/stl.h`` no longer provides automatic conversions for
+``std::experimental::optional`` and ``std::experimental::nullopt``. Migrate to
+``std::optional`` and ``std::nullopt`` with C++17, or provide a
+:ref:`local caster specialization <cpp17_container_casters>` if your C++ API
+still uses ``std::experimental::optional``.
+
 The internal compatibility macros for Python 2 and 3, such as
 ``PYBIND11_BYTES_CHECK`` and ``PYBIND11_LONG_CHECK``, have been removed. If
 your bindings used them, call the corresponding Python C API directly.

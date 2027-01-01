@@ -536,11 +536,17 @@ extern "C" PYBIND11_INLINE PyObject *instancemethod_getattro(PyObject *self, PyO
 
 extern "C" PYBIND11_INLINE PyObject *instancemethod_repr(PyObject *self) {
     PyObject *func = instancemethod_data(self)->func;
-    object name = getattr(func, "__name__", handle());
-    if (!name) {
+    PyObject *name = PyObject_GetAttrString(func, "__name__");
+    if (name == nullptr) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+            return nullptr;
+        }
+        PyErr_Clear();
         return PyUnicode_FromFormat("<instancemethod at %p>", self);
     }
-    return PyUnicode_FromFormat("<instancemethod %U at %p>", name.ptr(), self);
+    PyObject *result = PyUnicode_FromFormat("<instancemethod %U at %p>", name, self);
+    Py_DECREF(name);
+    return result;
 }
 
 extern "C" PYBIND11_INLINE int

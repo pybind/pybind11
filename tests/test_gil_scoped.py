@@ -175,6 +175,31 @@ def test_all_basic_tests_completeness():
     assert len(ALL_BASIC_TESTS) == num_found
 
 
+def test_pure_virtual_func_gil_released():
+    with pytest.raises(RuntimeError, match=r"VirtClass::pure_virtual_func"):
+        m.VirtClass().pure_virtual_func_gil_released()
+
+
+@pytest.mark.parametrize("use_string", [False, True], ids=["const_char", "std_string"])
+def test_pybind11_fail_gil_released(use_string):
+    with pytest.raises(RuntimeError, match="pybind11_fail without GIL"):
+        m.test_pybind11_fail_gil_released(use_string)
+
+
+@pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
+def test_pybind11_fail_no_thread_state():
+    with pytest.raises(RuntimeError, match="pybind11_fail without thread state"):
+        m.test_pybind11_fail_no_thread_state()
+
+
+@pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
+def test_pybind11_fail_other_thread_holds_gil():
+    with pytest.raises(
+        RuntimeError, match="pybind11_fail while another thread holds GIL"
+    ):
+        m.test_pybind11_fail_other_thread_holds_gil()
+
+
 def test_release_disarm():
     assert not m.test_release_disarm()
 
