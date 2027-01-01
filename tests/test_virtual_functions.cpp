@@ -583,12 +583,22 @@ public:
 struct MIUnexposedFirst {
     std::uint64_t pad0 = 0x1122334455667788ULL;
     std::uint64_t pad1 = 0x99AABBCCDDEEFF00ULL;
+    MIUnexposedFirst() = default;
+    MIUnexposedFirst(const MIUnexposedFirst &) = default;
+    MIUnexposedFirst(MIUnexposedFirst &&) noexcept = default;
+    MIUnexposedFirst &operator=(const MIUnexposedFirst &) = default;
+    MIUnexposedFirst &operator=(MIUnexposedFirst &&) noexcept = default;
     virtual ~MIUnexposedFirst() = default;
     virtual int unexposed_slot() const { return -999; }
 };
 
 struct MIGrandBase {
     int grand_tag = 70;
+    MIGrandBase() = default;
+    MIGrandBase(const MIGrandBase &) = default;
+    MIGrandBase(MIGrandBase &&) noexcept = default;
+    MIGrandBase &operator=(const MIGrandBase &) = default;
+    MIGrandBase &operator=(MIGrandBase &&) noexcept = default;
     virtual ~MIGrandBase() = default;
     virtual int grand_id() const { return grand_tag; }
 };
@@ -666,6 +676,11 @@ struct PyMISharedExposed : MIUnexposedFirst, MISharedExposed {
 };
 
 struct MILocalExposed {
+    MILocalExposed() = default;
+    MILocalExposed(const MILocalExposed &) = default;
+    MILocalExposed(MILocalExposed &&) noexcept = default;
+    MILocalExposed &operator=(const MILocalExposed &) = default;
+    MILocalExposed &operator=(MILocalExposed &&) noexcept = default;
     virtual ~MILocalExposed() = default;
     virtual int local_val() const { return 11; }
 };
