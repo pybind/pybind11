@@ -251,10 +251,11 @@ pybind11_meta_call(PyObject *type, PyObject *args, PyObject *kwargs) {
     }
 
     // Ensure that the base __init__ function(s) were called. A non-owning reference returned by a
-    // custom `__new__` has a registered value but no holder.
+    // custom `__new__` has a registered value but no holder. An owned instance needs a holder.
+    const bool owned = get_instance(self)->owned;
     values_and_holders vhs(self);
     for (const auto &vh : vhs) {
-        if (!vh.holder_constructed() && !vh.instance_registered()
+        if (!vh.holder_constructed() && (owned || !vh.instance_registered())
             && !vhs.is_redundant_value_and_holder(vh)) {
             PyErr_Format(PyExc_TypeError,
                          "%.200s.__init__() must be called when overriding __init__",

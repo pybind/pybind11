@@ -109,6 +109,18 @@ def test_instance_new_reference():
     assert ConstructorStats.get(m.NewReference).alive() == 1
 
 
+def test_init_failed_holder():
+    """An owned instance without a holder is broken, even if its value is registered."""
+
+    class Derived(m.HolderFails):
+        def __init__(self):
+            with pytest.raises(RuntimeError, match="holder failed"):
+                super().__init__()
+
+    with pytest.raises(TypeError, match=r"__init__\(\) must be called"):
+        Derived()
+
+
 def test_pass_unique_ptr():
     obj = m.ToBeHeldByUniquePtr()
     with pytest.raises(RuntimeError) as execinfo:
