@@ -578,8 +578,7 @@ public:
             if (fits && !fits.template stride_compatible<props>()) {
                 // `ensure` does not copy an array of the correct type when `Array` has no layout
                 // flag (dynamic strides), so force a copy to get strides that Eigen can use.
-                copy = reinterpret_steal<Array>(
-                    npy_api::get().PyArray_NewCopy_(copy.ptr(), -1 /* any order */));
+                copy = reinterpret_steal<Array>(array_new_copy_any_order(copy.ptr()));
                 if (!copy) {
                     PyErr_Clear();
                     return false;
