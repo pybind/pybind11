@@ -433,22 +433,17 @@ def intree_extensions(
 
     for path in paths:
         for prefix, parent in package_dir.items():
-            parent_dir = parent.rstrip("/\\") or "."
-            if parent_dir == ".":
-                is_child = path != ".." and not path.startswith(
-                    (".." + "/", ".." + "\\")
-                )
-            else:
-                is_child = path == parent_dir or path.startswith(
-                    (parent_dir + "/", parent_dir + "\\")
-                )
-            if is_child:
-                relname, _ = os.path.splitext(os.path.relpath(path, parent))
-                qualified_name = relname.replace(os.path.sep, ".")
-                if prefix:
-                    qualified_name = prefix + "." + qualified_name
-                exts.append(Pybind11Extension(qualified_name, [path]))
-                break
+            try:
+                relpath = Path(path).relative_to(parent)
+            except ValueError:  # noqa: PERF203
+                continue
+            if ".." in relpath.parts:
+                continue
+            qualified_name = ".".join(relpath.with_suffix("").parts)
+            if prefix:
+                qualified_name = prefix + "." + qualified_name
+            exts.append(Pybind11Extension(qualified_name, [path]))
+            break
         else:
             msg = (
                 f"path {path} is not a child of any of the directories listed "

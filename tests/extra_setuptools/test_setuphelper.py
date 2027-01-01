@@ -370,3 +370,9 @@ def test_intree_extensions_package_dir_sibling_prefix():
 
     exts = intree_extensions(["src/foo.cpp"], package_dir={"pkg": "src/"})
     assert exts[0].name == "pkg.foo"
+
+    with pytest.raises(ValueError, match="is not a child"):
+        intree_extensions(["../foo.cpp"], package_dir={"": "."})
+
+    with pytest.raises(ValueError, match="is not a child"):
+        intree_extensions(["src/../foo.cpp"], package_dir={"": "src"})
