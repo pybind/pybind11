@@ -1000,7 +1000,9 @@ def test_bool_caster():
     assert convert(A(False)) is False
 
 
-@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+@pytest.mark.parametrize(
+    "error_type", [KeyboardInterrupt, RecursionError, ZeroDivisionError]
+)
 def test_bool_conversion_propagates_error(error_type):
     error = error_type("conversion failed")
 
@@ -1024,7 +1026,7 @@ def test_bool_conversion_propagates_error(error_type):
     assert excinfo.value is error
 
 
-@pytest.mark.parametrize("error_type", [TypeError, ValueError, None])
+@pytest.mark.parametrize("error_type", [TypeError, ValueError, RuntimeError, None])
 def test_bool_conversion_rejects_conversion_error(error_type):
     class Convertible:
         def __bool__(_self):
