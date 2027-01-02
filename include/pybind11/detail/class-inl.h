@@ -211,10 +211,10 @@ pybind11_meta_setattro(PyObject *obj, PyObject *name, PyObject *value) {
     //   1. `Type.static_prop = value`             --> descr_set: `Type.static_prop.__set__(value)`
     //   2. `Type.static_prop = other_static_prop` --> setattro:  replace existing `static_prop`
     //   3. `Type.regular_attribute = value`       --> setattro:  regular attribute assignment
-    auto *const static_prop = (PyObject *) get_internals().static_property_type;
+    auto *const static_prop = get_internals().static_property_type;
     const auto call_descr_set = descr && (value != nullptr)
-                                && (PyObject_IsInstance(descr.ptr(), static_prop) != 0)
-                                && (PyObject_IsInstance(value, static_prop) == 0);
+                                && (PyObject_TypeCheck(descr.ptr(), static_prop) != 0)
+                                && (PyObject_TypeCheck(value, static_prop) == 0);
     if (call_descr_set) {
         // Call `static_property.__set__()` instead of replacing the `static_property`.
 #if defined(PYBIND11_HAS_DIRECT_STRUCT_ACCESS)
