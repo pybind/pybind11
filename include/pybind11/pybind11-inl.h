@@ -1401,8 +1401,9 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
             try {
                 v_h.type->init_instance(v_h.inst, nullptr);
             } catch (...) {
-                // Like std::shared_ptr, a holder owns the pointer even if its constructor throws.
-                // Forget the value, so that it is not freed again with the Python instance.
+                // A throwing holder constructor may have freed the value. init_instance has
+                // already rolled back any offset-base registrations made before that call.
+                // Forget the value so the Python instance does not try to free it again.
                 v_h.deregister_if_registered();
                 v_h.value_ptr() = nullptr;
                 result.dec_ref();

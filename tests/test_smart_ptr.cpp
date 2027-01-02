@@ -11,6 +11,7 @@
 #include "object.h"
 #include "pybind11_tests.h"
 
+#include <cstdint>
 #include <stdexcept>
 
 // This breaks on PYBIND11_DECLARE_HOLDER_TYPE
@@ -491,6 +492,13 @@ struct HolderMayThrow {
 struct HolderMayThrowOldStyle : HolderMayThrow {
     using HolderMayThrow::HolderMayThrow;
 };
+struct HolderMayThrowWithVirtualBase : virtual HolderMayThrow {
+    explicit HolderMayThrowWithVirtualBase(bool fail) : HolderMayThrow(fail) {}
+};
+
+struct HolderMayThrowMixed {
+    int value;
+};
 
 // Like std::shared_ptr, this owns the pointer even if the constructor throws.
 template <typename T>
@@ -504,6 +512,21 @@ public:
         }
     }
     T *get() const { return ptr_.get(); }
+};
+
+template <typename T>
+class throwing_copy_holder {
+    T *ptr_;
+    std::unique_ptr<T> owner_;
+
+public:
+    explicit throwing_copy_holder(T *p, bool take_ownership = true)
+        : ptr_(p), owner_(take_ownership ? p : nullptr) {}
+    throwing_copy_holder(throwing_copy_holder &&) = default;
+    throwing_copy_holder(const throwing_copy_holder &other) : ptr_(other.ptr_) {
+        throw std::runtime_error("holder copy failed");
+    }
+    T *get() const { return ptr_; }
 };
 
 } // namespace
@@ -536,6 +559,7 @@ PYBIND11_DECLARE_HOLDER_TYPE(T, shared_ptr_with_addressof_operator<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, unique_ptr_with_addressof_operator<T>, )
 PYBIND11_DECLARE_HOLDER_TYPE(T, notifying_intrusive_ptr<T>, true)
 PYBIND11_DECLARE_HOLDER_TYPE(T, throwing_unique_ptr<T>, )
+PYBIND11_DECLARE_HOLDER_TYPE(T, throwing_copy_holder<T>, )
 
 namespace holder_caster_traits_test {
 struct example_base {};
@@ -876,6 +900,39 @@ TEST_SUBMODULE(smart_ptr, m) {
     });
     old_style.def_property_readonly("fail",
                                     [](const HolderMayThrowOldStyle &self) { return self.fail; });
+
+    py::class_<HolderMayThrowWithVirtualBase,
+               HolderMayThrow,
+               throwing_unique_ptr<HolderMayThrowWithVirtualBase>>(m,
+                                                                   "HolderMayThrowWithVirtualBase")
+        .def(py::init([](bool fail, py::list addresses) {
+            std::unique_ptr<HolderMayThrowWithVirtualBase> value(
+                new HolderMayThrowWithVirtualBase(fail));
+            addresses.append(reinterpret_cast<std::uintptr_t>(value.get()));
+            addresses.append(
+                reinterpret_cast<std::uintptr_t>(static_cast<HolderMayThrow *>(value.get())));
+            return value.release();
+        }));
+
+    // The factory's temporary holder leaves the value for the old-style scope to clean up.
+    py::class_<HolderMayThrowMixed, throwing_copy_holder<HolderMayThrowMixed>> mixed(
+        m, "HolderMayThrowMixed");
+    mixed.def(py::init([](py::list addresses) {
+        std::unique_ptr<HolderMayThrowMixed> value(new HolderMayThrowMixed{0});
+        addresses.append(reinterpret_cast<std::uintptr_t>(value.get()));
+        return throwing_copy_holder<HolderMayThrowMixed>(value.release(), false);
+    }));
+    ignoreOldStyleInitWarnings([&mixed]() {
+        mixed.def("__init__",
+                  [](HolderMayThrowMixed &self) { new (&self) HolderMayThrowMixed{42}; });
+    });
+    mixed.def_readonly("value", &HolderMayThrowMixed::value);
+
+    m.def("holder_test_address_is_registered", [](std::uintptr_t address) {
+        auto *ptr = reinterpret_cast<void *>(address);
+        return py::detail::with_instance_map(
+            ptr, [ptr](py::detail::instance_map &instances) { return instances.count(ptr) != 0; });
+    });
 
     // test_custom_holder_with_handle_bound_child
     py::class_<HandleHolderBase, const_only_shared_ptr<HandleHolderBase>>(m, "HandleHolderBase");

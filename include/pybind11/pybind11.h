@@ -1805,6 +1805,22 @@ private:
         // its holder is constructed. A custom unique_ptr deleter counts as user code.
         constexpr bool register_first = !std::is_same<holder_type, std::unique_ptr<type>>::value
                                         && !detail::is_shared_ptr<holder_type>::value;
+        if (register_first && holder_ptr == nullptr && !v_h.type->simple_ancestors
+            && !v_h.instance_registered()) {
+            // A holder taking a raw pointer may free the value before throwing. Use the
+            // registered addresses to roll back without adjusting pointers into the value.
+            const auto keys = detail::register_instance_with_keys(v_h);
+            try {
+                init_holder(inst, v_h, nullptr, v_h.value_ptr<type>());
+            } catch (...) {
+                for (auto *key : keys) {
+                    detail::deregister_instance_impl(key, inst);
+                }
+                v_h.set_instance_registered(false);
+                throw;
+            }
+            return;
+        }
         if (register_first) {
             register_instance_once(inst, v_h);
         }

@@ -479,3 +479,32 @@ def test_holder_ctor_throws(cls):
         _ = obj.fail
     obj.__init__(False)
     assert obj.fail is False
+
+
+def test_holder_ctor_throws_with_virtual_base():
+    cls = m.HolderMayThrowWithVirtualBase
+    obj = cls.__new__(cls)
+    failed_addresses = []
+    with pytest.raises(RuntimeError, match="holder failed"):
+        obj.__init__(True, failed_addresses)
+    failed_value, failed_base = failed_addresses
+    assert failed_value != failed_base
+    assert not any(m.holder_test_address_is_registered(a) for a in failed_addresses)
+
+    addresses = []
+    obj.__init__(False, addresses)
+    assert obj.fail is False
+    assert all(m.holder_test_address_is_registered(a) for a in addresses)
+
+
+def test_holder_copy_throws_in_mixed_constructor_chain():
+    cls = m.HolderMayThrowMixed
+    obj = cls.__new__(cls)
+    addresses = []
+    with pytest.raises(RuntimeError, match="holder copy failed"):
+        obj.__init__(addresses)
+    (address,) = addresses
+    assert not m.holder_test_address_is_registered(address)
+
+    obj.__init__()
+    assert obj.value == 42
