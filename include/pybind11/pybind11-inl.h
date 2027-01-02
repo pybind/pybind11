@@ -1403,10 +1403,7 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
             } catch (...) {
                 // Like std::shared_ptr, a holder owns the pointer even if its constructor throws.
                 // Forget the value, so that it is not freed again with the Python instance.
-                if (v_h.instance_registered()) {
-                    deregister_instance(v_h.inst, v_h.value_ptr(), v_h.type);
-                    v_h.set_instance_registered(false);
-                }
+                v_h.deregister_if_registered();
                 v_h.value_ptr() = nullptr;
                 result.dec_ref();
                 throw;

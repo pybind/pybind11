@@ -272,10 +272,7 @@ public:
             for (auto &slot : empty_slots_) {
                 if (!slot.holder_constructed() && slot.value_ptr() != nullptr) {
                     // A holder constructor that threw can leave the value registered.
-                    if (slot.instance_registered()) {
-                        deregister_instance(inst_, slot.value_ptr(), slot.type);
-                        slot.set_instance_registered(false);
-                    }
+                    slot.deregister_if_registered();
                     slot.type->dealloc(slot); // Frees the storage and nulls the value pointer.
                 }
             }

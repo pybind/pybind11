@@ -447,6 +447,13 @@ PYBIND11_INLINE bool deregister_instance(instance *self, void *valptr, const typ
     return ret;
 }
 
+PYBIND11_INLINE void value_and_holder::deregister_if_registered() {
+    if (instance_registered()) {
+        deregister_instance(inst, value_ptr(), type);
+        set_instance_registered(false);
+    }
+}
+
 #if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)
 // The caller keeps a reference to the interpreter's builtin type.
 PYBIND11_INLINE PyTypeObject *import_static_type(const char *module_name, const char *type_name) {

@@ -62,6 +62,8 @@ struct value_and_holder {
                 &= static_cast<std::uint8_t>(~instance::status_holder_constructed);
         }
     }
+    void deregister_if_registered();
+
     bool instance_registered() const {
         return inst->simple_layout
                    ? inst->simple_instance_registered
