@@ -21,6 +21,7 @@
 #include "local_bindings.h"
 #include "pybind11_tests.h"
 
+#include <stdexcept>
 #include <utility>
 
 PYBIND11_WARNING_DISABLE_MSVC(4324)
@@ -142,6 +143,21 @@ PyObject *call_with_failing_object_alloc(PyObject *type) {
 } // namespace
 #endif
 
+// test_init_failed_holder
+// Does not own the value: after the failure, the Python instance still does.
+template <typename T>
+class CopyThrowsHolder {
+public:
+    explicit CopyThrowsHolder(T *ptr) : ptr(ptr) {}
+    CopyThrowsHolder(const CopyThrowsHolder &) { throw std::runtime_error("holder failed"); }
+    CopyThrowsHolder(CopyThrowsHolder &&) = default;
+    T *get() const { return ptr; }
+
+private:
+    T *ptr = nullptr;
+};
+PYBIND11_DECLARE_HOLDER_TYPE(T, CopyThrowsHolder<T>, )
+
 TEST_SUBMODULE(class_, m) {
     m.def("obj_class_name", [](py::handle obj) { return py::detail::obj_class_name(obj.ptr()); });
 
@@ -258,6 +274,29 @@ TEST_SUBMODULE(class_, m) {
         .def(py::init([]() { return nullptr; })) // Need a NOOP __init__
         .def_static("__new__",
                     [](const py::object &) { return NoConstructorNew::new_instance(); });
+
+    struct NewReference {
+        NewReference() { print_created(this); }
+        NewReference(const NewReference &) = delete;
+        ~NewReference() { print_destroyed(this); }
+        int value = 0;
+    };
+    py::class_<NewReference>(m, "NewReference")
+        .def(py::init([]() -> NewReference * { return nullptr; })) // Need a NOOP __init__
+        .def_static(
+            "__new__",
+            [](const py::object &) {
+                // Never destroyed: the destructor needs a running interpreter.
+                static auto *instance = new NewReference();
+                return instance;
+            },
+            py::return_value_policy::reference)
+        .def_readwrite("value", &NewReference::value);
+
+    struct HolderFails {};
+    py::class_<HolderFails, CopyThrowsHolder<HolderFails>>(m, "HolderFails").def(py::init([]() {
+        return CopyThrowsHolder<HolderFails>(new HolderFails());
+    }));
 
     py::class_<DynamicAttr>(m, "DynamicAttr", py::dynamic_attr()).def(py::init<>());
 

@@ -93,6 +93,34 @@ def test_instance_new():
     assert cstats.alive() == 0
 
 
+def test_instance_new_reference():
+    """`__new__` can return a non-owning reference, which has no holder."""
+    instance = m.NewReference()
+    instance.value = 42
+    assert m.NewReference() is instance
+
+    del instance
+    pytest.gc_collect()
+    assert m.NewReference().value == 42
+
+    if env.GRAALPY:
+        pytest.skip("ConstructorStats is incompatible with GraalPy.")
+
+    assert ConstructorStats.get(m.NewReference).alive() == 1
+
+
+def test_init_failed_holder():
+    """An owned instance without a holder is broken, even if its value is registered."""
+
+    class Derived(m.HolderFails):
+        def __init__(self):
+            with pytest.raises(RuntimeError, match="holder failed"):
+                super().__init__()
+
+    with pytest.raises(TypeError, match=r"__init__\(\) must be called"):
+        Derived()
+
+
 def test_pass_unique_ptr():
     obj = m.ToBeHeldByUniquePtr()
     with pytest.raises(RuntimeError) as execinfo:
