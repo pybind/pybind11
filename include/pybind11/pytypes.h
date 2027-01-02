@@ -2814,7 +2814,7 @@ inline Py_ssize_t type_basicsize(PyTypeObject *type) { return type->tp_basicsize
 /// Look `name` up along the MRO of `type` without invoking descriptors, like `_PyType_Lookup`.
 /// Returns a null object if the attribute is not found; never raises.
 inline object type_lookup(PyTypeObject *type, handle name) {
-#    if defined(Py_GIL_DISABLED)
+#    if PY_VERSION_HEX >= 0x030D0000 && !defined(PYPY_VERSION) && !defined(GRAALVM_PYTHON)
     // _PyType_Lookup() returns a borrowed reference. Without the GIL, another thread can rebind
     // or delete the attribute before the caller looks at the result, which would then point to
     // a freed object. _PyType_LookupRef() takes the reference while the lookup still protects
