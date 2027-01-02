@@ -463,7 +463,8 @@ protected:
             constexpr bool has_kw_only_args = any_of<std::is_same<kw_only, Extra>...>::value,
                            has_pos_only_args = any_of<std::is_same<pos_only, Extra>...>::value,
                            has_arg_annotations = any_of<is_keyword<Extra>...>::value;
-            constexpr bool has_is_method = any_of<std::is_same<is_method, Extra>...>::value;
+            constexpr bool has_is_method = any_of<std::is_same<is_method, Extra>...,
+                                                  std::is_same<is_classmethod, Extra>...>::value;
             // The implicit `self` argument is not present and not counted in method definitions.
             constexpr bool has_args = cast_in::args_pos >= 0;
             constexpr bool is_method_with_self_arg_only = has_is_method && !has_args;
@@ -912,6 +913,9 @@ inline void call_operator_delete(void *p, size_t s, size_t a) {
 }
 
 void add_class_method(object &cls, const char *name_, const cpp_function &cf);
+enum class method_kind { instance, static_, class_ };
+
+object method_sibling(handle cls, const char *name_, method_kind kind);
 
 /// Type trait to rebind a member function pointer's class to `Derived`, preserving all
 /// cv/ref/noexcept qualifiers. The primary template has no `type` member, providing SFINAE
@@ -1368,11 +1372,12 @@ public:
 
     template <typename Func, typename... Extra>
     PYBIND11_ALWAYS_INLINE class_ &def(const char *name_, Func &&f, const Extra &...extra) {
-        cpp_function cf(method_adaptor<type>(std::forward<Func>(f)),
-                        name(name_),
-                        is_method(*this),
-                        sibling(getattr(*this, name_, none())),
-                        extra...);
+        cpp_function cf(
+            method_adaptor<type>(std::forward<Func>(f)),
+            name(name_),
+            is_method(*this),
+            sibling(detail::method_sibling(*this, name_, detail::method_kind::instance)),
+            extra...);
         add_class_method(*this, name_, cf);
         return *this;
     }
@@ -1381,13 +1386,31 @@ public:
     class_ &def_static(const char *name_, Func &&f, const Extra &...extra) {
         static_assert(!std::is_member_function_pointer<Func>::value,
                       "def_static(...) called with a non-static member function pointer");
-        cpp_function cf(std::forward<Func>(f),
-                        name(name_),
-                        scope(*this),
-                        sibling(getattr(*this, name_, none())),
-                        extra...);
+        cpp_function cf(
+            std::forward<Func>(f),
+            name(name_),
+            scope(*this),
+            sibling(detail::method_sibling(*this, name_, detail::method_kind::static_)),
+            extra...);
         auto cf_name = cf.name();
         attr(std::move(cf_name)) = staticmethod(std::move(cf));
+        return *this;
+    }
+
+    template <typename Func, typename... Extra>
+    class_ &def_classmethod(const char *name_, Func &&f, const Extra &...extra) {
+        static_assert(!std::is_member_function_pointer<detail::remove_cvref_t<Func>>::value,
+                      "def_classmethod(...) called with a non-static member function pointer");
+        cpp_function cf(std::forward<Func>(f),
+                        name(name_),
+                        is_classmethod(*this),
+                        sibling(detail::method_sibling(*this, name_, detail::method_kind::class_)),
+                        extra...);
+        auto cf_name = cf.name();
+        // Wrap the PyCFunction directly. From Python 3.13, a classmethod does not unwrap
+        // an instancemethod when it binds.
+        attr(std::move(cf_name))
+            = classmethod(reinterpret_borrow<object>(detail::get_function(cf)));
         return *this;
     }
 

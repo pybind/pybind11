@@ -197,6 +197,67 @@ kept until at least pybind11 4.0.
      - 3.1
      - 2026
      - Compiler
+   * - :ref:`deprecated_python2_macros`
+     - Python C API calls, types, and literals
+     - 3.2
+     - 2026
+     - None
+
+
+.. _deprecated_python2_macros:
+
+Python 2 compatibility macros
+=============================
+
+These macros were provided so bindings could support both Python 2 and
+Python 3. They are deprecated in pybind11 3.2, remain available with their
+existing expansions, and are targeted for removal in pybind11 4.0. Uses of
+these macros do not emit a compiler warning. Use the replacements below in
+bindings that support Python 3.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - Deprecated macro
+     - Replacement
+   * - ``PYBIND11_BYTES_CHECK``
+     - ``PyBytes_Check``
+   * - ``PYBIND11_BYTES_FROM_STRING``
+     - ``PyBytes_FromString``
+   * - ``PYBIND11_BYTES_FROM_STRING_AND_SIZE``
+     - ``PyBytes_FromStringAndSize``
+   * - ``PYBIND11_BYTES_AS_STRING_AND_SIZE``
+     - ``PyBytes_AsStringAndSize``
+   * - ``PYBIND11_BYTES_AS_STRING``
+     - ``PyBytes_AsString``
+   * - ``PYBIND11_BYTES_SIZE``
+     - ``PyBytes_Size``
+   * - ``PYBIND11_LONG_CHECK(obj)``
+     - ``PyLong_Check(obj)``
+   * - ``PYBIND11_LONG_AS_LONGLONG(obj)``
+     - ``PyLong_AsLongLong(obj)``
+   * - ``PYBIND11_LONG_FROM_SIGNED(value)``
+     - ``PyLong_FromSsize_t(static_cast<Py_ssize_t>(value))``
+   * - ``PYBIND11_LONG_FROM_UNSIGNED(value)``
+     - ``PyLong_FromSize_t(static_cast<size_t>(value))``
+   * - ``PYBIND11_BYTES_NAME``
+     - ``"bytes"``
+   * - ``PYBIND11_STRING_NAME``
+     - ``"str"``
+   * - ``PYBIND11_SLICE_OBJECT``
+     - ``PyObject``
+   * - ``PYBIND11_FROM_STRING``
+     - ``PyUnicode_FromString``
+   * - ``PYBIND11_STR_TYPE``
+     - ``pybind11::str``
+   * - ``PYBIND11_BOOL_ATTR``
+     - ``"__bool__"``
+   * - ``PYBIND11_NB_BOOL(ptr)``
+     - ``ptr->nb_bool`` when accessing a ``PyNumberMethods`` slot through the
+       full Python C API
+   * - ``PYBIND11_BUILTINS_MODULE``
+     - ``"builtins"``
 
 
 .. _deprecated_enum:

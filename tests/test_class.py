@@ -103,6 +103,64 @@ def test_pass_unique_ptr():
     assert "ToBeHeldByUniquePtr" in str(execinfo.value)
 
 
+def test_classmethod():
+    num_instances = 10
+    assert not hasattr(m.NoConstructor, "seq_id")
+    for i in range(num_instances):
+        m.NoConstructor.new_instance_seq_id()
+        assert m.NoConstructor.seq_id == i + 1
+
+    m.NoConstructor.new_instance_seq_id_arg(unused=42)
+    assert m.NoConstructor.unused == 42
+    assert m.NoConstructor.seq_id == num_instances + 1
+
+    assert m.NoConstructor.new_instance_seq_id.__doc__.startswith(
+        "new_instance_seq_id(cls: type) ->"
+    )
+    assert m.NoConstructor.new_instance_seq_id_arg.__doc__.startswith(
+        "new_instance_seq_id_arg(cls: type, unused: typing.SupportsInt"
+    )
+
+
+def test_classmethod_overload_and_override():
+    assert m.MyBase.describe() == "base"
+    assert m.MyBase.describe(1) == "base int"
+    assert m.MyBase.make().describe(1) == "base int"
+    # An inherited classmethod starts a new overload chain.
+    assert m.MyDerived.describe() == "derived"
+    with pytest.raises(TypeError):
+        m.MyDerived.describe(1)
+    assert m.MyBase.describe() == "base"
+
+
+def test_overload_with_classmethod_subclass():
+    class CustomClassMethod(classmethod):
+        pass
+
+    descriptor = m.MyBase.__dict__["custom_classmethod"]
+    m.MyBase.custom_classmethod = CustomClassMethod(descriptor.__func__)
+    m.add_custom_classmethod_overload()
+    assert m.MyBase.custom_classmethod() is m.MyBase
+    assert m.MyBase.custom_classmethod(41) == 42
+
+
+def test_bound_classmethod_is_cpp_function():
+    assert m.is_cpp_function(m.MyBase.stateless_classmethod)
+    assert m.call_with_my_derived(
+        m.MyBase.__dict__["stateless_classmethod"].__func__
+    ) is (m.MyDerived)
+    # The stateless shortcut in functional.h must not drop the bound class.
+    with pytest.raises(TypeError):
+        m.call_with_my_derived(m.MyBase.stateless_classmethod)
+
+
+def test_classmethod_override_with_other_method_kinds():
+    assert m.MyDerived.make().instance_override(41) == 42
+    assert m.MyDerived.static_override(41) == 43
+    assert m.MyBase.instance_override() is m.MyBase
+    assert m.MyBase.static_override() is m.MyBase
+
+
 def test_type():
     assert m.check_type(1) == m.DerivedClass1
     with pytest.raises(RuntimeError) as execinfo:

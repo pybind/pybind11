@@ -370,6 +370,69 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
     cl.attr("__reduce_ex__") = descriptor;
 }
 
+PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind kind) {
+    object existing = getattr(cls, name_, none());
+    if (existing.is_none()) {
+        return existing;
+    }
+
+    bool existing_is_classmethod = false;
+    if (!PyCFunction_Check(existing.ptr()) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        // Inspect the raw descriptor here. A bound-method check under the stable ABI would
+        // initialize types.MethodType even while registering an ordinary method.
+        auto *cls_type = reinterpret_cast<PyTypeObject *>(cls.ptr());
+        str name_obj(name_);
+#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
+        auto descriptor = reinterpret_steal<object>(_PyType_LookupRef(cls_type, name_obj.ptr()));
+#else
+        auto descriptor = type_lookup(cls_type, name_obj);
+#endif
+        if (descriptor && !descriptor.is(existing) && PyClassMethod_Check(descriptor.ptr())) {
+            existing = reinterpret_borrow<object>(descriptor).attr("__func__");
+            existing_is_classmethod = true;
+        }
+    }
+
+    const bool is_classmethod = kind == method_kind::class_;
+    if (!is_classmethod && !existing_is_classmethod) {
+        return existing;
+    }
+
+    handle func = existing;
+    if (PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        func = PYBIND11_INSTANCE_METHOD_GET_FUNCTION(existing.ptr());
+    }
+
+    if (is_classmethod != existing_is_classmethod && func && PyCFunction_Check(func.ptr())) {
+        // Both instance methods and classmethods set function_record::is_method.
+        // Only reject mixing in one class. initialize_generic starts a new chain for
+        // functions declared on a different class.
+        auto *self = PYBIND11_PYCFUNCTION_GET_SELF(func.ptr());
+        auto *rec = self != nullptr ? function_record_ptr_from_PyObject(self) : nullptr;
+        if (rec != nullptr && rec->scope.is(cls)) {
+            const bool other_is_static
+                = is_classmethod ? !rec->is_method : kind == method_kind::static_;
+            pybind11_fail(
+                std::string("overloading a method with both class and ")
+                + (other_is_static ? "static" : "instance")
+                + " methods is not supported; "
+#if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)
+                  "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more "
+                  "details"
+#else
+                  "error while attempting to bind "
+                + (kind == method_kind::class_    ? "class"
+                   : kind == method_kind::static_ ? "static"
+                                                  : "instance")
+                + " method " + std::string(pybind11::str(cls.attr("__name__"))) + "."
+                + std::string(name_)
+#endif
+            );
+        }
+    }
+    return reinterpret_borrow<object>(func);
+}
+
 PYBIND11_INLINE str enum_name(handle arg) {
     dict entries = type::handle_of(arg).attr("__entries");
     for (auto kv : entries) {
@@ -1840,9 +1903,8 @@ PYBIND11_INLINE module_ module_::create_extension_module(const char *name,
         PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
 #    endif
     }
-    // TODO: Should be reinterpret_steal for Python 3, but Python also steals it again when
+    // TODO: Should be reinterpret_steal, but Python also steals it again when
     //       returned from PyInit_...
-    //       For Python 2, reinterpret_borrow was correct.
     return reinterpret_borrow<module_>(m);
 }
 #endif

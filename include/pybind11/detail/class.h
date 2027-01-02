@@ -122,10 +122,13 @@ bool deregister_instance(instance *self, void *valptr, const type_info *tinfo);
 PyObject *type_alloc(PyTypeObject *type);
 void type_free(PyTypeObject *type, PyObject *self);
 
+#if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)
+PyTypeObject *import_static_type(const char *module_name, const char *type_name);
+#endif
+
 #if defined(Py_LIMITED_API)
 /// Stand-ins for the instancemethod and method C APIs (see detail/class-inl.h). The
 /// `is_*`/`*_function` functions and get_staticmethod_type() are declared in pytypes.h.
-PyTypeObject *import_static_type(const char *module_name, const char *type_name);
 PyTypeObject *get_bound_method_type();
 PyTypeObject *make_instancemethod_type();
 PyTypeObject *get_instancemethod_type();
