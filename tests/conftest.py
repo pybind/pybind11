@@ -49,11 +49,7 @@ def reset_constructor_stats():
     pybind11_tests.ConstructorStats.reset_all()
 
 
-_long_marker = re.compile(r"([0-9])L")
 _hexadecimal = re.compile(r"0x[0-9a-fA-F]+")
-
-# Avoid collecting Python3 only files
-collect_ignore = []
 
 
 def _strip_and_dedent(s):
@@ -179,9 +175,7 @@ class SanitizedString:
 
 
 def _sanitize_general(s):
-    s = s.strip()
-    s = s.replace("pybind11_tests.", "m.")
-    return _long_marker.sub(r"\1", s)
+    return s.strip().replace("pybind11_tests.", "m.")
 
 
 def _sanitize_docstring(thing):
