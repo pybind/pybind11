@@ -385,11 +385,25 @@ def test_int_convert(doc, prefix):
         def __int__(self):
             raise self.exc
 
-    for exc in (KeyboardInterrupt, RuntimeError):
+    class RaisingOnIndexOnly:
+        def __init__(self, exc):
+            self.exc = exc
+
+        def __index__(self):
+            raise self.exc
+
+    for exc in (KeyboardInterrupt, RecursionError, ZeroDivisionError):
         pytest.raises(exc, convert, RaisingOnIndex(exc))
         pytest.raises(exc, noconvert, RaisingOnIndex(exc))
         pytest.raises(exc, convert, RaisingOnInt(exc))
         requires_conversion(RaisingOnInt(exc))
+
+    assert convert(RaisingOnIndex(RuntimeError)) == 42
+    requires_conversion(RaisingOnIndex(RuntimeError))
+    cant_convert(RaisingOnIndexOnly(RuntimeError))
+    requires_conversion(RaisingOnIndexOnly(RuntimeError))
+    cant_convert(RaisingOnInt(RuntimeError))
+    requires_conversion(RaisingOnInt(RuntimeError))
 
 
 def test_float_convert(doc):
@@ -442,10 +456,33 @@ def test_float_convert(doc):
         def __index__(self):
             raise self.exc
 
-    for exc in (KeyboardInterrupt, RuntimeError):
+    class FloatErrorIntFallback:
+        def __init__(self, exc):
+            self.exc = exc
+
+        def __float__(self):
+            raise self.exc
+
+        def __int__(self):
+            return 42
+
+    for exc in (KeyboardInterrupt, RecursionError, ZeroDivisionError):
         pytest.raises(exc, convert, RaisingOnFloat(exc))
         requires_conversion(RaisingOnFloat(exc))
         pytest.raises(exc, convert, RaisingOnIndex(exc))
+        pytest.raises(exc, m.overload_resolution_test, FloatErrorIntFallback(exc))
+
+    cant_convert(RaisingOnFloat(RuntimeError))
+    requires_conversion(RaisingOnFloat(RuntimeError))
+    cant_convert(RaisingOnIndex(RuntimeError))
+    requires_conversion(RaisingOnIndex(RuntimeError))
+    # TODO: Avoid DeprecationWarning in `PyLong_AsLong` (and similar)
+    if sys.version_info < (3, 10) and env.CPYTHON:
+        with pytest.deprecated_call():
+            result = m.overload_resolution_test(FloatErrorIntFallback(RuntimeError))
+    else:
+        result = m.overload_resolution_test(FloatErrorIntFallback(RuntimeError))
+    assert result == "int: 42"
 
 
 @pytest.mark.parametrize("prefix", ["int", "uint"])
@@ -735,7 +772,9 @@ def test_complex_method_error_with_index():
 
 
 @pytest.mark.parametrize("method", ["__complex__", "__float__", "__index__"])
-@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+@pytest.mark.parametrize(
+    "error_type", [KeyboardInterrupt, RecursionError, ZeroDivisionError]
+)
 def test_complex_conversion_propagates_error(method, error_type):
     error = error_type("conversion failed")
 
@@ -750,7 +789,9 @@ def test_complex_conversion_propagates_error(method, error_type):
         m.complex_noconvert(value)
 
 
-@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+@pytest.mark.parametrize(
+    "error_type", [KeyboardInterrupt, RecursionError, ZeroDivisionError]
+)
 def test_complex_strict_conversion_propagates_error(error_type):
     error = error_type("conversion failed")
 
@@ -766,7 +807,9 @@ def test_complex_strict_conversion_propagates_error(error_type):
 @pytest.mark.parametrize(
     ("base", "method", "result"), [(object, "__float__", 1.5), (int, "__index__", 42)]
 )
-@pytest.mark.parametrize("error_type", [KeyboardInterrupt, RuntimeError])
+@pytest.mark.parametrize(
+    "error_type", [KeyboardInterrupt, RecursionError, ZeroDivisionError]
+)
 def test_complex_overload_propagates_error(base, method, result, error_type):
     error = error_type("conversion failed")
 
@@ -783,7 +826,9 @@ def test_complex_overload_propagates_error(base, method, result, error_type):
 
 
 @pytest.mark.parametrize("method", ["__complex__", "__float__", "__index__"])
-@pytest.mark.parametrize("error_type", [TypeError, ValueError, OverflowError])
+@pytest.mark.parametrize(
+    "error_type", [TypeError, ValueError, OverflowError, RuntimeError]
+)
 def test_complex_conversion_rejects_conversion_error(method, error_type):
     def fail(_self):
         raise error_type("conversion failed")
@@ -793,10 +838,11 @@ def test_complex_conversion_rejects_conversion_error(method, error_type):
         m.complex_convert(value)
 
 
-def test_complex_overload_falls_back_after_conversion_error():
+@pytest.mark.parametrize("error_type", [ValueError, RuntimeError])
+def test_complex_overload_falls_back_after_conversion_error(error_type):
     class Convertible:
         def __complex__(self):
-            raise ValueError("conversion failed")
+            raise error_type("conversion failed")
 
         def __float__(self):
             return 1.5
@@ -870,6 +916,7 @@ def test_complex_custom_descriptor():
     "error_type",
     [
         KeyboardInterrupt,
+        RecursionError,
         RuntimeError,
         AttributeError,
         TypeError,
@@ -889,7 +936,7 @@ def test_complex_custom_descriptor_error(error_type):
     class Convertible:
         __complex__ = ComplexDescriptor()
 
-    if error_type in (TypeError, ValueError, OverflowError):
+    if error_type in (TypeError, ValueError, OverflowError, RuntimeError):
         with pytest.raises(TypeError, match="incompatible function arguments"):
             m.complex_convert(Convertible())
     else:

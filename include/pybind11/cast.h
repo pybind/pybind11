@@ -222,10 +222,13 @@ public:                                                                         
     template <typename T_>                                                                        \
     using cast_op_type = ::pybind11::detail::movable_cast_op_type<T_>
 
-// Treat TypeError, ValueError, and OverflowError as conversion failures.
-// Propagate other exceptions.
+// Treat TypeError, ValueError, OverflowError, and RuntimeError (e.g. PyTorch tensors) as
+// conversion failures, while still propagating RecursionError (a RuntimeError subclass) and
+// other exceptions such as KeyboardInterrupt.
 inline void clear_likely_arithmetic_conversion_error() {
-    clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError});
+    clear_matching_error_or_throw(
+        {PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError, PyExc_RuntimeError},
+        {PyExc_RecursionError});
 }
 
 template <typename T>
