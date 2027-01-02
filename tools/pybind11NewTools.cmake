@@ -501,6 +501,8 @@ function(pybind11_add_module target_name)
 
   target_link_libraries(${target_name} PRIVATE pybind11::headers)
 
+  _pybind11_prefer_subdirectory_headers(${target_name})
+
   if(lib_type STREQUAL "MODULE")
     if(NOT stable_abi)
       target_link_libraries(${target_name} PRIVATE pybind11::module)

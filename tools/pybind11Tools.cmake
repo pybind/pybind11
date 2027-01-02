@@ -179,6 +179,8 @@ function(pybind11_add_module target_name)
 
   _pybind11_maybe_precompile(${target_name} "${ARG_PRECOMPILE}" "${ARG_NO_PRECOMPILE}" OFF)
 
+  _pybind11_prefer_subdirectory_headers(${target_name})
+
   if(ARG_SYSTEM)
     message(
       STATUS

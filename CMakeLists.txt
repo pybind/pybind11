@@ -94,6 +94,12 @@ endif()
 # Options
 option(PYBIND11_INSTALL "Install pybind11 header files?" ${PYBIND11_MASTER_PROJECT})
 option(PYBIND11_TEST "Build pybind11 test suite?" ${PYBIND11_MASTER_PROJECT})
+option(PYBIND11_USE_SYSTEM_HEADERS
+       "Mark pybind11 headers as system headers in add_subdirectory mode" ON)
+set_property(GLOBAL PROPERTY PYBIND11_USE_SYSTEM_HEADERS "${PYBIND11_USE_SYSTEM_HEADERS}")
+if(NOT PYBIND11_USE_SYSTEM_HEADERS)
+  set(pybind11_system "")
+endif()
 option(PYBIND11_NOPYTHON "Disable search for Python" OFF)
 option(PYBIND11_DISABLE_HANDLE_TYPE_NAME_DEFAULT_IMPLEMENTATION
        "To enforce that a handle_type_name<> specialization exists" OFF)
