@@ -929,6 +929,8 @@ TEST_SUBMODULE(smart_ptr, m) {
     mixed.def_readonly("value", &HolderMayThrowMixed::value);
 
     m.def("holder_test_address_is_registered", [](std::uintptr_t address) {
+        // Use the saved address only as a registry key, even after the value is freed.
+        // NOLINTNEXTLINE(performance-no-int-to-ptr)
         auto *ptr = reinterpret_cast<void *>(address);
         return py::detail::with_instance_map(
             ptr, [ptr](py::detail::instance_map &instances) { return instances.count(ptr) != 0; });
