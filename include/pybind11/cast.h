@@ -473,16 +473,11 @@ public:
                 value = (res != 0);
                 return true;
             }
-            if (PyErr_Occurred() != nullptr) {
-                // Treat TypeError, ValueError, and RuntimeError (e.g. PyTorch tensors) as
-                // conversion failures, while still propagating RecursionError (a RuntimeError
-                // subclass) and other exceptions such as KeyboardInterrupt.
-                if (PyErr_ExceptionMatches(PyExc_RecursionError) != 0) {
-                    throw error_already_set();
-                }
-                clear_matching_error_or_throw(
-                    {PyExc_TypeError, PyExc_ValueError, PyExc_RuntimeError});
-            }
+            // Treat TypeError, ValueError, and RuntimeError (e.g. PyTorch tensors) as conversion
+            // failures, while still propagating RecursionError (a RuntimeError subclass) and
+            // other exceptions such as KeyboardInterrupt.
+            clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError, PyExc_RuntimeError},
+                                          {PyExc_RecursionError});
         }
         return false;
     }
