@@ -298,10 +298,16 @@ nested in automatically converted STL containers. The C++ function must not
 retain any such view after it returns unless it separately guarantees that the
 backing storage remains alive and valid.
 
-Lifetime support keeps the Python object alive, but does not prevent its storage
-from being invalidated. For example, if C++ releases the GIL or calls back into
-Python, resizing a backing ``bytearray`` while the view is in use can invalidate
-the view.
+On CPython, a ``std::string_view`` loaded from a ``bytearray`` also locks the
+size of the ``bytearray`` until the bound function returns. An attempt to resize
+it before then raises ``BufferError``. This also applies to a
+``py::cast<std::string_view>()`` in the body of a bound function, even after the
+view is no longer used. If the function must resize the ``bytearray``, cast to
+``std::string`` instead.
+
+The lock does not prevent changes to the contents of the ``bytearray``. On PyPy
+and GraalPy there is no lock, so a resize while the view is in use (for example,
+if C++ releases the GIL or calls back into Python) can invalidate the view.
 
 A direct Python-to-C++ :func:`py::cast` made when no bound-function call is
 active has no such lifetime support. When a cast to a non-owning view succeeds,
