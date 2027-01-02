@@ -93,10 +93,13 @@ all_type_info_populate(PyTypeObject *t, std::vector<type_info *> &bases) {
     auto const &type_dict = get_internals().registered_types_py;
     for (size_t i = 0; i < check.size(); i++) {
         auto *type = check[i];
-        // Ignore Python2 old-style class super type:
-        if (!PyType_Check((PyObject *) type)) {
+#if defined(Py_LIMITED_API)
+        // The stable ABI reads __bases__ through attribute lookup, where a
+        // metaclass descriptor can shadow the tuple of actual base types.
+        if (!PyType_Check(reinterpret_cast<PyObject *>(type))) {
             continue;
         }
+#endif
 
         // Check `type` in the current set of registered python types:
         auto it = type_dict.find(type);

@@ -16,7 +16,7 @@
 
 #include "class.h"
 
-#if defined(Py_LIMITED_API)
+#if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)
 #    include <pybind11/gil_safe_call_once.h>
 #endif
 
@@ -28,7 +28,7 @@ PYBIND11_INLINE std::string get_fully_qualified_tp_name(PyTypeObject *type) {
     return get_tp_name(type);
 #else
     auto module_name = handle((PyObject *) type).attr("__module__").cast<std::string>();
-    if (module_name == PYBIND11_BUILTINS_MODULE)
+    if (module_name == "builtins")
         return get_tp_name(type);
     else
         return std::move(module_name) + "." + get_tp_name(type);
@@ -138,7 +138,7 @@ PYBIND11_INLINE PyTypeObject *make_static_property_type() {
 
 PYBIND11_INLINE PyTypeObject *make_static_property_type() {
     constexpr auto *name = "pybind11_static_property";
-    auto name_obj = reinterpret_steal<object>(PYBIND11_FROM_STRING(name));
+    auto name_obj = reinterpret_steal<object>(PyUnicode_FromString(name));
 
     /* Danger zone: from now (and until PyType_Ready), make sure to
        issue no Python C API calls which could potentially invoke the
@@ -211,10 +211,10 @@ pybind11_meta_setattro(PyObject *obj, PyObject *name, PyObject *value) {
     //   1. `Type.static_prop = value`             --> descr_set: `Type.static_prop.__set__(value)`
     //   2. `Type.static_prop = other_static_prop` --> setattro:  replace existing `static_prop`
     //   3. `Type.regular_attribute = value`       --> setattro:  regular attribute assignment
-    auto *const static_prop = (PyObject *) get_internals().static_property_type;
+    auto *const static_prop = get_internals().static_property_type;
     const auto call_descr_set = descr && (value != nullptr)
-                                && (PyObject_IsInstance(descr.ptr(), static_prop) != 0)
-                                && (PyObject_IsInstance(value, static_prop) == 0);
+                                && (PyObject_TypeCheck(descr.ptr(), static_prop) != 0)
+                                && (PyObject_TypeCheck(value, static_prop) == 0);
     if (call_descr_set) {
         // Call `static_property.__set__()` instead of replacing the `static_property`.
 #if defined(PYBIND11_HAS_DIRECT_STRUCT_ACCESS)
@@ -338,7 +338,7 @@ PYBIND11_INLINE PyTypeObject *make_default_metaclass() {
 
 PYBIND11_INLINE PyTypeObject *make_default_metaclass() {
     constexpr auto *name = "pybind11_type";
-    auto name_obj = reinterpret_steal<object>(PYBIND11_FROM_STRING(name));
+    auto name_obj = reinterpret_steal<object>(PyUnicode_FromString(name));
 
     /* Danger zone: from now (and until PyType_Ready), make sure to
        issue no Python C API calls which could potentially invoke the
@@ -447,6 +447,24 @@ PYBIND11_INLINE bool deregister_instance(instance *self, void *valptr, const typ
     return ret;
 }
 
+#if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)
+// The caller keeps a reference to the interpreter's builtin type.
+PYBIND11_INLINE PyTypeObject *import_static_type(const char *module_name, const char *type_name) {
+    auto mod = reinterpret_steal<object>(PyImport_ImportModule(module_name));
+    if (!mod) {
+        throw error_already_set();
+    }
+    return reinterpret_cast<PyTypeObject *>(object(mod.attr(type_name)).release().ptr());
+}
+
+PYBIND11_INLINE PyTypeObject *get_classmethod_type() {
+    PYBIND11_CONSTINIT static gil_safe_call_once_and_store<PyTypeObject *> storage;
+    return storage
+        .call_once_and_store_result([] { return import_static_type("builtins", "classmethod"); })
+        .get_stored();
+}
+#endif
+
 #if defined(Py_LIMITED_API)
 
 // Stand-in for PyInstanceMethod_Type, which the stable ABI does not export. Like CPython's
@@ -462,15 +480,6 @@ struct instancemethod_object {
 
 PYBIND11_INLINE instancemethod_object *instancemethod_data(PyObject *self) {
     return type_data<instancemethod_object>(self);
-}
-
-// A static builtin type that the stable ABI does not export. The reference is kept forever.
-PYBIND11_INLINE PyTypeObject *import_static_type(const char *module_name, const char *type_name) {
-    auto mod = reinterpret_steal<object>(PyImport_ImportModule(module_name));
-    if (!mod) {
-        throw error_already_set();
-    }
-    return reinterpret_cast<PyTypeObject *>(object(mod.attr(type_name)).release().ptr());
 }
 
 PYBIND11_INLINE PyTypeObject *get_bound_method_type() {
@@ -536,11 +545,17 @@ extern "C" PYBIND11_INLINE PyObject *instancemethod_getattro(PyObject *self, PyO
 
 extern "C" PYBIND11_INLINE PyObject *instancemethod_repr(PyObject *self) {
     PyObject *func = instancemethod_data(self)->func;
-    object name = getattr(func, "__name__", handle());
-    if (!name) {
+    PyObject *name = PyObject_GetAttrString(func, "__name__");
+    if (name == nullptr) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+            return nullptr;
+        }
+        PyErr_Clear();
         return PyUnicode_FromFormat("<instancemethod at %p>", self);
     }
-    return PyUnicode_FromFormat("<instancemethod %U at %p>", name.ptr(), self);
+    PyObject *result = PyUnicode_FromFormat("<instancemethod %U at %p>", name, self);
+    Py_DECREF(name);
+    return result;
 }
 
 extern "C" PYBIND11_INLINE int
@@ -894,7 +909,7 @@ PYBIND11_INLINE PyObject *make_object_base_type(PyTypeObject *metaclass) {
 
 PYBIND11_INLINE PyObject *make_object_base_type(PyTypeObject *metaclass) {
     constexpr auto *name = "pybind11_object";
-    auto name_obj = reinterpret_steal<object>(PYBIND11_FROM_STRING(name));
+    auto name_obj = reinterpret_steal<object>(PyUnicode_FromString(name));
 
     /* Danger zone: from now (and until PyType_Ready), make sure to
        issue no Python C API calls which could potentially invoke the
@@ -1101,7 +1116,7 @@ PYBIND11_INLINE void enable_buffer_protocol(PyHeapTypeObject *heap_type) {
 
 PYBIND11_INLINE type_names make_type_names(const type_record &rec, const object &module_) {
     type_names names;
-    names.name = reinterpret_steal<object>(PYBIND11_FROM_STRING(rec.name));
+    names.name = reinterpret_steal<object>(PyUnicode_FromString(rec.name));
     names.qualname = names.name;
     if (rec.scope && !PyModule_Check(rec.scope.ptr()) && hasattr(rec.scope, "__qualname__")) {
         names.qualname = reinterpret_steal<object>(

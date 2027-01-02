@@ -25,6 +25,7 @@
 #include "typing.h"
 
 #include <cassert>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -462,7 +463,8 @@ protected:
             constexpr bool has_kw_only_args = any_of<std::is_same<kw_only, Extra>...>::value,
                            has_pos_only_args = any_of<std::is_same<pos_only, Extra>...>::value,
                            has_arg_annotations = any_of<is_keyword<Extra>...>::value;
-            constexpr bool has_is_method = any_of<std::is_same<is_method, Extra>...>::value;
+            constexpr bool has_is_method = any_of<std::is_same<is_method, Extra>...,
+                                                  std::is_same<is_classmethod, Extra>...>::value;
             // The implicit `self` argument is not present and not counted in method definitions.
             constexpr bool has_args = cast_in::args_pos >= 0;
             constexpr bool is_method_with_self_arg_only = has_is_method && !has_args;
@@ -559,27 +561,7 @@ protected:
                                 Py_ssize_t nargs,
                                 PyObject *kwnames_in);
 
-    static ssize_t keyword_index(PyObject *haystack, char const *needle) {
-        /* kwargs is usually very small (<= 5 entries).  The arg strings are typically interned.
-         * CPython itself implements the search this way, first comparing all pointers ... which is
-         * cheap and will work if the strings are interned.  If it fails, then it falls back to a
-         * second lexicographic check. This is wildly expensive for huge argument lists, but those
-         * are incredibly rare so we optimize for the vastly common case of just a couple of args.
-         */
-        auto n = detail::tuple_size(haystack);
-        auto s = reinterpret_steal<pybind11::str>(PyUnicode_InternFromString(needle));
-        for (ssize_t i = 0; i < n; ++i) {
-            if (detail::tuple_get_item(haystack, i) == s.ptr()) {
-                return i;
-            }
-        }
-        for (ssize_t i = 0; i < n; ++i) {
-            if (PyUnicode_Compare(detail::tuple_get_item(haystack, i), s.ptr()) == 0) {
-                return i;
-            }
-        }
-        return -1;
-    }
+    static ssize_t keyword_index(PyObject *haystack, char const *needle);
 };
 
 PYBIND11_NAMESPACE_BEGIN(detail)
@@ -866,45 +848,13 @@ protected:
     void mark_parents_nonsimple(PyTypeObject *value);
 
     void install_buffer_funcs(buffer_info *(*get_buffer)(PyObject *, void *),
-                              void *get_buffer_data) {
-        auto *type = reinterpret_cast<PyTypeObject *>(m_ptr);
-        auto *tinfo = detail::get_type_info(type);
-
-        // Stable-ABI builds require Python 3.12+, so defined(Py_LIMITED_API) is redundant.
-        // Retain it to document that these builds must use the public slot API.
-#if defined(Py_LIMITED_API) || PY_VERSION_HEX >= 0x030A0000
-        const bool has_getbuffer = PyType_GetSlot(type, Py_bf_getbuffer) != nullptr;
-#else
-        // PyType_GetSlot() does not see slots inherited through tp_as_buffer before Python 3.10.
-        const bool has_getbuffer
-            = type->tp_as_buffer != nullptr && type->tp_as_buffer->bf_getbuffer != nullptr;
-#endif
-        if (!has_getbuffer) {
-            pybind11_fail("To be able to register buffer protocol support for the type '"
-                          + get_fully_qualified_tp_name(tinfo->type)
-                          + "' the associated class<>(..) invocation must "
-                            "include the pybind11::buffer_protocol() annotation!");
-        }
-
-        tinfo->get_buffer = get_buffer;
-        tinfo->get_buffer_data = get_buffer_data;
-    }
+                              void *get_buffer_data);
 
     // rec_func must be set for either fget or fset.
     void def_property_static_impl(const char *name,
                                   handle fget,
                                   handle fset,
-                                  detail::function_record *rec_func) {
-        const auto is_static = (rec_func != nullptr) && !(rec_func->is_method && rec_func->scope);
-        const auto has_doc = (rec_func != nullptr) && (rec_func->doc != nullptr)
-                             && pybind11::options::show_user_defined_docstrings();
-        auto property = handle(reinterpret_cast<PyObject *>(
-            is_static ? get_internals().static_property_type : &PyProperty_Type));
-        attr(name) = property(fget.ptr() ? fget : none(),
-                              fset.ptr() ? fset : none(),
-                              /*deleter*/ none(),
-                              pybind11::str(has_doc ? rec_func->doc : ""));
-    }
+                                  detail::function_record *rec_func);
 };
 
 /// Set the pointer to operator new if it exists. The cast is needed because it can be overloaded.
@@ -963,6 +913,9 @@ inline void call_operator_delete(void *p, size_t s, size_t a) {
 }
 
 void add_class_method(object &cls, const char *name_, const cpp_function &cf);
+enum class method_kind { instance, static_, class_ };
+
+object method_sibling(handle cls, const char *name_, method_kind kind);
 
 /// Type trait to rebind a member function pointer's class to `Derived`, preserving all
 /// cv/ref/noexcept qualifiers. The primary template has no `type` member, providing SFINAE
@@ -1419,11 +1372,12 @@ public:
 
     template <typename Func, typename... Extra>
     PYBIND11_ALWAYS_INLINE class_ &def(const char *name_, Func &&f, const Extra &...extra) {
-        cpp_function cf(method_adaptor<type>(std::forward<Func>(f)),
-                        name(name_),
-                        is_method(*this),
-                        sibling(getattr(*this, name_, none())),
-                        extra...);
+        cpp_function cf(
+            method_adaptor<type>(std::forward<Func>(f)),
+            name(name_),
+            is_method(*this),
+            sibling(detail::method_sibling(*this, name_, detail::method_kind::instance)),
+            extra...);
         add_class_method(*this, name_, cf);
         return *this;
     }
@@ -1432,13 +1386,31 @@ public:
     class_ &def_static(const char *name_, Func &&f, const Extra &...extra) {
         static_assert(!std::is_member_function_pointer<Func>::value,
                       "def_static(...) called with a non-static member function pointer");
-        cpp_function cf(std::forward<Func>(f),
-                        name(name_),
-                        scope(*this),
-                        sibling(getattr(*this, name_, none())),
-                        extra...);
+        cpp_function cf(
+            std::forward<Func>(f),
+            name(name_),
+            scope(*this),
+            sibling(detail::method_sibling(*this, name_, detail::method_kind::static_)),
+            extra...);
         auto cf_name = cf.name();
         attr(std::move(cf_name)) = staticmethod(std::move(cf));
+        return *this;
+    }
+
+    template <typename Func, typename... Extra>
+    class_ &def_classmethod(const char *name_, Func &&f, const Extra &...extra) {
+        static_assert(!std::is_member_function_pointer<detail::remove_cvref_t<Func>>::value,
+                      "def_classmethod(...) called with a non-static member function pointer");
+        cpp_function cf(std::forward<Func>(f),
+                        name(name_),
+                        is_classmethod(*this),
+                        sibling(detail::method_sibling(*this, name_, detail::method_kind::class_)),
+                        extra...);
+        auto cf_name = cf.name();
+        // Wrap the PyCFunction directly. From Python 3.13, a classmethod does not unwrap
+        // an instancemethod when it binds.
+        attr(std::move(cf_name))
+            = classmethod(reinterpret_borrow<object>(detail::get_function(cf)));
         return *this;
     }
 

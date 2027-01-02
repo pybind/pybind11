@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import builtins
+import importlib.machinery
 import sys
 import types
 
@@ -86,6 +86,89 @@ def test_reimport():
     assert x is y
 
 
+@pytest.mark.parametrize(
+    "spec", [types.SimpleNamespace(), types.SimpleNamespace(name=None)]
+)
+def test_cached_create_module_missing_name(spec):
+    with pytest.raises(ImportError, match="module spec is missing a name"):
+        m.cached_create_module_no_cpp_throw(spec)
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, KeyboardInterrupt])
+def test_cached_create_module_name_getter_error(error_type):
+    err = error_type("name getter failed")
+
+    class Spec:
+        @property
+        def name(self):
+            raise err
+
+    with pytest.raises(error_type) as excinfo:
+        m.cached_create_module_no_cpp_throw(Spec())
+    assert excinfo.value is err
+
+
+@pytest.mark.parametrize("raise_on_str", [False, True])
+def test_cached_create_module_non_str_name(raise_on_str):
+    called = False
+
+    class Name:
+        def __str__(self):
+            nonlocal called
+            called = True
+            if raise_on_str:
+                raise RuntimeError("__str__ failed")
+            return "pybind11_tests"
+
+    with pytest.raises(TypeError, match="module spec name must be a str"):
+        m.cached_create_module_no_cpp_throw(types.SimpleNamespace(name=Name()))
+    assert not called
+
+
+@pytest.mark.parametrize("fail_hash", [True, False], ids=["hash", "eq"])
+def test_cached_create_module_cache_lookup_error(fail_hash):
+    import pybind11_tests
+
+    err = RuntimeError("cache lookup failed")
+
+    class Name(str):
+        def __hash__(self):
+            if fail_hash:
+                raise err
+            return super().__hash__()
+
+        def __eq__(self, other):
+            raise err
+
+    name = Name("pybind11_tests")
+    with pytest.raises(RuntimeError) as excinfo:
+        m.cached_create_module_no_cpp_throw(types.SimpleNamespace(name=name))
+    assert excinfo.value is err
+
+    original_spec = getattr(pybind11_tests, "__spec__", None)
+    if original_spec is not None:
+        create_module = getattr(original_spec.loader, "create_module", None)
+        if callable(create_module):
+            spec = importlib.machinery.ModuleSpec(
+                name=name, loader=original_spec.loader, origin=original_spec.origin
+            )
+            with pytest.raises(RuntimeError) as excinfo:
+                create_module(spec)
+            assert excinfo.value is err
+
+
+def test_cached_create_module_success():
+    import pybind11_tests
+
+    spec = types.SimpleNamespace(name="pybind11_tests")
+    assert m.cached_create_module_no_cpp_throw(spec) is pybind11_tests
+
+    spec = types.SimpleNamespace(name="pybind11_test_uncached_module")
+    mod = m.cached_create_module_no_cpp_throw(spec)
+    assert isinstance(mod, types.ModuleType)
+    assert mod.__name__ == spec.name
+
+
 @pytest.mark.xfail(
     "env.GRAALPY",
     reason="TODO should be fixed on GraalPy side (failure was introduced by pr #5782)",
@@ -112,14 +195,6 @@ def test_duplicate_registration():
     """Registering two things with the same name"""
 
     assert m.duplicate_registration() == []
-
-
-def test_builtin_key_type():
-    """Test that all the keys in the builtin modules have type str.
-
-    Previous versions of pybind11 would add a unicode key in python 2.
-    """
-    assert all(type(k) == str for k in dir(builtins))
 
 
 @pytest.mark.skipif(not env.CPYTHON, reason="Relies on sys.getrefcount()")

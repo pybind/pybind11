@@ -309,6 +309,100 @@ def test_static_properties():
     assert NO_DELETER_MSG in str(excinfo.value)
 
 
+@pytest.mark.parametrize("spoof", [False, True], ids=["raising", "spoofed"])
+def test_regular_attribute_with_dynamic_class(spoof):
+    static_prop_type = type(m.TestProperties.__dict__["def_readwrite_static"])
+
+    class Descr:
+        @property
+        def __class__(self):
+            if spoof:
+                return static_prop_type
+            raise RuntimeError("unexpected __class__ access")
+
+    class Sub(m.TestProperties):
+        x = Descr()
+
+    Sub.x = 123
+    assert Sub.x == 123
+
+
+def test_static_property_assignment_with_raising_class():
+    class Value:
+        @property
+        def __class__(self):
+            raise RuntimeError("unexpected __class__ access")
+
+    class Sub(m.TestProperties):
+        pass
+
+    with pytest.raises(TypeError):
+        Sub.def_readwrite_static = Value()
+    assert "def_readwrite_static" not in Sub.__dict__
+
+
+@pytest.mark.parametrize("spoof", [False, True], ids=["raising", "spoofed"])
+def test_custom_static_property_assignment_with_dynamic_class(spoof):
+    static_prop_type = type(m.TestProperties.__dict__["def_readwrite_static"])
+    calls = []
+
+    class Value:
+        @property
+        def __class__(self):
+            if spoof:
+                return static_prop_type
+            raise RuntimeError("unexpected __class__ access")
+
+    def fget(_cls):
+        return None
+
+    def fset(_cls, value):
+        calls.append(value)
+
+    # Pass an explicit doc string: Python < 3.12 pybind11_static_property has no __dict__.
+    descr = static_prop_type(fget, fset, None, "")
+
+    class Sub(m.TestProperties):
+        dyn = descr
+
+    value = Value()
+    Sub.dyn = value
+    assert len(calls) == 1
+    assert calls[0] is value
+    assert Sub.__dict__["dyn"] is descr
+
+
+@pytest.mark.parametrize("use_subclass", [False, True], ids=["base", "subclass"])
+def test_custom_static_property_replacement(use_subclass):
+    static_prop_type = type(m.TestProperties.__dict__["def_readwrite_static"])
+    calls = []
+
+    class StaticPropertySubclass(static_prop_type):
+        pass
+
+    def fget(_cls):
+        return None
+
+    def old_fset(_cls, value):
+        calls.append(("old", value))
+
+    def new_fset(_cls, value):
+        calls.append(("new", value))
+
+    class Sub(m.TestProperties):
+        dyn = static_prop_type(fget, old_fset, None, "")
+
+    replacement_type = StaticPropertySubclass if use_subclass else static_prop_type
+    replacement = replacement_type(fget, new_fset, None, "")
+    Sub.dyn = replacement
+    assert not calls
+    assert Sub.__dict__["dyn"] is replacement
+
+    Sub.dyn = 123
+    assert calls == [("new", 123)]
+    assert Sub.__dict__["dyn"] is replacement
+
+
 def test_static_cls():
     """Static property getter and setters expect the type object as the their only argument"""
 
@@ -385,6 +479,40 @@ def test_no_mixed_overloads():
             " -> str"
         )
     )
+
+    with pytest.raises(RuntimeError) as excinfo:
+        m.ExampleMandA.add_mixed_overloads3()
+    assert (
+        str(excinfo.value)
+        == "overloading a method with both class and instance methods is not supported; "
+        + (
+            "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more details"
+            if not detailed_error_messages_enabled
+            else "error while attempting to bind class method ExampleMandA.overload_mixed3"
+        )
+    )
+    # The instance method is still usable.
+    assert m.ExampleMandA().overload_mixed3(1, 2) == "(int, int)"
+
+    for add, kind in (
+        (m.ExampleMandA.add_mixed_overloads4, "instance"),
+        (m.ExampleMandA.add_mixed_overloads5, "static"),
+    ):
+        for prefix in ("", "_"):
+            name = f"{prefix}overload_class_and_{kind}"
+            with pytest.raises(
+                RuntimeError,
+                match=f"overloading a method with both class and {kind} methods is not supported",
+            ):
+                add(name)
+            assert getattr(m.ExampleMandA, name)() == "cls"
+
+    with pytest.raises(
+        RuntimeError,
+        match="overloading a method with both class and static methods is not supported",
+    ):
+        m.ExampleMandA.add_mixed_overloads6()
+    assert m.ExampleMandA.overload_mixed6() == "static"
 
 
 @pytest.mark.parametrize("access", ["ro", "rw", "static_ro", "static_rw"])

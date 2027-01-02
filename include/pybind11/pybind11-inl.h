@@ -232,19 +232,75 @@ PYBIND11_INLINE void cache_completed_module(pybind11::object const &mod) {
 PYBIND11_INLINE PyObject *cached_create_module(PyObject *spec, PyModuleDef *) {
     (void) &cache_completed_module; // silence unused-function warnings, it is used in a macro
 
-    auto nameobj = getattr(reinterpret_borrow<object>(spec), "name", none());
+    auto nameobj = reinterpret_steal<object>(PyObject_GetAttrString(spec, "name"));
+    if (!nameobj) {
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) != 0) {
+            PyErr_Clear();
+            set_error(PyExc_ImportError, "module spec is missing a name");
+        }
+        return nullptr;
+    }
     if (nameobj.is_none()) {
         set_error(PyExc_ImportError, "module spec is missing a name");
         return nullptr;
     }
-
-    auto *mod = get_cached_module(nameobj);
-    if (mod) {
-        Py_INCREF(mod);
-    } else {
-        mod = PyModule_NewObject(nameobj.ptr());
+    if (!PyUnicode_Check(nameobj.ptr())) {
+        set_error(PyExc_TypeError, "module spec name must be a str");
+        return nullptr;
     }
-    return mod;
+
+    // Py_mod_create runs before Py_mod_exec refreshes internals after an interpreter restart,
+    // so keep this lookup in pure C-API without throwing error_already_set (whose destructor
+    // acquires the GIL via get_internals()).
+#if defined(PYPY_VERSION) || defined(GRAALVM_PYTHON)
+    PyObject *state = PyEval_GetBuiltins();
+#else
+    auto *istate = get_current_interpreter_state();
+    PyObject *state = istate != nullptr ? PyInterpreterState_GetDict(istate) : nullptr;
+#endif
+    if (state == nullptr || !PyDict_Check(state)) {
+        if (PyErr_Occurred() == nullptr) {
+            set_error(PyExc_SystemError, "pybind11::detail::get_python_state_dict() FAILED");
+        }
+        return nullptr;
+    }
+
+    auto dict_getitemref_no_throw = [](PyObject *dict_obj, PyObject *key) noexcept -> PyObject * {
+#if (defined(Py_LIMITED_API) && Py_LIMITED_API + 0 >= 0x030D0000)                                 \
+    || (!defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030D00A1)
+        PyObject *rv = nullptr;
+        if (PyDict_GetItemRef(dict_obj, key, &rv) < 0) {
+            return nullptr;
+        }
+        return rv;
+#else
+        PyObject *rv = PyDict_GetItemWithError(dict_obj, key);
+        Py_XINCREF(rv);
+        return rv;
+#endif
+    };
+
+    auto cache_key = reinterpret_steal<object>(PyUnicode_FromString("__pybind11_module_cache"));
+    if (!cache_key) {
+        return nullptr;
+    }
+    auto cache = reinterpret_steal<object>(dict_getitemref_no_throw(state, cache_key.ptr()));
+    if (!cache) {
+        if (PyErr_Occurred() != nullptr) {
+            return nullptr;
+        }
+        return PyModule_NewObject(nameobj.ptr());
+    }
+    if (!PyDict_Check(cache.ptr())) {
+        set_error(PyExc_TypeError, "__pybind11_module_cache must be a dict");
+        return nullptr;
+    }
+
+    PyObject *mod = dict_getitemref_no_throw(cache.ptr(), nameobj.ptr());
+    if (mod != nullptr || PyErr_Occurred() != nullptr) {
+        return mod;
+    }
+    return PyModule_NewObject(nameobj.ptr());
 }
 
 PYBIND11_NAMESPACE_END(detail)
@@ -312,6 +368,69 @@ PYBIND11_INLINE void add_pickle_reduce_ex(handle cl) {
         throw error_already_set();
     }
     cl.attr("__reduce_ex__") = descriptor;
+}
+
+PYBIND11_INLINE object method_sibling(handle cls, const char *name_, method_kind kind) {
+    object existing = getattr(cls, name_, none());
+    if (existing.is_none()) {
+        return existing;
+    }
+
+    bool existing_is_classmethod = false;
+    if (!PyCFunction_Check(existing.ptr()) && !PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        // Inspect the raw descriptor here. A bound-method check under the stable ABI would
+        // initialize types.MethodType even while registering an ordinary method.
+        auto *cls_type = reinterpret_cast<PyTypeObject *>(cls.ptr());
+        str name_obj(name_);
+#if defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
+        auto descriptor = reinterpret_steal<object>(_PyType_LookupRef(cls_type, name_obj.ptr()));
+#else
+        auto descriptor = type_lookup(cls_type, name_obj);
+#endif
+        if (descriptor && !descriptor.is(existing) && PyClassMethod_Check(descriptor.ptr())) {
+            existing = reinterpret_borrow<object>(descriptor).attr("__func__");
+            existing_is_classmethod = true;
+        }
+    }
+
+    const bool is_classmethod = kind == method_kind::class_;
+    if (!is_classmethod && !existing_is_classmethod) {
+        return existing;
+    }
+
+    handle func = existing;
+    if (PYBIND11_INSTANCE_METHOD_CHECK(existing.ptr())) {
+        func = PYBIND11_INSTANCE_METHOD_GET_FUNCTION(existing.ptr());
+    }
+
+    if (is_classmethod != existing_is_classmethod && func && PyCFunction_Check(func.ptr())) {
+        // Both instance methods and classmethods set function_record::is_method.
+        // Only reject mixing in one class. initialize_generic starts a new chain for
+        // functions declared on a different class.
+        auto *self = PYBIND11_PYCFUNCTION_GET_SELF(func.ptr());
+        auto *rec = self != nullptr ? function_record_ptr_from_PyObject(self) : nullptr;
+        if (rec != nullptr && rec->scope.is(cls)) {
+            const bool other_is_static
+                = is_classmethod ? !rec->is_method : kind == method_kind::static_;
+            pybind11_fail(
+                std::string("overloading a method with both class and ")
+                + (other_is_static ? "static" : "instance")
+                + " methods is not supported; "
+#if !defined(PYBIND11_DETAILED_ERROR_MESSAGES)
+                  "#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for more "
+                  "details"
+#else
+                  "error while attempting to bind "
+                + (kind == method_kind::class_    ? "class"
+                   : kind == method_kind::static_ ? "static"
+                                                  : "instance")
+                + " method " + std::string(pybind11::str(cls.attr("__name__"))) + "."
+                + std::string(name_)
+#endif
+            );
+        }
+    }
+    return reinterpret_borrow<object>(func);
 }
 
 PYBIND11_INLINE str enum_name(handle arg) {
@@ -909,6 +1028,28 @@ PYBIND11_INLINE void cpp_function::destruct(detail::function_record *rec, bool f
     }
 }
 
+PYBIND11_INLINE ssize_t cpp_function::keyword_index(PyObject *haystack, char const *needle) {
+    /* kwargs is usually very small (<= 5 entries).  The arg strings are typically interned.
+     * CPython itself implements the search this way, first comparing all pointers ... which is
+     * cheap and will work if the strings are interned.  If it fails, then it falls back to a
+     * second lexicographic check. This is wildly expensive for huge argument lists, but those
+     * are incredibly rare so we optimize for the vastly common case of just a couple of args.
+     */
+    auto n = detail::tuple_size(haystack);
+    auto s = reinterpret_steal<pybind11::str>(PyUnicode_InternFromString(needle));
+    for (ssize_t i = 0; i < n; ++i) {
+        if (detail::tuple_get_item(haystack, i) == s.ptr()) {
+            return i;
+        }
+    }
+    for (ssize_t i = 0; i < n; ++i) {
+        if (PyUnicode_Compare(detail::tuple_get_item(haystack, i), s.ptr()) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                                                    PyObject *const *args_in_arr,
                                                    Py_ssize_t nargs,
@@ -1492,6 +1633,47 @@ PYBIND11_INLINE void generic_type::mark_parents_nonsimple(PyTypeObject *value) {
     }
 }
 
+PYBIND11_INLINE void generic_type::install_buffer_funcs(buffer_info *(*get_buffer)(PyObject *,
+                                                                                   void *),
+                                                        void *get_buffer_data) {
+    auto *type = reinterpret_cast<PyTypeObject *>(m_ptr);
+    auto *tinfo = detail::get_type_info(type);
+
+    // Stable-ABI builds require Python 3.12+, so defined(Py_LIMITED_API) is redundant.
+    // Retain it to document that these builds must use the public slot API.
+#if defined(Py_LIMITED_API) || PY_VERSION_HEX >= 0x030A0000
+    const bool has_getbuffer = PyType_GetSlot(type, Py_bf_getbuffer) != nullptr;
+#else
+    // PyType_GetSlot() does not see slots inherited through tp_as_buffer before Python 3.10.
+    const bool has_getbuffer
+        = type->tp_as_buffer != nullptr && type->tp_as_buffer->bf_getbuffer != nullptr;
+#endif
+    if (!has_getbuffer) {
+        pybind11_fail("To be able to register buffer protocol support for the type '"
+                      + get_fully_qualified_tp_name(tinfo->type)
+                      + "' the associated class<>(..) invocation must "
+                        "include the pybind11::buffer_protocol() annotation!");
+    }
+
+    tinfo->get_buffer = get_buffer;
+    tinfo->get_buffer_data = get_buffer_data;
+}
+
+PYBIND11_INLINE void generic_type::def_property_static_impl(const char *name,
+                                                            handle fget,
+                                                            handle fset,
+                                                            detail::function_record *rec_func) {
+    const auto is_static = (rec_func != nullptr) && !(rec_func->is_method && rec_func->scope);
+    const auto has_doc = (rec_func != nullptr) && (rec_func->doc != nullptr)
+                         && pybind11::options::show_user_defined_docstrings();
+    auto property = handle(reinterpret_cast<PyObject *>(
+        is_static ? get_internals().static_property_type : &PyProperty_Type));
+    attr(name) = property(fget.ptr() ? fget : none(),
+                          fset.ptr() ? fset : none(),
+                          /*deleter*/ none(),
+                          pybind11::str(has_doc ? rec_func->doc : ""));
+}
+
 PYBIND11_NOINLINE_ATTR PYBIND11_INLINE void enum_base::init(bool is_arithmetic,
                                                             bool is_convertible) {
     m_base.attr("__entries") = dict();
@@ -1736,9 +1918,8 @@ PYBIND11_INLINE module_ module_::create_extension_module(const char *name,
         PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
 #    endif
     }
-    // TODO: Should be reinterpret_steal for Python 3, but Python also steals it again when
+    // TODO: Should be reinterpret_steal, but Python also steals it again when
     //       returned from PyInit_...
-    //       For Python 2, reinterpret_borrow was correct.
     return reinterpret_borrow<module_>(m);
 }
 #endif

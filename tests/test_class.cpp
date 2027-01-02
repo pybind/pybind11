@@ -14,6 +14,7 @@
 #    include <aligned_new>
 #endif
 
+#include <pybind11/functional.h>
 #include <pybind11/stl.h>
 
 #include "constructor_stats.h"
@@ -233,7 +234,25 @@ TEST_SUBMODULE(class_, m) {
     };
 
     py::class_<NoConstructor>(m, "NoConstructor")
-        .def_static("new_instance", &NoConstructor::new_instance, "Return an instance");
+        .def_static("new_instance", &NoConstructor::new_instance, "Return an instance")
+        .def_classmethod(
+            "new_instance_seq_id",
+            [](py::type &cls) {
+                py::int_ seq_id = getattr(cls, "seq_id", py::int_(0));
+                cls.attr("seq_id") = seq_id + py::int_(1);
+                return NoConstructorNew::new_instance();
+            },
+            "Returns a new instance and then increment the seq_id")
+        .def_classmethod(
+            "new_instance_seq_id_arg",
+            [](py::type &cls, int unused) {
+                py::int_ seq_id = getattr(cls, "seq_id", py::int_(0));
+                cls.attr("seq_id") = seq_id + py::int_(1);
+                cls.attr("unused") = unused;
+                return NoConstructorNew::new_instance();
+            },
+            py::arg("unused"),
+            "Returns a new instance and then increment the seq_id");
 
     py::class_<NoConstructorNew>(m, "NoConstructorNew")
         .def(py::init([]() { return nullptr; })) // Need a NOOP __init__
@@ -402,11 +421,32 @@ TEST_SUBMODULE(class_, m) {
         }
     };
 
-    py::class_<MyBase>(m, "MyBase").def_static("make", &MyBase::make);
+    auto my_base = py::class_<MyBase>(m, "MyBase");
+    my_base
+        .def_static("make", &MyBase::make)
+        // test_classmethod_overload_and_override
+        .def_classmethod("describe", [](const py::type &) { return "base"; })
+        .def_classmethod("describe", [](const py::type &, int) { return "base int"; })
+        .def_classmethod("instance_override", [](const py::type &cls) { return cls; })
+        .def_classmethod("static_override", [](const py::type &cls) { return cls; })
+        .def_classmethod("custom_classmethod", [](const py::type &cls) { return cls; })
+        // test_bound_classmethod_is_cpp_function
+        .def_classmethod("stateless_classmethod", +[](const py::type &cls) { return cls; });
+    m.def("is_cpp_function", [](const py::function &f) { return f.is_cpp_function(); });
+    m.def("call_with_my_derived", [](const std::function<py::type(const py::type &)> &f) {
+        return f(py::type::of<MyDerived>());
+    });
+    m.def("add_custom_classmethod_overload", [my_base]() mutable {
+        my_base.def_classmethod("custom_classmethod",
+                                [](const py::type &, int value) { return value + 1; });
+    });
 
     py::class_<MyDerived, MyBase>(m, "MyDerived")
         .def_static("make", &MyDerived::make)
-        .def_static("make2", &MyDerived::make);
+        .def_static("make2", &MyDerived::make)
+        .def_classmethod("describe", [](const py::type &) { return "derived"; })
+        .def("instance_override", [](const MyDerived &, int value) { return value + 1; })
+        .def_static("static_override", [](int value) { return value + 2; });
 
     // test_implicit_conversion_life_support
     struct ConvertibleFromUserType {

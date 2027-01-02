@@ -80,8 +80,11 @@ public:
            Here, we try to at least detect the case where the function is
            stateless (i.e. function pointer or lambda function without
            captured variables), in which case the roundtrip can be avoided.
+           A bound method must keep its bound object, so it always takes the roundtrip.
          */
-        if (auto cfunc = func.cpp_function()) {
+        const bool is_unbound
+            = PyCFunction_Check(src.ptr()) || PYBIND11_INSTANCE_METHOD_CHECK(src.ptr());
+        if (auto cfunc = is_unbound ? func.cpp_function() : handle()) {
             auto *cfunc_self = PYBIND11_PYCFUNCTION_GET_SELF(cfunc.ptr());
             if (cfunc_self == nullptr) {
                 PyErr_Clear();

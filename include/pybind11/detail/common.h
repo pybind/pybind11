@@ -411,12 +411,8 @@
 //             pybind11::bytes.
 // If UNDEFINED, pybind11::str can only hold PyUnicodeObject, and
 //               pybind11::isinstance<str>() is true only for pybind11::str.
-//               However, for Python 2 only (!), the pybind11::str caster
-//               implicitly decoded bytes to PyUnicodeObject. This was to ease
-//               the transition from the legacy behavior to the non-permissive
-//               behavior.
 
-/// Compatibility macros for Python 2 / Python 3 versions TODO: remove
+// Instance method access for the full and limited Python APIs.
 #if !defined(Py_LIMITED_API)
 #    define PYBIND11_INSTANCE_METHOD_NEW(ptr, class_) PyInstanceMethod_New(ptr)
 #    define PYBIND11_INSTANCE_METHOD_CHECK PyInstanceMethod_Check
@@ -426,13 +422,7 @@
 #    define PYBIND11_INSTANCE_METHOD_CHECK ::pybind11::detail::is_instancemethod
 #    define PYBIND11_INSTANCE_METHOD_GET_FUNCTION ::pybind11::detail::instancemethod_function
 #endif
-#define PYBIND11_BYTES_CHECK PyBytes_Check
-#define PYBIND11_BYTES_FROM_STRING PyBytes_FromString
-#define PYBIND11_BYTES_FROM_STRING_AND_SIZE PyBytes_FromStringAndSize
-#define PYBIND11_BYTES_AS_STRING_AND_SIZE PyBytes_AsStringAndSize
-#define PYBIND11_BYTES_AS_STRING PyBytes_AsString
-#define PYBIND11_BYTES_SIZE PyBytes_Size
-#define PYBIND11_LONG_CHECK(o) PyLong_Check(o)
+
 // In PyPy 7.3.3, `PyIndex_Check` is implemented by calling `__index__`,
 // while CPython only considers the existence of `nb_index`/`__index__`.
 #if !defined(PYPY_VERSION)
@@ -440,6 +430,16 @@
 #else
 #    define PYBIND11_INDEX_CHECK(o) hasattr(o, "__index__")
 #endif
+
+// Legacy Python 2 compatibility aliases deprecated in 3.2, with removal
+// targeted for 4.0. Kept for downstream bindings. See docs/advanced/deprecated.rst.
+#define PYBIND11_BYTES_CHECK PyBytes_Check
+#define PYBIND11_BYTES_FROM_STRING PyBytes_FromString
+#define PYBIND11_BYTES_FROM_STRING_AND_SIZE PyBytes_FromStringAndSize
+#define PYBIND11_BYTES_AS_STRING_AND_SIZE PyBytes_AsStringAndSize
+#define PYBIND11_BYTES_AS_STRING PyBytes_AsString
+#define PYBIND11_BYTES_SIZE PyBytes_Size
+#define PYBIND11_LONG_CHECK(o) PyLong_Check(o)
 #define PYBIND11_LONG_AS_LONGLONG(o) PyLong_AsLongLong(o)
 #define PYBIND11_LONG_FROM_SIGNED(o) PyLong_FromSsize_t((ssize_t) (o))
 #define PYBIND11_LONG_FROM_UNSIGNED(o) PyLong_FromSize_t((size_t) (o))
@@ -451,6 +451,7 @@
 #define PYBIND11_BOOL_ATTR "__bool__"
 #define PYBIND11_NB_BOOL(ptr) ((ptr)->nb_bool)
 #define PYBIND11_BUILTINS_MODULE "builtins"
+
 // Providing a separate declaration to make Clang's -Wmissing-prototypes happy.
 // See comment for PYBIND11_MODULE below for why this is marked "maybe unused".
 #define PYBIND11_PLUGIN_DECL(name)                                                                \
@@ -489,41 +490,12 @@
         } while (0)
 #endif
 
-#if !defined(Py_LIMITED_API)
-#    define PYBIND11_CHECK_PYTHON_VERSION                                                         \
-        {                                                                                         \
-            const char *compiled_ver                                                              \
-                = PYBIND11_TOSTRING(PY_MAJOR_VERSION) "." PYBIND11_TOSTRING(PY_MINOR_VERSION);    \
-            const char *runtime_ver = Py_GetVersion();                                            \
-            size_t len = std::strlen(compiled_ver);                                               \
-            if (std::strncmp(runtime_ver, compiled_ver, len) != 0                                 \
-                || (runtime_ver[len] >= '0' && runtime_ver[len] <= '9')) {                        \
-                PyErr_Format(PyExc_ImportError,                                                   \
-                             "Python version mismatch: module was compiled for Python %s, "       \
-                             "but the interpreter version is incompatible: %s.",                  \
-                             compiled_ver,                                                        \
-                             runtime_ver);                                                        \
-                return nullptr;                                                                   \
-            }                                                                                     \
-        }
-#else
-// A stable-ABI module runs on every CPython from the Py_LIMITED_API version on (abi3).
-#    define PYBIND11_CHECK_PYTHON_VERSION                                                         \
-        {                                                                                         \
-            const unsigned long want_major = (Py_LIMITED_API) >> 24;                              \
-            const unsigned long want_minor = ((Py_LIMITED_API) >> 16) & 0xFF;                     \
-            if ((Py_Version >> 24) != want_major || ((Py_Version >> 16) & 0xFF) < want_minor) {   \
-                PyErr_Format(PyExc_ImportError,                                                   \
-                             "Python version mismatch: module was compiled for the Python "       \
-                             "%lu.%lu stable ABI, but the interpreter version is incompatible: "  \
-                             "%s.",                                                               \
-                             want_major,                                                          \
-                             want_minor,                                                          \
-                             Py_GetVersion());                                                    \
-                return nullptr;                                                                   \
-            }                                                                                     \
-        }
-#endif
+#define PYBIND11_CHECK_PYTHON_VERSION                                                             \
+    {                                                                                             \
+        if (!::pybind11::detail::check_python_version()) {                                        \
+            return nullptr;                                                                       \
+        }                                                                                         \
+    }
 
 #define PYBIND11_CATCH_INIT_EXCEPTIONS                                                            \
     catch (pybind11::error_already_set & e) {                                                     \
@@ -753,6 +725,9 @@ enum class return_value_policy : uint8_t {
 };
 
 PYBIND11_NAMESPACE_BEGIN(detail)
+
+// Sets ImportError and returns false if the running interpreter is incompatible.
+bool check_python_version() noexcept;
 
 static constexpr int log2(size_t n, int k = 0) { return (n <= 1) ? k : log2(n >> 1, k + 1); }
 
