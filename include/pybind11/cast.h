@@ -470,7 +470,8 @@ public:
                 value = (res != 0);
                 return true;
             }
-            PyErr_Clear();
+            // Treat invalid __bool__ results and ambiguous truth values as conversion failures.
+            clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError});
         }
         return false;
     }
