@@ -171,7 +171,23 @@ PYBIND11_INLINE PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *)
     }
     if (rec->name != nullptr && rec->name[0] != '\0' && rec->scope
         && PyModule_Check(rec->scope.ptr()) != 0) {
-        object scope_module = get_scope_module(rec->scope);
+        // Propagate attribute lookup errors directly through the Python C method boundary.
+        auto scope_module
+            = reinterpret_steal<object>(PyObject_GetAttrString(rec->scope.ptr(), "__module__"));
+        if (!scope_module) {
+            if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+                return nullptr;
+            }
+            PyErr_Clear();
+            scope_module
+                = reinterpret_steal<object>(PyObject_GetAttrString(rec->scope.ptr(), "__name__"));
+            if (!scope_module) {
+                if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+                    return nullptr;
+                }
+                PyErr_Clear();
+            }
+        }
         if (scope_module) {
             // Pass the module name as data: `__name__` is writable, so it must never be evaluated.
             auto importlib = reinterpret_steal<object>(PyImport_ImportModule("importlib"));
