@@ -257,9 +257,15 @@ PYBIND11_INLINE void raise_from(error_already_set &err, PyObject *type, const ch
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 
-PYBIND11_INLINE void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected) {
+PYBIND11_INLINE void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected,
+                                                   std::initializer_list<PyObject *> excluded) {
     if (PyErr_Occurred() == nullptr) {
         return;
+    }
+    for (PyObject *exc_type : excluded) {
+        if (PyErr_ExceptionMatches(exc_type) != 0) {
+            throw error_already_set();
+        }
     }
     for (PyObject *exc_type : expected) {
         if (PyErr_ExceptionMatches(exc_type) != 0) {

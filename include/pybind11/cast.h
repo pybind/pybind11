@@ -222,10 +222,13 @@ public:                                                                         
     template <typename T_>                                                                        \
     using cast_op_type = ::pybind11::detail::movable_cast_op_type<T_>
 
-// Treat TypeError, ValueError, and OverflowError as conversion failures.
-// Propagate other exceptions.
+// Treat TypeError, ValueError, OverflowError, and RuntimeError (e.g. PyTorch tensors) as
+// conversion failures, while still propagating RecursionError (a RuntimeError subclass) and
+// other exceptions such as KeyboardInterrupt.
 inline void clear_likely_arithmetic_conversion_error() {
-    clear_matching_error_or_throw({PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError});
+    clear_matching_error_or_throw(
+        {PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError, PyExc_RuntimeError},
+        {PyExc_RecursionError});
 }
 
 template <typename T>
@@ -896,12 +899,9 @@ struct holder_helper {
     static auto get(const T &p) -> decltype(p.get()) { return p.get(); }
 };
 
-// SMART_HOLDER_BAKEIN_FOLLOW_ON: Rewrite comment, with reference to shared_ptr specialization.
-/// Type caster for holder types like std::shared_ptr, etc.
-/// The SFINAE hook is provided to help work around the current lack of support
-/// for smart-pointer interoperability. Please consider it an implementation
-/// detail that may change in the future, as formal support for smart-pointer
-/// interoperability is added into pybind11.
+/// Type caster for copyable holders. The std::shared_ptr specialization below also
+/// supports py::smart_holder. A downstream caster can opt out of that specialization
+/// via copyable_holder_caster_shared_ptr_with_smart_holder_support_enabled.
 template <typename type, typename holder_type, typename SFINAE = void>
 struct copyable_holder_caster : public type_caster_base<type> {
 public:
@@ -1083,11 +1083,9 @@ public:
 protected:
     friend class type_caster_generic;
     void check_holder_compat() {
-        // SMART_HOLDER_BAKEIN_FOLLOW_ON: Refine holder compatibility checks.
-        bool inst_has_unique_ptr_holder
-            = (typeinfo->holder_enum_v == holder_enum_t::std_unique_ptr);
-        if (inst_has_unique_ptr_holder) {
-            throw cast_error("Unable to load a custom holder type from a default-holder instance");
+        if (typeinfo->holder_enum_v == holder_enum_t::std_unique_ptr) {
+            throw cast_error("Unable to load std::shared_ptr<T> from an instance with a "
+                             "std::unique_ptr holder");
         }
     }
 
@@ -1204,10 +1202,9 @@ std::weak_ptr<T> potentially_slicing_weak_ptr(handle obj) {
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 
-// SMART_HOLDER_BAKEIN_FOLLOW_ON: Rewrite comment, with reference to unique_ptr specialization.
-/// Type caster for holder types like std::unique_ptr.
-/// Please consider the SFINAE hook an implementation detail, as explained
-/// in the comment for the copyable_holder_caster.
+/// Type caster for move-only holders. The std::unique_ptr specialization below also
+/// supports py::smart_holder. A downstream caster can opt out of that specialization
+/// via move_only_holder_caster_unique_ptr_with_smart_holder_support_enabled.
 template <typename type, typename holder_type, typename SFINAE = void>
 struct move_only_holder_caster {
     static_assert(std::is_base_of<type_caster_base<type>, type_caster<type>>::value,
@@ -1247,6 +1244,17 @@ public:
             return smart_holder_type_caster_support::smart_holder_from_unique_ptr(
                 std::move(src), policy, parent, srcs.result);
         }
+        const auto *tinfo = srcs.result.tinfo;
+        if (ptr != nullptr && tinfo != nullptr
+            && tinfo->holder_enum_v == holder_enum_t::std_shared_ptr) {
+            // This check intentionally applies to all deleters, including non-owning ones
+            // such as py::nodelete.
+            throw cast_error("Unable to convert std::unique_ptr<T> to Python when the bound type "
+                             "uses std::shared_ptr as its holder type");
+        }
+        // A non-empty std::unique_ptr can still reach a custom-holder initializer.
+        // Reading src as that holder type can cause undefined behavior. The holder enum
+        // cannot establish compatibility, so binding authors must avoid these mismatches.
         return type_caster_base<type>::cast_holder(srcs, &src);
     }
 

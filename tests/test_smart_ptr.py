@@ -324,11 +324,19 @@ def test_move_only_holder_with_addressof_operator():
 
 def test_smart_ptr_from_default():
     instance = m.HeldByDefaultHolder()
-    with pytest.raises(RuntimeError) as excinfo:
+    with pytest.raises(
+        RuntimeError,
+        match=r"Unable to load std::shared_ptr<T> from an instance with a std::unique_ptr holder",
+    ):
         m.HeldByDefaultHolder.load_shared_ptr(instance)
-    assert "Unable to load a custom holder type from a default-holder instance" in str(
-        excinfo.value
-    )
+
+
+def test_unique_ptr_to_shared_holder():
+    with pytest.raises(
+        RuntimeError,
+        match=r"Unable to convert std::unique_ptr<T> to Python.*std::shared_ptr",
+    ):
+        m.cast_unique_ptr_to_shared_holder()
 
 
 def test_shared_ptr_gc():
@@ -427,6 +435,15 @@ def test_custom_holder_with_handle_bound_child():
     # grandparent can require pointer adjustment.
     child = m.HandleHolderChild()
     assert m.handle_holder_parent_value(child) == 42
+
+
+def test_unique_holder_with_custom_holder_base_handle():
+    with pytest.raises(
+        RuntimeError,
+        match='generic_type: type "HandleHolderUniqueChild" does not have a non-default '
+        'holder type while its base ".*HandleHolderPolymorphic" does',
+    ):
+        m.bind_unique_holder_handle_child()
 
 
 def test_holder_ctor_calls_python_override():
