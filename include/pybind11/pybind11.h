@@ -1016,6 +1016,26 @@ using must_be_member_function_pointer = enable_if_t<std::is_member_pointer<PM>::
 // Note that property_cpp_function is intentionally in the main pybind11 namespace,
 // because user-defined specializations could be useful.
 
+// Extracts the last return_value_policy from a def_readonly/def_readwrite
+// `extra` pack, mirroring process_attribute<return_value_policy>, which
+// overwrites the policy for each occurrence in order.
+struct property_return_value_policy_extractor {
+    return_value_policy policy = return_value_policy::reference_internal;
+
+    void operator()(return_value_policy p) { policy = p; }
+    template <typename T>
+    void operator()(const T &) {}
+};
+
+template <typename... Extra>
+return_value_policy extract_property_return_value_policy(const Extra &...extra) {
+    property_return_value_policy_extractor extractor;
+    // The initializer_list guarantees left-to-right evaluation order.
+    const int dummy[] = {0, (extractor(extra), 0)...};
+    (void) dummy;
+    return extractor.policy;
+}
+
 // Classic (non-smart_holder) implementations for .def_readonly and .def_readwrite
 // getter and setter functions.
 // WARNING: This classic implementation can lead to dangling pointers for raw pointer members.
@@ -1033,9 +1053,37 @@ struct property_cpp_function_classic {
         return readonly(pm, hdl);
     }
 
+    // Getter for return_value_policy::copy: return the member by value so
+    // that the result cannot alias it. Returning a reference is not enough:
+    // the caster returns an already-registered Python wrapper for the
+    // member address instead of copying, and such a wrapper stays
+    // registered while it is alive (on PyPy/GraalPy, until deferred GC
+    // collects it). For members that cannot be copied this way, fall back
+    // to the classic getter, preserving the previous behavior.
+    template <typename PM, must_be_member_function_pointer<PM> = 0>
+    static cpp_function read_copy(PM pm, const handle &hdl) {
+        return read_copy_impl(
+            pm,
+            hdl,
+            std::integral_constant<bool,
+                                   std::is_class<D>::value
+                                       && std::is_copy_constructible<D>::value>());
+    }
+
     template <typename PM, must_be_member_function_pointer<PM> = 0>
     static cpp_function write(PM pm, const handle &hdl) {
         return cpp_function([pm](T &c, const D &value) { c.*pm = value; }, is_method(hdl));
+    }
+
+private:
+    template <typename PM>
+    static cpp_function read_copy_impl(PM pm, const handle &hdl, std::true_type) {
+        return cpp_function([pm](const T &c) -> D { return c.*pm; }, is_method(hdl));
+    }
+
+    template <typename PM>
+    static cpp_function read_copy_impl(PM pm, const handle &hdl, std::false_type) {
+        return readonly(pm, hdl);
     }
 };
 
@@ -1523,8 +1571,16 @@ public:
     class_ &def_readwrite(const char *name, D C::*pm, const Extra &...extra) {
         static_assert(std::is_same<C, type>::value || std::is_base_of<C, type>::value,
                       "def_readwrite() requires a class member (or base class member)");
+        // The smart_holder getters return an aliasing shared_ptr to the
+        // member, for which return_value_policy::copy is lost (see
+        // gh-6421), so with copy use a getter returning the member by
+        // value instead.
+        const bool copy_policy
+            = detail::extract_property_return_value_policy(extra...) == return_value_policy::copy;
         def_property(name,
-                     property_cpp_function<type, D>::read(pm, *this),
+                     copy_policy
+                         ? detail::property_cpp_function_classic<type, D>::read_copy(pm, *this)
+                         : property_cpp_function<type, D>::read(pm, *this),
                      property_cpp_function<type, D>::write(pm, *this),
                      return_value_policy::reference_internal,
                      extra...);
@@ -1535,10 +1591,15 @@ public:
     class_ &def_readonly(const char *name, const D C::*pm, const Extra &...extra) {
         static_assert(std::is_same<C, type>::value || std::is_base_of<C, type>::value,
                       "def_readonly() requires a class member (or base class member)");
-        def_property_readonly(name,
-                              property_cpp_function<type, D>::readonly(pm, *this),
-                              return_value_policy::reference_internal,
-                              extra...);
+        // See def_readwrite() above for why copy returns the member by value.
+        const bool copy_policy
+            = detail::extract_property_return_value_policy(extra...) == return_value_policy::copy;
+        def_property_readonly(
+            name,
+            copy_policy ? detail::property_cpp_function_classic<type, D>::read_copy(pm, *this)
+                        : property_cpp_function<type, D>::readonly(pm, *this),
+            return_value_policy::reference_internal,
+            extra...);
         return *this;
     }
 
