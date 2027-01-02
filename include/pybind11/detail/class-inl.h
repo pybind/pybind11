@@ -234,9 +234,9 @@ pybind11_meta_setattro(PyObject *obj, PyObject *name, PyObject *value) {
 }
 
 extern "C" PYBIND11_INLINE PyObject *pybind11_meta_getattro(PyObject *obj, PyObject *name) {
-    auto descr = type_lookup((PyTypeObject *) obj, name);
+    object descr = type_lookup((PyTypeObject *) obj, name);
     if (descr && PYBIND11_INSTANCE_METHOD_CHECK(descr.ptr())) {
-        return handle(descr).inc_ref().ptr();
+        return descr.release().ptr();
     }
     return type_type_getattro()(obj, name);
 }
