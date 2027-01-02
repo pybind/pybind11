@@ -196,10 +196,50 @@ PYBIND11_NAMESPACE_END(detail)
  \endrst */
 class scoped_ostream_redirect {
 protected:
-    std::streambuf *old;
+    // The redirects installed on one stream form a chain, youngest last: each one records the
+    // streambuf it displaced, so a redirect created later holds `old == &buffer` of an earlier
+    // one. `add_ostream_redirect()` hands `__enter__`/`__exit__` to Python, which may call them
+    // in any order, so the earlier redirect can be destroyed first. The link is intrusive, in
+    // the buffer itself, so the chain is per stream: a thread redirecting std::cerr shares no
+    // memory with one redirecting std::cout, and so cannot observe a partly updated chain for
+    // it, which a registry common to all streams would have exposed it to (#6367).
+    // No targeted race test yet.
+    struct chained_pythonbuf : detail::pythonbuf {
+        using detail::pythonbuf::pythonbuf;
+        /// The redirect that owns this buffer, while it is installed on a stream.
+        scoped_ostream_redirect *owner = nullptr;
+    };
+
+    std::streambuf *old = nullptr;
     std::ostream &costream;
-    detail::pythonbuf buffer;
+    chained_pythonbuf buffer;
     bool active = true;
+
+private:
+    /// The redirect that displaced our buffer on the stream, i.e. the next one along the chain.
+    scoped_ostream_redirect *above = nullptr;
+
+    /// The redirect whose buffer we displaced, if it was one of ours and is still alive. The
+    /// cast fails for an ordinary streambuf, and for a `pythonbuf` from another module, which
+    /// then simply does not take part in this chain.
+    scoped_ostream_redirect *below() const {
+        auto *lower_buffer = dynamic_cast<chained_pythonbuf *>(old);
+        return lower_buffer == nullptr ? nullptr : lower_buffer->owner;
+    }
+
+    /// Leave the chain, handing `old` to the redirect above so that it restores a live
+    /// streambuf rather than the buffer this object is about to destroy.
+    void unlink() {
+        if (above != nullptr && above->old == &buffer) {
+            above->old = old;
+        }
+        auto *lower = below();
+        if (lower != nullptr && lower->above == this) {
+            lower->above = above;
+        }
+        buffer.owner = nullptr;
+        above = nullptr;
+    }
 
 public:
     explicit scoped_ostream_redirect(std::ostream &costream = std::cout,
@@ -207,10 +247,22 @@ public:
                                      = module_::import("sys").attr("stdout"))
         : costream(costream), buffer(pyostream) {
         old = costream.rdbuf(&buffer);
+        buffer.owner = this;
+        auto *lower = below();
+        if (lower != nullptr) {
+            lower->above = this;
+        }
     }
 
     ~scoped_ostream_redirect() {
-        if (active) {
+        // Unlink unconditionally: a subclass may have cleared `active`, but the chain still
+        // points here, and leaving the entry behind is what leaves a dangling `old` around.
+        const bool on_top = costream.rdbuf() == &buffer;
+        unlink();
+        // Only the redirect whose buffer is actually installed restores the stream; restoring
+        // from underneath a younger redirect would both drop its redirection and, once it is
+        // released in turn, put this destroyed buffer back on the stream.
+        if (active && on_top) {
             costream.rdbuf(old);
         }
     }
@@ -219,11 +271,26 @@ public:
     // NOLINTNEXTLINE(performance-noexcept-move-constructor)
     scoped_ostream_redirect(scoped_ostream_redirect &&other)
         : old(other.old), costream(other.costream), buffer(std::move(other.buffer)),
-          active(other.active) {
+          active(other.active), above(other.above) {
         if (active) {
-            costream.rdbuf(&buffer); // Re-point stream to our buffer
+            if (costream.rdbuf() == &other.buffer) {
+                costream.rdbuf(&buffer); // Re-point stream to our buffer
+            }
             other.active = false;
         }
+        // Take over the moved-from redirect's slot in the chain, so that nothing is left
+        // pointing at a buffer it no longer owns.
+        if (above != nullptr && above->old == &other.buffer) {
+            above->old = &buffer;
+        }
+        buffer.owner = this;
+        auto *lower = below();
+        if (lower != nullptr && lower->above == &other) {
+            lower->above = this;
+        }
+        other.buffer.owner = nullptr;
+        other.above = nullptr;
+        other.old = nullptr;
     }
     scoped_ostream_redirect &operator=(const scoped_ostream_redirect &) = delete;
     scoped_ostream_redirect &operator=(scoped_ostream_redirect &&) = delete;
