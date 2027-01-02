@@ -93,6 +93,35 @@ def test_instance_new():
     assert cstats.alive() == 0
 
 
+def test_new_without_init():
+    """A custom `__new__` that returns a constructed instance does not need an `__init__`."""
+    obj = m.NewWithoutInit(5)
+    assert type(obj) is m.NewWithoutInit
+    assert obj.value == 5
+
+    # Like for classes with a constructor, `__init__` on a constructed instance does nothing.
+    obj.__init__()
+    assert obj.value == 5
+
+
+def test_no_constructor_subclass():
+    class Derived(m.NoConstructor):
+        pass
+
+    with pytest.raises(TypeError, match="No constructor defined!"):
+        Derived()
+
+
+def test_no_constructor_partially_constructed():
+    class Derived(m.DynamicAttr, m.NoConstructor):
+        def __init__(self):
+            m.DynamicAttr.__init__(self)
+            m.NoConstructor.__init__(self)
+
+    with pytest.raises(TypeError, match="No constructor defined!"):
+        Derived()
+
+
 def test_pass_unique_ptr():
     obj = m.ToBeHeldByUniquePtr()
     with pytest.raises(RuntimeError) as execinfo:

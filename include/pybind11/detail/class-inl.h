@@ -760,10 +760,28 @@ pybind11_object_new(PyTypeObject *type, PyObject *, PyObject *) {
 }
 
 extern "C" PYBIND11_INLINE int pybind11_object_init(PyObject *self, PyObject *, PyObject *) {
-    PyTypeObject *type = Py_TYPE(self);
-    std::string msg = get_fully_qualified_tp_name(type) + ": No constructor defined!";
-    set_error(PyExc_TypeError, msg.c_str());
-    return -1;
+    try {
+        // A custom `__new__` can return an instance that already holds its C++ value(s).
+        values_and_holders vhs(self);
+        bool constructed = vhs.size() != 0;
+        for (const auto &vh : vhs) {
+            constructed = constructed && vh.instance_registered();
+        }
+        if (constructed) {
+            return 0;
+        }
+        PyTypeObject *type = Py_TYPE(self);
+        std::string msg = get_fully_qualified_tp_name(type) + ": No constructor defined!";
+        set_error(PyExc_TypeError, msg.c_str());
+        return -1;
+#ifdef __GLIBCXX__
+    } catch (abi::__forced_unwind &) {
+        throw;
+#endif
+    } catch (...) {
+        try_translate_exceptions();
+        return -1;
+    }
 }
 
 PYBIND11_INLINE void add_patient(PyObject *nurse, PyObject *patient) {

@@ -259,6 +259,15 @@ TEST_SUBMODULE(class_, m) {
         .def_static("__new__",
                     [](const py::object &) { return NoConstructorNew::new_instance(); });
 
+    // test_new_without_init
+    struct NewWithoutInit {
+        int value;
+    };
+    py::class_<NewWithoutInit>(m, "NewWithoutInit")
+        .def_static("__new__",
+                    [](const py::object &, int value) { return new NewWithoutInit{value}; })
+        .def_readonly("value", &NewWithoutInit::value);
+
     py::class_<DynamicAttr>(m, "DynamicAttr", py::dynamic_attr()).def(py::init<>());
 
     // test_pass_unique_ptr
