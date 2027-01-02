@@ -2809,10 +2809,17 @@ inline Py_ssize_t type_dictoffset(PyTypeObject *type) { return type->tp_dictoffs
 inline Py_ssize_t type_basicsize(PyTypeObject *type) { return type->tp_basicsize; }
 
 /// Look `name` up along the MRO of `type` without invoking descriptors, like `_PyType_Lookup`.
-/// Returns a null handle if the attribute is not found; never raises. (Borrowed here; the
-/// stable-ABI version below returns an owning `object`.)
-inline handle type_lookup(PyTypeObject *type, handle name) {
-    return _PyType_Lookup(type, name.ptr());
+/// Returns a null object if the attribute is not found; never raises.
+inline object type_lookup(PyTypeObject *type, handle name) {
+#    if PY_VERSION_HEX >= 0x030D0000 && !defined(PYPY_VERSION) && !defined(GRAALVM_PYTHON)
+    // _PyType_Lookup() returns a borrowed reference. Without the GIL, another thread can rebind
+    // or delete the attribute before the caller looks at the result, which would then point to
+    // a freed object. _PyType_LookupRef() takes the reference while the lookup still protects
+    // the object. See PR #6425. No targeted race test yet.
+    return reinterpret_steal<object>(_PyType_LookupRef(type, name.ptr()));
+#    else
+    return reinterpret_borrow<object>(_PyType_Lookup(type, name.ptr()));
+#    endif
 }
 #else
 inline PyObject *interned_name(const char *name) {

@@ -70,6 +70,37 @@ PYBIND11_EMBEDDED_MODULE(implicit_return_module, m, py::multiple_interpreters::n
     py::class_<ImplicitReturnProvider, PyImplicitReturnProvider>(m, "Provider").def(py::init<>());
 }
 
+TEST_CASE("Type lookup retains a removed descriptor until released") {
+    py::dict locals;
+    py::exec(R"(
+        class Descriptor:
+            def __get__(self, obj, cls):
+                raise AssertionError("raw lookup must not invoke the descriptor")
+
+        class Base:
+            attr = Descriptor()
+
+        class Derived(Base):
+            pass
+    )",
+             locals);
+    auto base = locals["Base"].cast<py::type>();
+    auto derived = locals["Derived"].cast<py::type>();
+    py::weakref descriptor_ref(base.attr("__dict__")["attr"]);
+    auto collect = py::module_::import("gc").attr("collect");
+    {
+        // Preserve the lookup's return type to check the reference it provides.
+        auto descriptor = py::detail::type_lookup(reinterpret_cast<PyTypeObject *>(derived.ptr()),
+                                                  py::str("attr"));
+        REQUIRE(descriptor);
+        py::delattr(base, "attr");
+        collect();
+        CHECK_FALSE(descriptor_ref().is_none());
+    }
+    collect();
+    CHECK(descriptor_ref().is_none());
+}
+
 TEST_CASE("Implicit conversions in native trampoline returns") {
     py::dict locals;
     py::exec(R"(
