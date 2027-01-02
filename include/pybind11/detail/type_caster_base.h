@@ -347,15 +347,52 @@ private:
             if (same_type(*original.cpptype, *downcast.cpptype)) {
                 downcast.cpptype = nullptr;
             } else if (const auto *tpi = get_type_info(*downcast.cpptype)) {
+                if (!same_type(*tpi->cpptype, *downcast.cpptype)) {
+                    if (same_type(*tpi->cpptype, *original.cpptype)) {
+                        return {original.cppobj, tpi};
+                    }
+                    return {adjust_alias_source(downcast.cppobj, tpi), tpi};
+                }
                 return {downcast.cppobj, tpi};
             }
         }
         if (const auto *tpi = get_type_info(*original.cpptype)) {
+            if (!same_type(*tpi->cpptype, *original.cpptype)) {
+                return {adjust_alias_source(original.cppobj, tpi), tpi};
+            }
             return {original.cppobj, tpi};
         }
         return {nullptr, nullptr};
     }
+
+    static const void *adjust_alias_source(const void *ptr, const type_info *tpi);
 };
+
+#define PYBIND11_ALIAS_UPCAST_ID                                                                  \
+    "__pybind11_alias_upcast_v" PYBIND11_TOSTRING(PYBIND11_INTERNALS_VERSION)                     \
+        PYBIND11_COMPILER_TYPE_LEADING_UNDERSCORE                                                 \
+            PYBIND11_PLATFORM_ABI_ID PYBIND11_INTERNALS_SABI_TAG "__"
+
+struct alias_upcast_record {
+    const type_info *tinfo;
+    const void *(*upcast)(const void *);
+};
+
+inline const void *cast_sources::adjust_alias_source(const void *ptr, const type_info *tpi) {
+    if (!ptr || !tpi || !tpi->type) {
+        return ptr;
+    }
+    object cap_obj
+        = getattr(reinterpret_cast<PyObject *>(tpi->type), PYBIND11_ALIAS_UPCAST_ID, none());
+    if (isinstance<capsule>(cap_obj)) {
+        const auto *rec
+            = reinterpret_borrow<capsule>(cap_obj).get_pointer<const alias_upcast_record>();
+        if (rec && rec->tinfo == tpi && rec->upcast) {
+            return rec->upcast(ptr);
+        }
+    }
+    return ptr;
+}
 
 // Forward declarations
 void keep_alive_impl(handle nurse, handle patient);
@@ -422,7 +459,7 @@ handle smart_holder_from_unique_ptr(std::unique_ptr<T, D> &&src,
     assert(cs.tinfo != nullptr);
     const detail::type_info *tinfo = cs.tinfo;
     if (handle existing_inst = find_registered_python_instance(src_raw_void_ptr, tinfo)) {
-        auto *self_life_support = tinfo->get_trampoline_self_life_support(src.get());
+        auto *self_life_support = tinfo->get_trampoline_self_life_support(src_raw_void_ptr);
         if (self_life_support != nullptr) {
             value_and_holder &v_h = self_life_support->v_h;
             if (v_h.inst != nullptr && v_h.vh != nullptr) {

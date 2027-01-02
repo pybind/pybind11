@@ -516,3 +516,70 @@ def test_python_override():
     for _ in range(1500):
         assert m.test_override_cache(func()) == 42
         assert m.test_override_cache(func2()) == 0
+
+
+def test_issue_3902_mi_trampoline():
+    class PyAbstract(m.MIAbstractExposed):
+        def describe(self, x):
+            return f"mi-{x}-{self.tag}"
+
+    a = PyAbstract()
+    assert a.tag == 3902
+    assert a.describe(7) == "mi-7-3902"
+    assert m.call_mi_abstract(a, 9) == "mi-9-3902"
+    assert m.echo_mi_abstract_ptr(a) is a
+
+    c_exact = m.MIConcreteExposed(15)
+    assert c_exact.val == 15
+    assert c_exact.compute(5) == 20
+
+    class PyConcrete(m.MIConcreteExposed):
+        def compute(self, k):
+            return self.val * 10 + k
+
+    c_sub = PyConcrete(15)
+    assert c_sub.val == 15
+    assert c_sub.compute(5) == 155
+
+    c_raw_alias = m.make_mi_concrete_alias_ptr()
+    assert c_raw_alias.val == 33
+    assert c_raw_alias.compute(7) == 40
+
+    class PyInitAlias(m.MIConcreteInitAlias):
+        def compute(self, k):
+            return self.val + 100 + k
+
+    assert m.MIConcreteInitAlias(12).compute(3) == 15
+    assert PyInitAlias(12).compute(3) == 115
+
+    class PyCppFactory(m.MIConcreteCppFactory):
+        def compute(self, k):
+            return self.val + 200 + k
+
+    assert PyCppFactory(21).compute(4) == 225
+    assert PyCppFactory(22, True).compute(4) == 226
+
+    class PyAliasVal(m.MIConcreteAliasValue):
+        def compute(self, k):
+            return self.val + 300 + k
+
+    assert m.MIConcreteAliasValue(31).compute(1) == 32
+    assert PyAliasVal(31).compute(1) == 332
+
+    class PyShared(m.MISharedExposed):
+        def eval(self):
+            return self.sval * 3
+
+    sh = PyShared(14)
+    assert sh.eval() == 42
+    assert sh.grand_id() == 70
+    assert m.echo_mi_shared(sh) is sh
+    assert m.echo_mi_grand_ptr(sh) is sh
+
+    class PyLocal(m.MILocalExposed):
+        def local_val(self):
+            return 99
+
+    loc = PyLocal()
+    assert loc.local_val() == 99
+    assert m.echo_mi_local_ptr(loc) is loc

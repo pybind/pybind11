@@ -1335,11 +1335,13 @@ public:
         generic_type::initialize(record);
 
         if (has_alias) {
+            const type_info *registered_tinfo = nullptr;
             with_internals([&](internals &internals) {
                 auto &local_internals = get_local_internals();
                 if (record.module_local) {
-                    local_internals.registered_types_cpp[&typeid(type_alias)]
-                        = local_internals.registered_types_cpp[&typeid(type)];
+                    type_info *const val = local_internals.registered_types_cpp[&typeid(type)];
+                    local_internals.registered_types_cpp[&typeid(type_alias)] = val;
+                    registered_tinfo = val;
                 } else {
                     type_info *const val
                         = internals.registered_types_cpp[std::type_index(typeid(type))];
@@ -1347,11 +1349,27 @@ public:
 #if PYBIND11_INTERNALS_VERSION >= 12
                     internals.registered_types_cpp_fast[&typeid(type_alias)] = val;
 #endif
+                    registered_tinfo = val;
                 }
             });
+            register_alias_upcast(registered_tinfo);
         }
         def("_pybind11_conduit_v1_", cpp_conduit_method);
     }
+
+    template <bool HasAlias = has_alias, detail::enable_if_t<HasAlias, int> = 0>
+    void register_alias_upcast(const detail::type_info *tinfo) {
+        auto *upcast_rec = new detail::alias_upcast_record{
+            tinfo, [](const void *alias_ptr) -> const void * {
+                return static_cast<const type *>(static_cast<const type_alias *>(alias_ptr));
+            }};
+        capsule upcast_cap(upcast_rec,
+                           [](void *p) { delete static_cast<detail::alias_upcast_record *>(p); });
+        setattr(m_ptr, PYBIND11_ALIAS_UPCAST_ID, std::move(upcast_cap));
+    }
+
+    template <bool HasAlias = has_alias, detail::enable_if_t<!HasAlias, int> = 0>
+    void register_alias_upcast(const detail::type_info *) {}
 
     template <typename Base, detail::enable_if_t<is_base<Base>::value, int> = 0>
     static void add_base(detail::type_record &rec) {
