@@ -378,19 +378,18 @@ PYBIND11_INLINE PyTypeObject *make_default_metaclass() {
 
 #endif // PYBIND11_TYPE_CREATION_VIA_SPEC
 
-PYBIND11_INLINE void traverse_offset_bases(void *valueptr,
-                                           const detail::type_info *tinfo,
-                                           instance *self,
-                                           bool (*f)(void * /*parentptr*/, instance * /*self*/)) {
+// Visit the base addresses that need their own entries in the instance map.
+template <typename F>
+PYBIND11_INLINE void traverse_offset_bases(void *valueptr, const type_info *tinfo, const F &f) {
     for (handle h : get_bases(tinfo->type)) {
         if (auto *parent_tinfo = get_type_info(reinterpret_cast<PyTypeObject *>(h.ptr()))) {
             for (auto &c : parent_tinfo->implicit_casts) {
                 if (c.first == tinfo->cpptype) {
                     auto *parentptr = c.second(valueptr);
                     if (parentptr != valueptr) {
-                        f(parentptr, self);
+                        f(parentptr);
                     }
-                    traverse_offset_bases(parentptr, parent_tinfo, self, f);
+                    traverse_offset_bases(parentptr, parent_tinfo, f);
                     break;
                 }
             }
@@ -435,16 +434,47 @@ PYBIND11_INLINE bool deregister_instance_impl(void *ptr, instance *self) {
 PYBIND11_INLINE void register_instance(instance *self, void *valptr, const type_info *tinfo) {
     register_instance_impl(valptr, self);
     if (!tinfo->simple_ancestors) {
-        traverse_offset_bases(valptr, tinfo, self, register_instance_impl);
+        traverse_offset_bases(
+            valptr, tinfo, [self](void *base) { register_instance_impl(base, self); });
     }
+}
+
+PYBIND11_INLINE std::vector<void *> register_instance_with_keys(value_and_holder &v_h) {
+    auto *value = v_h.value_ptr();
+    std::vector<void *> keys{value};
+    traverse_offset_bases(value, v_h.type, [&keys](void *base) { keys.push_back(base); });
+
+    // A registry entry can expose the wrapper to other threads.
+    v_h.set_instance_registered();
+    auto next = keys.begin();
+    try {
+        for (; next != keys.end(); ++next) {
+            register_instance_impl(*next, v_h.inst);
+        }
+    } catch (...) {
+        for (auto it = keys.begin(); it != next; ++it) {
+            deregister_instance_impl(*it, v_h.inst);
+        }
+        v_h.set_instance_registered(false);
+        throw;
+    }
+    return keys;
 }
 
 PYBIND11_INLINE bool deregister_instance(instance *self, void *valptr, const type_info *tinfo) {
     bool ret = deregister_instance_impl(valptr, self);
     if (!tinfo->simple_ancestors) {
-        traverse_offset_bases(valptr, tinfo, self, deregister_instance_impl);
+        traverse_offset_bases(
+            valptr, tinfo, [self](void *base) { deregister_instance_impl(base, self); });
     }
     return ret;
+}
+
+PYBIND11_INLINE void value_and_holder::deregister_if_registered() {
+    if (instance_registered()) {
+        deregister_instance(inst, value_ptr(), type);
+        set_instance_registered(false);
+    }
 }
 
 #if defined(Py_LIMITED_API) || defined(GRAALVM_PYTHON)

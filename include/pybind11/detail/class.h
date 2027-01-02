@@ -14,6 +14,8 @@
 
 #include "exception_translation.h"
 
+#include <vector>
+
 PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
 PYBIND11_NAMESPACE_BEGIN(detail)
 
@@ -98,15 +100,6 @@ extern "C" void pybind11_meta_dealloc(PyObject *obj);
     Return value: New reference. */
 PyTypeObject *make_default_metaclass();
 
-/// For multiple inheritance types we need to recursively register/deregister base pointers for any
-/// base classes with pointers that are difference from the instance value pointer so that we can
-/// correctly recognize an offset base class pointer. This calls a function with any offset base
-/// ptrs.
-void traverse_offset_bases(void *valueptr,
-                           const detail::type_info *tinfo,
-                           instance *self,
-                           bool (*f)(void * /*parentptr*/, instance * /*self*/));
-
 #if defined(Py_GIL_DISABLED) && !defined(PYBIND11_OPAQUE_PYOBJECT)
 void enable_try_inc_ref(PyObject *obj);
 #endif
@@ -115,6 +108,9 @@ bool register_instance_impl(void *ptr, instance *self);
 bool deregister_instance_impl(void *ptr, instance *self);
 
 void register_instance(instance *self, void *valptr, const type_info *tinfo);
+
+// Record all inserted keys while the value is alive so rollback can erase them by address.
+std::vector<void *> register_instance_with_keys(value_and_holder &v_h);
 
 bool deregister_instance(instance *self, void *valptr, const type_info *tinfo);
 

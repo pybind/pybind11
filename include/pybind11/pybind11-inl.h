@@ -1389,6 +1389,23 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
                 }
             }
         }
+
+        // The holder constructor can run user code, so its exceptions need translation too.
+        if (overloads->is_constructor && result && result.ptr() != PYBIND11_TRY_NEXT_OVERLOAD
+            && !self_value_and_holder.holder_constructed()) {
+            auto &v_h = self_value_and_holder;
+            try {
+                v_h.type->init_instance(v_h.inst, nullptr);
+            } catch (...) {
+                // A throwing holder constructor may have freed the value. init_instance has
+                // already rolled back any offset-base registrations made before that call.
+                // Forget the value so the Python instance does not try to free it again.
+                v_h.deregister_if_registered();
+                v_h.value_ptr() = nullptr;
+                result.dec_ref();
+                throw;
+            }
+        }
     } catch (error_already_set &e) {
         e.restore();
         return nullptr;
@@ -1512,10 +1529,6 @@ PYBIND11_INLINE PyObject *cpp_function::dispatcher(PyObject *self,
         }
         set_error(PyExc_TypeError, msg.c_str());
         return nullptr;
-    }
-    if (overloads->is_constructor && !self_value_and_holder.holder_constructed()) {
-        auto *pi = get_instance(parent.ptr());
-        self_value_and_holder.type->init_instance(pi, nullptr);
     }
     return result.ptr();
 }
