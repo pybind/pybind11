@@ -75,30 +75,38 @@ def test_bind_shared_instance():
 
 @pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
 @pytest.mark.parametrize(
-    "get_shared",
+    ("get_shared", "use_shared"),
     [
-        m.get_shared_object_classic,
-        m.get_shared_object_sh,
+        (m.get_shared_object_classic, lambda obj: obj.value()),
+        (m.get_shared_object_sh, lambda obj: obj.value()),
         # reference_internal adds a patient to the new wrapper.
-        lambda: m.get_shared_object_sh_keep_alive(m),
+        (lambda: m.get_shared_object_sh_keep_alive(m), lambda obj: obj.value()),
+        (m.get_shared_object_custom, lambda obj: obj.value()),
+        (m.get_shared_object_custom, m.take_shared_object_custom),
     ],
 )
-def test_concurrent_cast_of_shared_cpp_object(get_shared):
-    # Only fails under ThreadSanitizer on free-threaded builds; otherwise the race is silent.
+def test_concurrent_cast_of_shared_cpp_object(get_shared, use_shared):
+    # Only fails reliably under ThreadSanitizer on free-threaded builds; method calls race
+    # silently without TSan, while holder-by-value loads can also raise.
     nb_threads = 4
     b = threading.Barrier(nb_threads)
+    errors = []
 
     def cast_shared_object():
         b.wait()
-        for _ in range(1000):
-            # get_shared() alone never reads the wrapper's flags. Calling value() does.
-            get_shared().value()
+        try:
+            for _ in range(1000):
+                # get_shared() alone never reads the wrapper's flags. Using the wrapper does.
+                assert use_shared(get_shared()) == 42
+        except Exception as e:
+            errors.append(e)
 
     threads = [threading.Thread(target=cast_shared_object) for _ in range(nb_threads)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    assert not errors
 
 
 @pytest.mark.skipif(sys.platform.startswith("emscripten"), reason="Requires threads")
