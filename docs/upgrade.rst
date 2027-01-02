@@ -24,6 +24,13 @@ The legacy Python 2 compatibility macros, including the ``PYBIND11_BYTES_*``
 aliases, are deprecated in pybind11 3.2. They remain available in 3.x, with
 removal targeted for 4.0. See :ref:`deprecated_python2_macros` for replacements.
 
+Registering a C++ base and derived class with mixed ``std::shared_ptr`` and
+``py::smart_holder`` holders now raises an error during class registration,
+typically at module import. This can affect modules that previously imported
+successfully because they never converted a holder through the base class.
+Use the same holder family throughout the bound hierarchy. For example, add
+``py::smart_holder`` to each ``py::class_`` binding.
+
 .. _upgrade-guide-3.0:
 
 v3.0

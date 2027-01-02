@@ -112,6 +112,7 @@ struct HandleHolderPolymorphic : HandleHolderBase {
     virtual ~HandleHolderPolymorphic() = default;
 };
 struct HandleHolderChild : HandleHolderPolymorphic {};
+struct HandleHolderUniqueChild : HandleHolderPolymorphic {};
 
 // Issue #3851: custom holder without element_type
 template <typename T>
@@ -770,6 +771,13 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<SharedFromThisVirt, std::shared_ptr<SharedFromThisVirt>>(m, "SharedFromThisVirt")
         .def_static("get", []() { return sft.get(); });
 
+    m.def("cast_unique_ptr_to_shared_holder", []() {
+        auto owner = std::make_shared<SharedFromThisVirt>();
+        // Resolve the unregistered base to the shared-held derived class. An existing
+        // shared owner makes the pre-fix cast safe: shared_from_this supplies the holder.
+        return py::cast(std::unique_ptr<SharedFromThisVBase, py::nodelete>(owner.get()));
+    });
+
     // Issue #5989: static_pointer_cast where dynamic_pointer_cast is needed
     py::class_<SftVirtBase, std::shared_ptr<SftVirtBase>>(m, "SftVirtBase")
         .def(py::init<>(&SftVirtBase::create))
@@ -878,6 +886,12 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<HandleHolderChild, const_only_shared_ptr<HandleHolderChild>>(
         m, "HandleHolderChild", py::handle(holder_parent))
         .def(py::init<>());
+    m.def("bind_unique_holder_handle_child", [holder_parent]() {
+        auto mod = py::module_::import("__main__");
+        py::class_<HandleHolderUniqueChild, std::unique_ptr<HandleHolderUniqueChild>>(
+            mod, "HandleHolderUniqueChild", py::handle(holder_parent));
+    });
+
     m.def(
         "handle_holder_parent_value",
         [](const HandleHolderPolymorphic &parent) { return parent.value; },
