@@ -626,9 +626,8 @@ struct MIConcreteExposed {
 };
 
 struct PyMIConcreteExposed : MIUnexposedFirst, MIConcreteExposed {
-    explicit PyMIConcreteExposed(int v = 10) : MIUnexposedFirst(), MIConcreteExposed(v) {}
-    explicit PyMIConcreteExposed(MIConcreteExposed &&base)
-        : MIUnexposedFirst(), MIConcreteExposed(std::move(base)) {}
+    explicit PyMIConcreteExposed(int v = 10) : MIConcreteExposed(v) {}
+    explicit PyMIConcreteExposed(MIConcreteExposed &&base) : MIConcreteExposed(std::move(base)) {}
     PyMIConcreteExposed(PyMIConcreteExposed &&) noexcept = default;
     int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteExposed, compute, k); }
 };
@@ -638,7 +637,7 @@ struct MIConcreteInitAlias : MIConcreteExposed {
 };
 
 struct PyMIConcreteInitAlias : MIUnexposedFirst, MIConcreteInitAlias {
-    explicit PyMIConcreteInitAlias(int v = 10) : MIUnexposedFirst(), MIConcreteInitAlias(v) {}
+    explicit PyMIConcreteInitAlias(int v = 10) : MIConcreteInitAlias(v) {}
     int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteInitAlias, compute, k); }
 };
 
@@ -648,7 +647,7 @@ struct MIConcreteCppFactory : MIConcreteExposed {
 
 struct PyMIConcreteCppFactory : MIUnexposedFirst, MIConcreteCppFactory {
     explicit PyMIConcreteCppFactory(MIConcreteCppFactory &&base)
-        : MIUnexposedFirst(), MIConcreteCppFactory(std::move(base)) {}
+        : MIConcreteCppFactory(std::move(base)) {}
     PyMIConcreteCppFactory(PyMIConcreteCppFactory &&) noexcept = default;
     int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteCppFactory, compute, k); }
 };
@@ -658,7 +657,7 @@ struct MIConcreteAliasValue : MIConcreteExposed {
 };
 
 struct PyMIConcreteAliasValue : MIUnexposedFirst, MIConcreteAliasValue {
-    explicit PyMIConcreteAliasValue(int v) : MIUnexposedFirst(), MIConcreteAliasValue(v) {}
+    explicit PyMIConcreteAliasValue(int v) : MIConcreteAliasValue(v) {}
     PyMIConcreteAliasValue(PyMIConcreteAliasValue &&) noexcept = default;
     int compute(int k) const override { PYBIND11_OVERRIDE(int, MIConcreteAliasValue, compute, k); }
 };
@@ -671,7 +670,7 @@ struct MISharedExposed : MIGrandBase {
 };
 
 struct PyMISharedExposed : MIUnexposedFirst, MISharedExposed {
-    explicit PyMISharedExposed(int s = 50) : MIUnexposedFirst(), MISharedExposed(s) {}
+    explicit PyMISharedExposed(int s = 50) : MISharedExposed(s) {}
     int eval() const override { PYBIND11_OVERRIDE(int, MISharedExposed, eval, ); }
 };
 
