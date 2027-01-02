@@ -226,6 +226,35 @@ inline int test_override_cache(std::shared_ptr<test_override_cache_helper> const
     return instance->func();
 }
 
+// test_cpp_mixin_override
+// #5405: a C++ method from a mixin listed first in the bases of a Python subclass implements
+// a pure virtual function for calls from C++, as it already does for calls from Python.
+struct Mixin {
+    int f() const { return 1; }
+};
+
+struct PureF {
+    PureF() = default;
+    PureF(const PureF &) = delete;
+    virtual ~PureF() = default;
+    virtual int f() const = 0;
+};
+
+struct PyPureF : PureF {
+    int f() const override { PYBIND11_OVERRIDE_PURE(int, PureF, f, ); }
+};
+
+struct DefaultF {
+    DefaultF() = default;
+    DefaultF(const DefaultF &) = delete;
+    virtual ~DefaultF() = default;
+    virtual int f() const { return 2; }
+};
+
+struct PyDefaultF : DefaultF {
+    int f() const override { PYBIND11_OVERRIDE(int, DefaultF, f, ); }
+};
+
 // Forward declaration (so that we can put the main tests here; the inherited virtual approaches
 // are rather long).
 void initialize_inherited_virtuals(py::module_ &m);
@@ -431,6 +460,13 @@ TEST_SUBMODULE(virtual_functions, m) {
         .def("func", &test_override_cache_helper::func);
 
     m.def("test_override_cache", test_override_cache);
+
+    // test_cpp_mixin_override
+    py::class_<Mixin>(m, "Mixin").def(py::init<>()).def("f", &Mixin::f);
+    py::class_<PureF, PyPureF>(m, "PureF").def(py::init<>()).def("f", &PureF::f);
+    py::class_<DefaultF, PyDefaultF>(m, "DefaultF").def(py::init<>()).def("f", &DefaultF::f);
+    m.def("call_pure_f", [](const PureF &obj) { return obj.f(); });
+    m.def("call_default_f", [](const DefaultF &obj) { return obj.f(); });
 }
 
 // Inheriting virtual methods.  We do two versions here: the repeat-everything version and the

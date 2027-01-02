@@ -2524,6 +2524,8 @@ void print(Args &&...args) {
 PYBIND11_NAMESPACE_BEGIN(detail)
 
 function get_type_override(const void *this_ptr, const type_info *this_type, const char *name);
+function
+get_unrelated_method_override(const void *this_ptr, const type_info *this_type, const char *name);
 PYBIND11_NAMESPACE_END(detail)
 
 /** \rst
@@ -2541,11 +2543,31 @@ function get_override(const T *this_ptr, const char *name) {
     return tinfo ? detail::get_type_override(this_ptr, tinfo, name) : function();
 }
 
+PYBIND11_NAMESPACE_BEGIN(detail)
+// Lookup for PYBIND11_OVERRIDE_PURE: like get_override(), but when there is no override it also
+// accepts a C++ method bound on a class outside the hierarchy of T (#5405).
+template <class T>
+function get_pure_virtual_override(const T *this_ptr, const char *name) {
+    auto *tinfo = get_type_info(typeid(T));
+    if (tinfo == nullptr) {
+        return function();
+    }
+    function override = get_type_override(this_ptr, tinfo, name);
+    if (!override) {
+        override = get_unrelated_method_override(this_ptr, tinfo, name);
+    }
+    return override;
+}
+PYBIND11_NAMESPACE_END(detail)
+
 #define PYBIND11_OVERRIDE_IMPL(ret_type, cname, name, ...)                                        \
+    PYBIND11_OVERRIDE_LOOKUP_IMPL(                                                                \
+        pybind11::get_override, PYBIND11_TYPE(ret_type), PYBIND11_TYPE(cname), name, __VA_ARGS__)
+
+#define PYBIND11_OVERRIDE_LOOKUP_IMPL(lookup, ret_type, cname, name, ...)                         \
     do {                                                                                          \
         pybind11::gil_scoped_acquire gil;                                                         \
-        pybind11::function override                                                               \
-            = pybind11::get_override(static_cast<const cname *>(this), name);                     \
+        pybind11::function override = lookup(static_cast<const cname *>(this), name);             \
         if (override) {                                                                           \
             auto o = override(__VA_ARGS__);                                                       \
             PYBIND11_WARNING_PUSH                                                                 \
@@ -2589,10 +2611,17 @@ function get_override(const T *this_ptr, const char *name) {
 /** \rst
     Macro for pure virtual functions, this function is identical to
     :c:macro:`PYBIND11_OVERRIDE_NAME`, except that it throws if no override can be found.
+    If there is no Python override, but Python's attribute lookup finds a C++ method bound on a
+    class outside the hierarchy of ``cname`` (for example a C++ mixin listed before ``cname`` in
+    the bases of a Python subclass), that method is called instead of throwing.
 \endrst */
 #define PYBIND11_OVERRIDE_PURE_NAME(ret_type, cname, name, fn, ...)                               \
     do {                                                                                          \
-        PYBIND11_OVERRIDE_IMPL(PYBIND11_TYPE(ret_type), PYBIND11_TYPE(cname), name, __VA_ARGS__); \
+        PYBIND11_OVERRIDE_LOOKUP_IMPL(pybind11::detail::get_pure_virtual_override,                \
+                                      PYBIND11_TYPE(ret_type),                                    \
+                                      PYBIND11_TYPE(cname),                                       \
+                                      name,                                                       \
+                                      __VA_ARGS__);                                               \
         pybind11::pybind11_fail(                                                                  \
             "Tried to call pure virtual function \"" PYBIND11_STRINGIFY(cname) "::" name "\"");   \
     } while (false)
@@ -2627,7 +2656,9 @@ function get_override(const T *this_ptr, const char *name) {
 
 /** \rst
     Macro for pure virtual functions, this function is identical to :c:macro:`PYBIND11_OVERRIDE`,
-    except that it throws if no override can be found.
+    except that it throws if no override can be found. Like
+    :c:macro:`PYBIND11_OVERRIDE_PURE_NAME`, it calls a C++ method from a class outside the
+    hierarchy of ``cname`` (such as a mixin) if that is what Python's attribute lookup finds.
 \endrst */
 #define PYBIND11_OVERRIDE_PURE(ret_type, cname, fn, ...)                                          \
     PYBIND11_OVERRIDE_PURE_NAME(                                                                  \

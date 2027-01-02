@@ -617,6 +617,36 @@ PYBIND11_INLINE const char *error_already_set::what() const noexcept {
 }
 
 PYBIND11_NAMESPACE_BEGIN(detail)
+// Only used for a pure virtual function that has no Python override. Returns the attribute
+// that Python's lookup finds if it is a C++ method bound on a class outside the hierarchy of
+// `this_type`, e.g. a C++ mixin listed before the abstract class in the bases of a Python
+// subclass (#5405). The C++ call then runs the same method as a call from Python, where it
+// would otherwise fail.
+PYBIND11_INLINE function get_unrelated_method_override(const void *this_ptr,
+                                                       const type_info *this_type,
+                                                       const char *name) {
+    object self = get_object(this_ptr, this_type);
+    if (!self) {
+        return function();
+    }
+    function method = getattr(self, name, function());
+    if (!method.is_cpp_function()) {
+        return function();
+    }
+    PyObject *func_self = PYBIND11_PYCFUNCTION_GET_SELF(method.cpp_function().ptr());
+    const function_record *rec
+        = func_self != nullptr ? function_record_ptr_from_PyObject(func_self) : nullptr;
+    if (rec == nullptr || !rec->is_method || !rec->scope || !PyType_Check(rec->scope.ptr())) {
+        return function();
+    }
+    auto *scope = reinterpret_cast<PyTypeObject *>(rec->scope.ptr());
+    if (PyType_IsSubtype(this_type->type, scope) != 0
+        || PyType_IsSubtype(scope, this_type->type) != 0) {
+        return function();
+    }
+    return method;
+}
+
 PYBIND11_INLINE function get_type_override(const void *this_ptr,
                                            const type_info *this_type,
                                            const char *name) {

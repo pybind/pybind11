@@ -516,3 +516,39 @@ def test_python_override():
     for _ in range(1500):
         assert m.test_override_cache(func()) == 42
         assert m.test_override_cache(func2()) == 0
+
+
+@pytest.mark.xfail("env.PYPY_PRE_7_3_23")
+def test_cpp_mixin_override():
+    """#5405: a C++ mixin listed first in the bases implements the pure virtual function"""
+
+    class PureWithMixin(m.Mixin, m.PureF):
+        def __init__(self):
+            m.Mixin.__init__(self)
+            m.PureF.__init__(self)
+
+    class DefaultWithMixin(m.Mixin, m.DefaultF):
+        def __init__(self):
+            m.Mixin.__init__(self)
+            m.DefaultF.__init__(self)
+
+    class MixinLast(m.PureF, m.Mixin):
+        def __init__(self):
+            m.PureF.__init__(self)
+            m.Mixin.__init__(self)
+
+    obj = PureWithMixin()
+    assert obj.f() == 1
+    for _ in range(2):
+        assert m.call_pure_f(obj) == 1
+
+    # Only a call that would fail changes: a virtual function with a C++ default keeps
+    # calling that default from C++.
+    obj = DefaultWithMixin()
+    assert obj.f() == 1
+    assert m.call_default_f(obj) == 2
+
+    # Python finds PureF.f first here, so the function is still pure virtual.
+    obj = MixinLast()
+    with pytest.raises(RuntimeError, match=r'pure virtual function "PureF::f"'):
+        m.call_pure_f(obj)
