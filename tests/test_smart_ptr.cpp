@@ -736,6 +736,13 @@ TEST_SUBMODULE(smart_ptr, m) {
     py::class_<SharedFromThisVirt, std::shared_ptr<SharedFromThisVirt>>(m, "SharedFromThisVirt")
         .def_static("get", []() { return sft.get(); });
 
+    m.def("cast_unique_ptr_to_shared_holder", []() {
+        auto owner = std::make_shared<SharedFromThisVirt>();
+        // Resolve the unregistered base to the shared-held derived class. An existing
+        // shared owner makes the pre-fix cast safe: shared_from_this supplies the holder.
+        return py::cast(std::unique_ptr<SharedFromThisVBase, py::nodelete>(owner.get()));
+    });
+
     // Issue #5989: static_pointer_cast where dynamic_pointer_cast is needed
     py::class_<SftVirtBase, std::shared_ptr<SftVirtBase>>(m, "SftVirtBase")
         .def(py::init<>(&SftVirtBase::create))
