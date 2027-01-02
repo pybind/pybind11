@@ -1047,6 +1047,49 @@ def test_bool_caster():
     assert convert(A(False)) is False
 
 
+@pytest.mark.parametrize(
+    "error_type", [KeyboardInterrupt, RecursionError, ZeroDivisionError]
+)
+def test_bool_conversion_propagates_error(error_type):
+    error = error_type("conversion failed")
+
+    class Convertible:
+        def __bool__(_self):
+            raise error
+
+        def __float__(_self):
+            return 1.5
+
+    value = Convertible()
+    with pytest.raises(error_type) as excinfo:
+        m.bool_passthrough(value)
+    assert excinfo.value is error
+
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.bool_passthrough_noconvert(value)
+
+    with pytest.raises(error_type) as excinfo:
+        m.overload_resolution_bool(value)
+    assert excinfo.value is error
+
+
+@pytest.mark.parametrize("error_type", [TypeError, ValueError, RuntimeError, None])
+def test_bool_conversion_rejects_conversion_error(error_type):
+    class Convertible:
+        def __bool__(_self):
+            if error_type is not None:
+                raise error_type("conversion failed")
+            return 1  # noqa: PLE0304
+
+        def __float__(_self):
+            return 1.5
+
+    value = Convertible()
+    with pytest.raises(TypeError, match="incompatible function arguments"):
+        m.bool_passthrough(value)
+    assert m.overload_resolution_bool(value) == "float: 1.500000"
+
+
 def test_numpy_bool():
     np = pytest.importorskip("numpy")
 

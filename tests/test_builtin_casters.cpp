@@ -323,6 +323,8 @@ TEST_SUBMODULE(builtin_casters, m) {
     // test_bool_caster
     m.def("bool_passthrough", [](bool arg) { return arg; });
     m.def("bool_passthrough_noconvert", [](bool arg) { return arg; }, py::arg{}.noconvert());
+    m.def("overload_resolution_bool", [](bool x) { return x ? "bool: true" : "bool: false"; });
+    m.def("overload_resolution_bool", [](float x) { return "float: " + std::to_string(x); });
 
     // TODO: This should be disabled and fixed in future Intel compilers
 #if !defined(__INTEL_COMPILER)
