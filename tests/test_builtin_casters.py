@@ -476,7 +476,13 @@ def test_float_convert(doc):
     requires_conversion(RaisingOnFloat(RuntimeError))
     cant_convert(RaisingOnIndex(RuntimeError))
     requires_conversion(RaisingOnIndex(RuntimeError))
-    assert m.overload_resolution_test(FloatErrorIntFallback(RuntimeError)) == "int: 42"
+    # TODO: Avoid DeprecationWarning in `PyLong_AsLong` (and similar)
+    if sys.version_info < (3, 10) and env.CPYTHON:
+        with pytest.deprecated_call():
+            result = m.overload_resolution_test(FloatErrorIntFallback(RuntimeError))
+    else:
+        result = m.overload_resolution_test(FloatErrorIntFallback(RuntimeError))
+    assert result == "int: 42"
 
 
 @pytest.mark.parametrize("prefix", ["int", "uint"])

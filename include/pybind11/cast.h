@@ -226,13 +226,9 @@ public:                                                                         
 // conversion failures, while still propagating RecursionError (a RuntimeError subclass) and
 // other exceptions such as KeyboardInterrupt.
 inline void clear_likely_arithmetic_conversion_error() {
-    if (PyErr_Occurred() != nullptr) {
-        if (PyErr_ExceptionMatches(PyExc_RecursionError) != 0) {
-            throw error_already_set();
-        }
-        clear_matching_error_or_throw(
-            {PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError, PyExc_RuntimeError});
-    }
+    clear_matching_error_or_throw(
+        {PyExc_TypeError, PyExc_ValueError, PyExc_OverflowError, PyExc_RuntimeError},
+        {PyExc_RecursionError});
 }
 
 template <typename T>

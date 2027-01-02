@@ -793,9 +793,11 @@ void raise_from(error_already_set &err, PyObject *type, const char *message);
 
 PYBIND11_NAMESPACE_BEGIN(detail)
 
-// Clear the current Python error if it matches one of the expected exception types.
+// Clear the current Python error if it matches one of the expected exception types and none of
+// the excluded types (useful for subclasses of an expected type).
 // Throw error_already_set for any other error. Do nothing if no error is set.
-void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected);
+void clear_matching_error_or_throw(std::initializer_list<PyObject *> expected,
+                                   std::initializer_list<PyObject *> excluded = {});
 
 PYBIND11_NAMESPACE_END(detail)
 
