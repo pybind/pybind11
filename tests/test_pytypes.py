@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import importlib
 import operator
 import sys
 import types
@@ -697,6 +698,97 @@ def test_getattr_with_default_error(getattr_with_default, lookup, error_type):
 def test_getattr_with_default_non_string_name():
     with pytest.raises(TypeError):
         m.getattr_with_default_handle(object(), 123, None)
+
+
+@pytest.mark.parametrize("hasattr_", [m.hasattr_char, m.hasattr_handle])
+def test_hasattr_basic(hasattr_):
+    class Obj:
+        attr = 1
+
+        @property
+        def prop(self):
+            return None
+
+    obj = Obj()
+    assert hasattr_(obj, "attr") is True
+    assert hasattr_(obj, "missing") is False
+    assert hasattr_(obj, "prop") is True
+
+
+@pytest.mark.parametrize("hasattr_", [m.hasattr_char, m.hasattr_handle])
+@pytest.mark.parametrize("lookup", ["__getattribute__", "__getattr__", "property"])
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        AttributeError,
+        CustomAttributeError,
+        RuntimeError,
+        ValueError,
+        TypeError,
+        RecursionError,
+        KeyboardInterrupt,
+    ],
+)
+def test_hasattr_error(hasattr_, lookup, error_type):
+    error = error_type("attribute lookup failed")
+
+    class GetAttribute:
+        def __getattribute__(self, name):
+            if name == "attr":
+                raise error
+            return super().__getattribute__(name)
+
+    class GetAttr:
+        def __getattr__(self, name):
+            if name == "attr":
+                raise error
+            raise AttributeError(name)
+
+    class Property:
+        @property
+        def attr(self):
+            raise error
+
+    obj = {
+        "__getattribute__": GetAttribute,
+        "__getattr__": GetAttr,
+        "property": Property,
+    }[lookup]()
+    if issubclass(error_type, AttributeError):
+        assert hasattr_(obj, "attr") is False
+    else:
+        with pytest.raises(error_type) as excinfo:
+            hasattr_(obj, "attr")
+        assert excinfo.value is error
+
+
+def test_hasattr_non_string_name():
+    with pytest.raises(TypeError):
+        m.hasattr_handle(object(), 123)
+
+
+@pytest.mark.skipif("env.PYPY", reason="PyPy does not pickle the function record")
+@pytest.mark.parametrize("error_attr", ["__module__", "__name__"])
+def test_reduce_ex_module_getattr_error(error_attr):
+    module = types.ModuleType("temp_mod")
+    func = m.make_function_on_scope(module)
+    assert func.__self__.__reduce_ex__(2) == (importlib.import_module, ("temp_mod",))
+
+    error = RuntimeError("module attribute lookup failed")
+
+    def module_getattr(name):
+        if name == error_attr:
+            raise error
+        raise AttributeError(name)
+
+    # Install the failing lookup only after the function has been created.
+    module.__getattr__ = module_getattr
+    if error_attr == "__name__":
+        del module.__name__
+
+    with pytest.raises(RuntimeError) as excinfo:
+        func.__self__.__reduce_ex__(2)
+    assert excinfo.value is error
 
 
 def test_accessors():

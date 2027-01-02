@@ -847,11 +847,27 @@ inline bool isinstance(handle obj, handle type) {
 /// \addtogroup python_builtins
 /// @{
 inline bool hasattr(handle obj, handle name) {
-    return PyObject_HasAttr(obj.ptr(), name.ptr()) == 1;
+    if (PyObject *result = PyObject_GetAttr(obj.ptr(), name.ptr())) {
+        Py_DECREF(result);
+        return true;
+    }
+    if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+        throw error_already_set();
+    }
+    PyErr_Clear();
+    return false;
 }
 
 inline bool hasattr(handle obj, const char *name) {
-    return PyObject_HasAttrString(obj.ptr(), name) == 1;
+    if (PyObject *result = PyObject_GetAttrString(obj.ptr(), name)) {
+        Py_DECREF(result);
+        return true;
+    }
+    if (PyErr_ExceptionMatches(PyExc_AttributeError) == 0) {
+        throw error_already_set();
+    }
+    PyErr_Clear();
+    return false;
 }
 
 inline void delattr(handle obj, handle name) {

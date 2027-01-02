@@ -439,6 +439,12 @@ TEST_SUBMODULE(pytypes, m) {
     m.def("getattr_with_default_handle", [](py::handle obj, py::handle name, py::handle default_) {
         return py::getattr(obj, name, default_);
     });
+    m.def("hasattr_char", [](py::handle obj, const char *name) { return py::hasattr(obj, name); });
+    m.def("hasattr_handle",
+          [](py::handle obj, py::handle name) { return py::hasattr(obj, name); });
+    m.def("make_function_on_scope", [](py::handle scope) {
+        return py::cpp_function([]() {}, py::scope(scope), py::name("f"));
+    });
 
     // test_accessors
     m.def("accessor_api", [](const py::object &o) {
