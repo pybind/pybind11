@@ -93,6 +93,10 @@ struct TestProperties {
 
     int get() const { return value; }
     void set(int v) { value = v; }
+    bool set_and_report(int v) {
+        value = v;
+        return true;
+    }
 
     static int static_get() { return static_value; }
     static void static_set(int v) { static_value = v; }
@@ -480,6 +484,8 @@ TEST_SUBMODULE(methods_and_attributes, m) {
         .def_property("def_property_cpp_function",
                       py::cpp_function(&TestProperties::get),
                       py::cpp_function(&TestProperties::set))
+        .def_property(
+            "def_property_returning_setter", &TestProperties::get, &TestProperties::set_and_report)
         .def_property("def_property_impossible", nullptr, nullptr)
         .def_readonly_static("def_readonly_static", &TestProperties::static_value)
         .def_readwrite_static("def_readwrite_static", &TestProperties::static_value)

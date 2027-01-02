@@ -219,6 +219,16 @@ def test_properties_docstring():
         == TestPropertiesSetDocstring
     )
 
+    # A setter's return value is discarded, so its signature says "-> None".
+    assert (
+        m.TestProperties.def_property_returning_setter.fset.__doc__.strip()
+        == TestPropertiesSetDocstring
+    )
+    instance = m.TestProperties()
+    assert instance.def_property_returning_setter == 1
+    instance.def_property_returning_setter = 5
+    assert instance.def_property_returning_setter == 5
+
 
 @pytest.mark.xfail(
     reason="The signature of a cpp_function without is_method is fixed at construction",

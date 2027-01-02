@@ -492,12 +492,16 @@ protected:
         }
 
         /* Generate a readable signature describing the function's arguments and return
-           value types */
+           value types. The return value of a property setter is discarded. */
+        using signature_out
+            = conditional_t<detail::any_of<std::is_same<is_setter, Extra>...>::value,
+                            make_caster<detail::void_type>,
+                            cast_out>;
         static constexpr const auto &signature
-            = detail::ReadableFunctionSignature<cast_in, cast_out>::kSig;
+            = detail::ReadableFunctionSignature<cast_in, signature_out>::kSig;
 #if !defined(_MSC_VER)
         static constexpr const auto &types
-            = detail::ReadableFunctionSignature<cast_in, cast_out>::kTypes;
+            = detail::ReadableFunctionSignature<cast_in, signature_out>::kTypes;
 #else
         PYBIND11_DESCR_CONSTEXPR auto types = std::decay<decltype(signature)>::type::types();
 #endif
