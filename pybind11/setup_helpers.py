@@ -423,10 +423,10 @@ def intree_extensions(
 
     if package_dir is None:
         for path in paths:
-            parent, _ = os.path.split(path)
-            while os.path.exists(os.path.join(parent, "__init__.py")):
-                parent, _ = os.path.split(parent)
-            relname, _ = os.path.splitext(os.path.relpath(path, parent))
+            root = Path(os.path.abspath(path)).parent
+            while root != root.parent and (root / "__init__.py").exists():
+                root = root.parent
+            relname, _ = os.path.splitext(os.path.relpath(path, root))
             qualified_name = relname.replace(os.path.sep, ".")
             exts.append(Pybind11Extension(qualified_name, [path]))
         return exts

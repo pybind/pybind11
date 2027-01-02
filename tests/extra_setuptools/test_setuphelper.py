@@ -315,6 +315,33 @@ def test_intree_extensions(monkeypatch, tmpdir):
     (ext,) = intree_extensions([relpath])
     assert ext.name == "dir.ext"
 
+    subdir.ensure_dir("build")
+    (ext,) = intree_extensions([os.path.join("dir", "build", "..", "ext.cpp")])
+    assert ext.name == "dir.ext"
+
+
+def test_intree_extensions_from_package_directory(tmp_path):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").touch()
+    (pkg / "ext.cpp").touch()
+
+    script = dedent(
+        """\
+        from pybind11.setup_helpers import intree_extensions
+        (ext,) = intree_extensions(["ext.cpp"])
+        print(ext.name)
+        """
+    )
+    name = subprocess.check_output(
+        [sys.executable, "-c", script],
+        cwd=pkg,
+        env={**os.environ, "PYTHONPATH": MAIN_DIR},
+        timeout=10,
+        text=True,
+    )
+    assert name.strip() == "pkg.ext"
+
 
 def test_intree_extensions_package_dir(monkeypatch, tmpdir):
     monkeypatch.syspath_prepend(MAIN_DIR)
